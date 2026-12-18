@@ -77,7 +77,7 @@ class PcKeyboardTest {
     }
 
     @Test
-    fun ctrlSTogglesPauseOnMakeOnlyAndIsNotReadable() {
+    fun ctrlSTogglesSoundOnMakeOnlyAndIsNotReadable() {
         ds.w8(0x3EE9, 0xFF)
         kb.press(ScanCodes.S, 0x13, PcKeyboard.FLAG_CTRL)
         assertEquals(0x00, ds.u8(0x3EE9))

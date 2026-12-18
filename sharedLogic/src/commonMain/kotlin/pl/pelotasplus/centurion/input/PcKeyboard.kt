@@ -32,7 +32,7 @@ class PcKeyboard(private val ds: DsImage, val bufferCapacity: Int = 15) {
     private fun isr(raw: Int, flags: Int) {
         ds.w8(FLAGS, flags)
         if (raw == ScanCodes.S && flags and FLAG_CTRL != 0) {
-            ds.w8(PAUSE, ds.u8(PAUSE) xor 0xFF)
+            ds.w8(SOUND_ENABLED, ds.u8(SOUND_ENABLED) xor 0xFF)
             return
         }
         var al = raw and 0x7F
@@ -61,7 +61,7 @@ class PcKeyboard(private val ds: DsImage, val bufferCapacity: Int = 15) {
         private const val FLAGS = 0xA4
         private const val COUNTER = 0xA5
         private const val TABLE = 0xA6
-        private const val PAUSE = 0x3EE9
+        private const val SOUND_ENABLED = 0x3EE9
         private const val CONTEXT = 0x9AB2
     }
 }
