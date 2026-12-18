@@ -10,15 +10,27 @@ import pl.pelotasplus.centurion.render.toArgb
 import pl.pelotasplus.centurion.state.OvlDgroup
 import java.awt.image.BufferedImage
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/** Compares RGB (alpha ignored) with a golden PNG; null when equal, else the first differing pixel. */
+/**
+ * Compares RGB (alpha ignored) with a golden PNG; null when equal, else the failure. Only 8-bit sRGB
+ * (RGB, RGBA, indexed) is accepted: getRGB would gamma-convert gray or rescale 16-bit samples.
+ */
 fun compareGolden(actualArgb: IntArray, expectedPngPath: String, width: Int = 320, height: Int = 200): String? {
-    val img = ImageIO.read(File(expectedPngPath)) ?: return "not a PNG: $expectedPngPath"
+    val file = File(expectedPngPath)
+    if (!file.isFile) return "missing: $expectedPngPath"
+    val img = try {
+        ImageIO.read(file)
+    } catch (e: IOException) {
+        return "unreadable: $expectedPngPath: ${e.message}"
+    } ?: return "not a PNG: $expectedPngPath"
+    val cm = img.colorModel
+    if (!cm.colorSpace.isCS_sRGB || cm.componentSize.any { it != 8 }) return "unsupported image type ${img.type}: need 8-bit sRGB"
     if (img.width != width || img.height != height) return "size ${img.width}x${img.height} expected=${width}x$height"
     require(actualArgb.size == width * height) { "actual has ${actualArgb.size} pixels, expected ${width * height}" }
     val expectedRgb = img.getRGB(0, 0, width, height, null, 0, width)
@@ -57,6 +69,26 @@ class GoldenRenderTest {
     fun compareGoldenRejectsWrongSize() {
         val png = tempPng(IntArray(6), 3, 2)
         assertEquals("size 3x2 expected=2x3", compareGolden(IntArray(6), png.path, 2, 3))
+    }
+
+    @Test
+    fun compareGoldenRejectsGray() {
+        val img = BufferedImage(3, 2, BufferedImage.TYPE_BYTE_GRAY)
+        val png = File.createTempFile("golden", ".png").apply { deleteOnExit(); ImageIO.write(img, "png", this) }
+        assertEquals("unsupported image type ${BufferedImage.TYPE_BYTE_GRAY}: need 8-bit sRGB", compareGolden(IntArray(6), png.path, 3, 2))
+    }
+
+    @Test
+    fun compareGoldenAcceptsIndexed() {
+        val img = BufferedImage(3, 2, BufferedImage.TYPE_BYTE_INDEXED).apply { setRGB(1, 1, 0xFFFFFF) }
+        val png = File.createTempFile("golden", ".png").apply { deleteOnExit(); ImageIO.write(img, "png", this) }
+        assertNull(compareGolden(IntArray(6) { if (it == 4) 0xFFFFFF else 0 }, png.path, 3, 2))
+    }
+
+    @Test
+    fun compareGoldenReportsMissingFile() {
+        val path = File(System.getProperty("java.io.tmpdir"), "no-such-golden-${System.nanoTime()}.png").path
+        assertEquals("missing: $path", compareGolden(IntArray(6), path, 3, 2))
     }
 
     @Test

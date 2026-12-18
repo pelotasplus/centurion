@@ -39,8 +39,17 @@ kotlin {
     }
 }
 
+// Full-data tests read CENTURION_DATA_DIR and golden/: both must be task inputs or a cached no-data run is reused.
+val centurionDataDir = providers.environmentVariable("CENTURION_DATA_DIR").orElse("")
+val goldenDir = rootProject.file("golden")
+
 tasks.withType<Test>().configureEach {
-    systemProperty("centurion.golden.dir", rootProject.file("golden").absolutePath)
+    inputs.property("centurionDataDir", centurionDataDir)
+    centurionDataDir.get().takeIf { it.isNotBlank() }?.let {
+        inputs.dir(it).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("centurionData")
+    }
+    inputs.dir(goldenDir).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("golden")
+    systemProperty("centurion.golden.dir", goldenDir.absolutePath)
     testLogging {
         events("passed", "skipped", "failed")
         showStandardStreams = true

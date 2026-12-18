@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.text
 
+import pl.pelotasplus.centurion.archive.ArchiveFormatException
 import pl.pelotasplus.centurion.state.DsImage
 
 /** Proportional 1 bpp font for chars 32..127; rows MSB = leftmost, rowShift 1 rows are 2 bytes big-endian. */
@@ -51,7 +52,7 @@ object FontLoader {
         val glyphs = ds.u16(d + 4)
         val height = ds.u8(d + 6)
         val rowShift = ds.u8(d + 9)
-        require(rowShift in 0..1) { "rowShift $rowShift unsupported" }
+        if (rowShift !in 0..1) throw ArchiveFormatException("font at 0x${d.toString(16)}: rowShift $rowShift unsupported")
         return Font(
             widths = IntArray(Font.COUNT) { ds.u8(widths + it) },
             yOffsets = IntArray(Font.COUNT) { ds.u8(yOffsets + it) },

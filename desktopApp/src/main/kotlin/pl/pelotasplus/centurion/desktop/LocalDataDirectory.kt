@@ -5,7 +5,7 @@ import pl.pelotasplus.centurion.util.findCaseInsensitive
 import java.io.File
 import java.io.IOException
 
-/** Game files in [root], matched case-insensitively; a missing root reads as empty. [read] reuses the last [list]. */
+/** Game files in [root], matched case-insensitively; a missing root reads as empty. [read] reuses the last [list], relisting once on a miss. */
 class LocalDataDirectory(val root: File) : DataSource {
     private var names: List<String>? = null
 
@@ -19,7 +19,7 @@ class LocalDataDirectory(val root: File) : DataSource {
     }
 
     override fun read(name: String): ByteArray? {
-        val actual = findCaseInsensitive(names ?: list(), name) ?: return null
+        val actual = names?.let { findCaseInsensitive(it, name) } ?: findCaseInsensitive(list(), name) ?: return null
         return try {
             File(root, actual).readBytes()
         } catch (e: IOException) {

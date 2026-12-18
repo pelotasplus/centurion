@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.text
 
+import pl.pelotasplus.centurion.archive.ArchiveFormatException
 import pl.pelotasplus.centurion.picture.PaletteTables
 import pl.pelotasplus.centurion.render.Framebuffer
 import pl.pelotasplus.centurion.state.DsImage
@@ -139,6 +140,6 @@ class FontTest {
 
     @Test
     fun rejectsUnsupportedRowShift() {
-        assertFailsWith<IllegalArgumentException> { FontLoader.load(ds().apply { w8(0x109, 2) }, 0x100) }
+        assertFailsWith<ArchiveFormatException> { FontLoader.load(ds().apply { w8(0x109, 2) }, 0x100) }
     }
 }
