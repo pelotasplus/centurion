@@ -2,6 +2,7 @@ package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.archive.Archive
 import pl.pelotasplus.centurion.archive.BlockCodec
+import pl.pelotasplus.centurion.state.OvlDgroup
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -25,5 +26,13 @@ class FullDataTest {
         }
         assertEquals(emptyList(), failures)
         assertEquals(130, decoded)
+    }
+
+    @Test
+    fun ovlDgroupRelocatesRealSegmentWords() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val ds = OvlDgroup.load(TestData.readGameFile(dir, "OVL0.OVL"))
+        assertEquals(0x0FE2, ds.u16(0xA55A))
+        assertEquals(0x0FE2, ds.u16(0xA423))
     }
 }
