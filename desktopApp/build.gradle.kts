@@ -28,3 +28,6 @@ compose.desktop {
         }
     }
 }
+
+// Resolve the default ./game-data against the repo root when launched via Gradle.
+tasks.withType<JavaExec>().configureEach { workingDir = rootProject.projectDir }

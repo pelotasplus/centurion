@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.jvm
 
+import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.util.findCaseInsensitive
 import java.io.File
 import java.io.FileNotFoundException
@@ -21,5 +22,11 @@ object TestData {
         val names = dir.list()?.toList() ?: throw FileNotFoundException("not a directory: $dir")
         val actual = findCaseInsensitive(names, name) ?: throw FileNotFoundException("$name not in $dir")
         return File(dir, actual).readBytes()
+    }
+
+    /** [dir] as a [DataSource]; unreadable or absent files read as null. */
+    fun source(dir: File): DataSource = object : DataSource {
+        override fun list() = dir.list()?.toList().orEmpty()
+        override fun read(name: String) = runCatching { readGameFile(dir, name) }.getOrNull()
     }
 }

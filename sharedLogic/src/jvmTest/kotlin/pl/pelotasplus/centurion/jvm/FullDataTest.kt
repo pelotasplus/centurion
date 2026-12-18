@@ -2,7 +2,6 @@ package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.archive.Archive
 import pl.pelotasplus.centurion.archive.BlockCodec
-import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.GameDataLoader
 import pl.pelotasplus.centurion.data.GameDataManifest
 import pl.pelotasplus.centurion.data.LoadResult
@@ -136,11 +135,7 @@ class FullDataTest {
     @Test
     fun realDataMatchesManifest() {
         val dir = TestData.dataDirOrSkip() ?: return
-        val source = object : DataSource {
-            override fun list() = dir.list()?.toList().orEmpty()
-            override fun read(name: String) = runCatching { TestData.readGameFile(dir, name) }.getOrNull()
-        }
-        val result = GameDataLoader.validate(source)
+        val result = GameDataLoader.validate(TestData.source(dir))
         val ready = assertIs<LoadResult.Ready>(result, (result as? LoadResult.Invalid)?.message)
         assertEquals(GameDataManifest.required.map { it.name }.toSet(), ready.files.keys)
     }

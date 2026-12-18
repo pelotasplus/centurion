@@ -31,6 +31,18 @@ kotlin {
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs { browser() }
 
+    // Skiko-backed targets share the GameCanvas uploader; Android has its own actual.
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        common {
+            group("skia") {
+                withJvm()
+                group("ios") { withIos() }
+                withWasmJs()
+            }
+        }
+    }
+
     sourceSets {
         commonMain.dependencies {
             api(projects.sharedLogic)
