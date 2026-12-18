@@ -40,6 +40,7 @@ kotlin {
 }
 
 tasks.withType<Test>().configureEach {
+    systemProperty("centurion.golden.dir", rootProject.file("golden").absolutePath)
     testLogging {
         events("passed", "skipped", "failed")
         showStandardStreams = true
