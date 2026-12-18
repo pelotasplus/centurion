@@ -2,6 +2,10 @@ package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.archive.Archive
 import pl.pelotasplus.centurion.archive.BlockCodec
+import pl.pelotasplus.centurion.data.DataSource
+import pl.pelotasplus.centurion.data.GameDataLoader
+import pl.pelotasplus.centurion.data.GameDataManifest
+import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.picture.CbmDecoder
 import pl.pelotasplus.centurion.picture.Palette
 import pl.pelotasplus.centurion.picture.PaletteTables
@@ -9,6 +13,7 @@ import pl.pelotasplus.centurion.picture.RawPictureDecoder
 import pl.pelotasplus.centurion.state.OvlDgroup
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class FullDataTest {
@@ -90,5 +95,17 @@ class FullDataTest {
             assertEquals(64_000, p.pixels.size)
             assertTrue(p.pixels.all { (it.toInt() and 0xFF) < 250 })
         }
+    }
+
+    @Test
+    fun realDataMatchesManifest() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val source = object : DataSource {
+            override fun list() = dir.list()?.toList().orEmpty()
+            override fun read(name: String) = runCatching { TestData.readGameFile(dir, name) }.getOrNull()
+        }
+        val result = GameDataLoader.validate(source)
+        val ready = assertIs<LoadResult.Ready>(result, (result as? LoadResult.Invalid)?.message)
+        assertEquals(GameDataManifest.required.map { it.name }.toSet(), ready.files.keys)
     }
 }
