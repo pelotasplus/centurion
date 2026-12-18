@@ -2,9 +2,14 @@ package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.archive.Archive
 import pl.pelotasplus.centurion.archive.BlockCodec
+import pl.pelotasplus.centurion.picture.CbmDecoder
+import pl.pelotasplus.centurion.picture.Palette
+import pl.pelotasplus.centurion.picture.PaletteTables
+import pl.pelotasplus.centurion.picture.RawPictureDecoder
 import pl.pelotasplus.centurion.state.OvlDgroup
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class FullDataTest {
     private val archives = listOf("CENT", "MINIT", "MMAP", "BATL", "MGLAD", "MNAVAL", "MNEGO", "MRACE", "NAVL")
@@ -34,5 +39,56 @@ class FullDataTest {
         val ds = OvlDgroup.load(TestData.readGameFile(dir, "OVL0.OVL"))
         assertEquals(0x0FE2, ds.u16(0xA55A))
         assertEquals(0x0FE2, ds.u16(0xA423))
+    }
+
+    private fun archive(dir: java.io.File, name: String) =
+        Archive.parse(TestData.readGameFile(dir, "$name.DIR"), TestData.readGameFile(dir, "$name.DAT"))
+
+    @Test
+    fun paletteAndTablesParse() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val cmap = archive(dir, "CENT").stored("CMAP.BIN")
+        assertEquals(750, cmap.size)
+        Palette.parseCmap(cmap)
+        val tables = PaletteTables.fromDs(OvlDgroup.load(TestData.readGameFile(dir, "OVL0.OVL")))
+        assertEquals(33, tables.count)
+        val union = (0 until 33).flatMap { t -> (0..15).map { tables.map(t, it) } }.toSortedSet()
+        assertEquals((0 until 250).toSortedSet(), union)
+        assertEquals(108, tables.map(10, 1))
+    }
+
+    @Test
+    fun allCbmPicturesDecode() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val tables = PaletteTables.fromDs(OvlDgroup.load(TestData.readGameFile(dir, "OVL0.OVL")))
+        var count = 0
+        var unpacked = 0L
+        var pixels = 0L
+        for (name in archives) {
+            val archive = archive(dir, name)
+            for (r in archive.records.filter { it.name.endsWith(".CBM", ignoreCase = true) }) {
+                val p = CbmDecoder.decode(archive.stored(r.name), tables)
+                count++
+                unpacked += (p.width + 1) / 2 * p.height
+                pixels += p.pixels.size
+                assertTrue(p.tableIndex < 33 && p.key < 16 && p.pixels.all { it in 0..15 })
+            }
+        }
+        assertEquals(82, count)
+        assertEquals(557_365L, unpacked)
+        assertEquals(1_114_679L, pixels)
+        val title = CbmDecoder.decode(archive(dir, "MINIT").stored("TITLE.CBM"), tables)
+        assertEquals(313, title.width)
+        assertEquals(313 * 51, title.pixels.size)
+    }
+
+    @Test
+    fun rawWorldAndGalleysDecode() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        for ((name, block) in listOf("MINIT" to "WORLD.LZW", "NAVL" to "GALLEYS.LZW")) {
+            val p = RawPictureDecoder.decode(BlockCodec.decodePacked(archive(dir, name).stored(block)))
+            assertEquals(64_000, p.pixels.size)
+            assertTrue(p.pixels.all { (it.toInt() and 0xFF) < 250 })
+        }
     }
 }
