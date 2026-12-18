@@ -81,7 +81,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: capacity 15, overflow dropped
 - Owner discussion: 2026-12-18, faithful
-- Tests: `PcKeyboardTest`, `AttractTest` (planned)
+- Tests: `PcKeyboardTest.qBoot06BufferKeeps15AndDropsOverflow`, `AttractTest` (planned)
 - Status: decided
 
 ### Q-BOOT-07 `elapsed()` returns `0xFFFF` when the tick high word changed
