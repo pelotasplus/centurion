@@ -33,9 +33,6 @@ kotlin {
     wasmJs { browser() }
 
     sourceSets {
-        commonMain.dependencies {
-            implementation(libs.kotlinx.coroutinesCore)
-        }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
         }
