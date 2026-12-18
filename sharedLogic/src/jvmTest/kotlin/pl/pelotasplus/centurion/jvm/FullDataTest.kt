@@ -12,6 +12,7 @@ import pl.pelotasplus.centurion.picture.PaletteTables
 import pl.pelotasplus.centurion.picture.RawPictureDecoder
 import pl.pelotasplus.centurion.picture.SpriteSheetDecoder
 import pl.pelotasplus.centurion.state.OvlDgroup
+import pl.pelotasplus.centurion.text.FontLoader
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -142,5 +143,27 @@ class FullDataTest {
         val result = GameDataLoader.validate(source)
         val ready = assertIs<LoadResult.Ready>(result, (result as? LoadResult.Invalid)?.message)
         assertEquals(GameDataManifest.required.map { it.name }.toSet(), ready.files.keys)
+    }
+
+    @Test
+    fun fontsParseFromOvlDgroup() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val ds = OvlDgroup.load(TestData.readGameFile(dir, "OVL0.OVL"))
+        for ((desc, expected) in listOf(
+            FontLoader.FONT0_DESCRIPTOR_DS to listOf(0x9C9C, 0x9CFC, 0x9D5C, 8, 3, 1, 0),
+            FontLoader.FONT1_DESCRIPTOR_DS to listOf(0xA0B4, 0xA114, 0xA174, 6, 2, 1, 0),
+        )) {
+            assertEquals(expected, listOf(ds.u16(desc), ds.u16(desc + 2), ds.u16(desc + 4)) + (6..9).map { ds.u8(desc + it) })
+            val f = FontLoader.load(ds, desc)
+            assertEquals(expected.drop(3), listOf(f.height, f.leading, f.extra, f.rowShift))
+        }
+        val f = FontLoader.load(ds, FontLoader.FONT0_DESCRIPTOR_DS)
+        val a = f.glyphIndex('A')
+        assertEquals(4, f.widths[a])
+        val rows = (0 until 8).map { r -> (0 until 4).joinToString("") { if (f.row(a, r) and (0x80 shr it) != 0) "#" else "." } }
+        assertEquals(listOf(".##.", "#..#", "#..#", "####", "#..#", "#..#", "#..#", "...."), rows)
+        assertEquals(5, f.widths[f.glyphIndex('#')])
+        assertEquals(3, f.widths[f.glyphIndex(' ')])
+        assertEquals(listOf(1, 2, 3), "Ayg".map { f.yOffsets[f.glyphIndex(it)] })
     }
 }
