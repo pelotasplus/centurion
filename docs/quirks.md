@@ -70,7 +70,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: fixed
 - Rationale: ASCII keys skip as original; additionally a mouse click (desktop/web) or tap (mobile) skips, injected as Enter from pointer press in attract contexts. Non-ASCII keys (arrows, F-keys) still don't skip
 - Owner discussion: 2026-12-18, FIXED: click/tap also skip
-- Tests: `ActionInjectorTest.qBoot05ClickSkipsInAttract`, `qBoot05ArrowDoesNotSkipInAttract`, `qBoot05ClickIsPlainButtonOutsideAttract`; `AttractTest` (planned)
+- Tests: `ActionInjectorTest.qBoot05ClickSkipsInAttract`, `qBoot05ArrowDoesNotSkipInAttract`, `qBoot05ClickIsPlainButtonOutsideAttract`; `GameMachineTest.qBoot05ClickSkipsInAttractNotInCopyProtection`; `AttractTest` (planned)
 - Status: decided
 
 ### Q-BOOT-06 BIOS type-ahead buffer
@@ -147,7 +147,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: seed from host local time (ticks since midnight); `--seed` CLI / debug pin for reproducible runs
 - Owner discussion: 2026-12-18, decided by design (RNG section)
-- Tests: `GameMachineTest`, `DataDirArgTest` (planned)
+- Tests: `GameMachineTest.qBoot12SeedFromBiosTicks4`, `qBoot12SeedFromBiosTicks3`, `qBoot12SeedSplitsHighAndLowWords`, `qBoot12BiosTicksFromLocalTime`; `DataDirArgTest` (planned)
 - Status: decided
 
 ## Pending

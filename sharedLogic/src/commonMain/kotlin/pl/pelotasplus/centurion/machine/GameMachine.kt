@@ -1,0 +1,59 @@
+package pl.pelotasplus.centurion.machine
+
+import pl.pelotasplus.centurion.audio.MusicSink
+import pl.pelotasplus.centurion.boot.BootAssets
+import pl.pelotasplus.centurion.input.ActionInjector
+import pl.pelotasplus.centurion.input.GameAction
+import pl.pelotasplus.centurion.input.InputContext
+import pl.pelotasplus.centurion.input.MouseDriver
+import pl.pelotasplus.centurion.input.PcKeyboard
+import pl.pelotasplus.centurion.input.SoftwareCursor
+import pl.pelotasplus.centurion.picture.PaletteTables
+import pl.pelotasplus.centurion.render.Gfx
+import pl.pelotasplus.centurion.state.DsImage
+import pl.pelotasplus.centurion.state.Rng
+import pl.pelotasplus.centurion.timing.GameScheduler
+
+/**
+ * Composition root. Input reaches the DS-backed PC models only in [tick]: at most one queued
+ * key/button action per tick, the latest pointer move always; a replay is `(tick, GameAction)` pairs.
+ */
+class GameMachine(val ds: DsImage, val assets: BootAssets, val music: MusicSink = MusicSink.None) {
+    val rng = Rng(ds)
+    val timer = PcTimer(ds)
+    val display = Display()
+    val tables = PaletteTables.fromDs(ds)
+    val gfx = Gfx(ds, display, tables)
+    val keyboard = PcKeyboard(ds)
+    val mouse = MouseDriver(ds)
+    val cursor = SoftwareCursor(ds, gfx).also { gfx.cursor = it }
+    val scheduler = GameScheduler()
+
+    private val injector = ActionInjector(keyboard, mouse).apply { context = InputContext.CopyProtection }
+    private val events = ArrayDeque<GameAction>()
+    private var move: GameAction.PointerMove? = null
+
+    var context: InputContext
+        get() = injector.context!!
+        set(value) { injector.context = value }
+
+    var ticks = 0L
+        private set
+
+    fun post(a: GameAction) {
+        if (a is GameAction.PointerMove) move = a else events.addLast(a)
+    }
+
+    fun tick() {
+        move?.let(injector::apply)
+        move = null
+        events.removeFirstOrNull()?.let(injector::apply)
+        timer.tick()
+        scheduler.tick(1)
+        ticks++
+    }
+
+    fun start(script: suspend GameScheduler.() -> Unit) = scheduler.start(script)
+}
+
+suspend fun GameScheduler.nextTick() = waitTicks(1)

@@ -14,7 +14,7 @@ import pl.pelotasplus.centurion.text.TextRenderer
 class Gfx(val ds: DsImage, val display: Display, val tables: PaletteTables) {
     private val fb get() = display.target
 
-    /** Set by [SoftwareCursor]; null draws without a pointer. */
+    /** Wired by the composition root (GameMachine); null draws without a pointer. */
     var cursor: SoftwareCursor? = null
 
     fun font(): Font = FontLoader.load(ds, FONT_DS)

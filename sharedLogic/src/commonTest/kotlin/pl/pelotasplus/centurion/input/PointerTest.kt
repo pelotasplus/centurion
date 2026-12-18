@@ -87,7 +87,7 @@ class PointerTest {
         val d = DsImage().apply { w16(0x680, x); w16(0x682, y) }
         val display = Display()
         val gfx = Gfx(d, display, tables)
-        val c = SoftwareCursor(d, gfx).apply { setSprite(arrow, 0xCDFE) }
+        val c = SoftwareCursor(d, gfx).apply { setSprite(arrow, 0xCDFE); gfx.cursor = this }
         return Rig(d, display, gfx, c)
     }
 
