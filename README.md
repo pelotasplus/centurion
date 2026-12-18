@@ -14,6 +14,10 @@ is gitignored and must never be committed.
 
     ./gradlew :desktopApp:run
 
+## Fidelity
+
+Original bugs/quirks and how the port handles them: [docs/quirks.md](docs/quirks.md).
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Applies to this code only, not to the game data.
