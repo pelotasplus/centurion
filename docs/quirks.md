@@ -92,7 +92,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: rare, harmless, keeps timer semantics exact
 - Owner discussion: 2026-12-18, faithful
-- Tests: `PcTimerTest` (planned)
+- Tests: `PcTimerTest.qBoot07ElapsedIsFfffWhenHighWordChanged`
 - Status: decided
 
 ### Q-BOOT-08 Draw/IO latency (host timing)
