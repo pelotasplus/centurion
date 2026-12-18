@@ -10,6 +10,7 @@ import pl.pelotasplus.centurion.picture.CbmDecoder
 import pl.pelotasplus.centurion.picture.Palette
 import pl.pelotasplus.centurion.picture.PaletteTables
 import pl.pelotasplus.centurion.picture.RawPictureDecoder
+import pl.pelotasplus.centurion.picture.SpriteSheetDecoder
 import pl.pelotasplus.centurion.state.OvlDgroup
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -96,6 +97,40 @@ class FullDataTest {
             assertTrue(p.pixels.all { (it.toInt() and 0xFF) < 250 })
         }
     }
+
+    /** Each *HDR.LZW indexes its *DAT.LZW: offsets run back to back from 0 and end exactly at the DAT size. */
+    @Test
+    fun allSpriteSheetsDecodeAndTileTheirDat() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        var pairs = 0
+        var sprites = 0
+        for (name in archives) {
+            val archive = archive(dir, name)
+            for (r in archive.records.filter { it.name.endsWith("HDR.LZW", ignoreCase = true) }) {
+                val prefix = r.name.dropLast(7)
+                val hdr = BlockCodec.decodePacked(archive.stored(r.name))
+                val dat = BlockCodec.decodePacked(archive.stored(prefix + "DAT.LZW"))
+                val sheet = SpriteSheetDecoder.decode(hdr, dat)
+                assertEquals(hdr.size / 14, sheet.size)
+                var next = 0
+                for ((i, p) in sheet.withIndex()) {
+                    val at = hdr.u16(i * 14 + 10) - 2
+                    assertEquals(next, at, "$name/$prefix #$i")
+                    assertEquals(0, hdr.u16(i * 14 + 12), "$name/$prefix #$i segment")
+                    assertEquals((p.width + 1) / 2, hdr[i * 14 + 6].toInt() and 0xFF)
+                    assertTrue(p.tableIndex < 33 && p.key < 16 && p.pixels.all { it in 0..15 })
+                    next = at + (p.width + 1) / 2 * p.height
+                }
+                assertEquals(dat.size, next, "$name/$prefix")
+                pairs++
+                sprites += sheet.size
+            }
+        }
+        assertEquals(38, pairs)
+        assertEquals(979, sprites)
+    }
+
+    private fun ByteArray.u16(at: Int) = (this[at].toInt() and 0xFF) or ((this[at + 1].toInt() and 0xFF) shl 8)
 
     @Test
     fun realDataMatchesManifest() {
