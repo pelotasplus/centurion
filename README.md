@@ -1,0 +1,19 @@
+# Centurion
+
+A Kotlin Multiplatform / Compose Multiplatform reimplementation of
+*Centurion: Defender of Rome* (1990). Desktop (JVM) is the primary target;
+Web (Wasm), Android and iOS are declared and follow later.
+
+## Game data
+
+No original game data is included. Supply your own copy (GOG or an original
+release) and place the files in `game-data/` at the repo root. That directory
+is gitignored and must never be committed.
+
+## Build
+
+    ./gradlew :desktopApp:run
+
+## License
+
+MIT, see [LICENSE](LICENSE). Applies to this code only, not to the game data.

@@ -1,0 +1,10 @@
+.gradle/
+build/
+.kotlin/
+local.properties
+game-data/
+.idea/
+*.iml
+iosApp/DerivedData/
+kotlin-js-store/
+.DS_Store
