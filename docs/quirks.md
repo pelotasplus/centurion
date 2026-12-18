@@ -114,7 +114,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: deterministic-default
 - Rationale: 0 (black); never seen drawn
 - Owner discussion: 2026-12-18, deterministic default 0
-- Tests: `DisplayTest` (planned)
+- Tests: `DisplayTest.qBoot09Dac250To255AreZeroAfterCmap`
 - Status: decided
 
 ### Q-BOOT-10 `ov1:B397` fleet→army: last non-zero ship type wins; 16-bit product truncates before 8000 clamp
