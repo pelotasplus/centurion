@@ -33,7 +33,7 @@ This file is the source of truth for tests and debug behaviour.
 - Subsystem: copy protection
 - Proof: `ov1:B466` (file `0x386..0x5B3`); crack `eb 06` at file `0x516`; Escape → `017f:36ED` returns 0 → try burnt (file `0x4E3`); 3 burnt tries → result 0 → `exit(2)` at `ov1:B1B9`; chani L3629–3708, slice 79
 - Observed: shipped (cracked) copy accepts any typed answer incl. empty Enter; 3× Escape exits the game; uncracked: 3 wrong tries exit
-- Test vector: Escape ×1 must not exit; empty Enter → accepted, ritual ran
+- Test vector: Escape ×1 → accepted immediately, question closes, ritual ran (never exits); empty Enter → accepted, ritual ran
 - Decision: fixed
 - Rationale: any typed answer matches (as shipped); Escape accepts immediately and closes the question (no tries burnt, never exits)
 - Owner discussion: 2026-12-18, any answer matches; Escape accepts and closes, never exits (design Decision 4)
@@ -108,7 +108,7 @@ This file is the source of truth for tests and debug behaviour.
 
 ### Q-BOOT-09 DAC entries 250..255
 - Subsystem: display
-- Proof: `017f:9772` installs 256 entries from the 750-byte CMAP buffer (+18 heap bytes) (chani L4176–4178)
+- Proof: `017f:9772` installs 256 entries from the 750-byte CMAP buffer (+18 heap bytes) (chani L4173–4175)
 - Observed: host/heap dependent
 - Test vector: DAC 250..255 = 0
 - Decision: deterministic-default
