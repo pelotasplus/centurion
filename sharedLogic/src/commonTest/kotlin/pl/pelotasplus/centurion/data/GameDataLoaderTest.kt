@@ -30,6 +30,13 @@ class GameDataLoaderTest {
         )
         assertEquals("cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0", Sha256.hex(ByteArray(1_000_000) { 'a'.code.toByte() }))
         assertEquals(32, Sha256.bytes(byteArrayOf()).size)
+        // Padding boundaries: 55 fits one block, 56..64 spill into a second.
+        for ((n, hex) in listOf(
+            55 to "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318",
+            63 to "7d3e74a05d7db15bce4ad9ec0658ea98e3f06eeecf16b4c6fff2da457ddc2f34",
+            64 to "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb",
+        )) assertEquals(hex, Sha256.hex(ByteArray(n) { 'a'.code.toByte() }), "$n")
+        assertEquals("60ae23ee1dd9974d2f4036aa646f97b13f1a5a8b6304c31faea05c59cb363c65", Sha256.hex(ByteArray(128) { (0x80 + it).toByte() }))
     }
 
     @Test

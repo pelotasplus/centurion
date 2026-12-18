@@ -11,6 +11,10 @@ object OkumuraLzss {
 
     fun decode(src: ByteArray, expectedSize: Int): ByteArray {
         if (expectedSize < 0) throw ArchiveFormatException("negative LZSS size $expectedSize")
+        // Best case: 1 flag byte + 8 two-byte matches (17 bytes) yield 8 * 18 = 144 bytes.
+        if (expectedSize > src.size.toLong() * 144 / 17 + 144) {
+            throw ArchiveFormatException("LZSS size $expectedSize impossible from ${src.size} bytes")
+        }
         val ring = ByteArray(N).also { it.fill(0x20, 0, N - F) }
         var r = N - F
         val out = ByteArray(expectedSize)
@@ -36,7 +40,7 @@ object OkumuraLzss {
                 val hi = next()
                 var off = lo or ((hi and 0xF0) shl 4)
                 val len = (hi and 0x0F) + 3
-                if (o + len > expectedSize) {
+                if (len > expectedSize - o) {
                     throw ArchiveFormatException("LZSS match overruns output (${o + len} > $expectedSize)")
                 }
                 repeat(len) {

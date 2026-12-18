@@ -101,6 +101,43 @@ class FontTest {
     }
 
     @Test
+    fun clearBitsKeepBackground() {
+        val fb = Framebuffer(20, 20).also { it.clear(7) }
+        TextRenderer.draw(fb, font(), "A", 2, 3, 15, tables)
+        val ink = glyphAPixels(2, 3, 115)
+        for (y in 0 until 20) for (x in 0 until 20) assertEquals(ink[x to y] ?: 7, fb.get(x, y), "($x,$y)")
+    }
+
+    @Test
+    fun clipsAtEdges() {
+        val fb = Framebuffer(4, 4)
+        TextRenderer.draw(fb, font(), "A", -2, -3, 15, tables)
+        assertEquals(glyphAPixels(-2, -3, 115).filterKeys { (x, y) -> x in 0..3 && y in 0..3 }, inked(fb))
+        fb.clear()
+        TextRenderer.draw(fb, font(), "A", 2, 2, 15, tables)
+        assertEquals(glyphAPixels(2, 2, 115).filterKeys { (x, y) -> x in 0..3 && y in 0..3 }, inked(fb))
+    }
+
+    @Test
+    fun loaderWrapsDsOffsets() {
+        val ds = ds().apply {
+            w16(0x104, 0xFFF0) // glyphs start 16 bytes before the end of DS
+            w8(0xFFF0, 0xAA); w8(0x0000, 0xBB)
+        }
+        val f = FontLoader.load(ds, 0x100)
+        assertEquals(0xAA, f.glyphs[0].toInt() and 0xFF)
+        assertEquals(0xBB, f.glyphs[16].toInt() and 0xFF)
+    }
+
+    @Test
+    fun rowRejectsOutOfRange() {
+        val f = font()
+        assertFailsWith<IllegalArgumentException> { f.row(96, 0) }
+        assertFailsWith<IllegalArgumentException> { f.row(0, 8) }
+        assertFailsWith<IllegalArgumentException> { f.row(-1, 0) }
+    }
+
+    @Test
     fun rejectsUnsupportedRowShift() {
         assertFailsWith<IllegalArgumentException> { FontLoader.load(ds().apply { w8(0x109, 2) }, 0x100) }
     }

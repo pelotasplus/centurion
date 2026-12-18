@@ -25,6 +25,7 @@ fun GameCanvas(framebuffer: Framebuffer, palette: Palette, modifier: Modifier = 
         drawRect(Color.Black)
         val scale = minOf(size.width / 4f, size.height / 3f)
         val dst = Size(4f * scale, 3f * scale)
+        if (dst.width < 1f || dst.height < 1f) return@Canvas
         val at = Offset((size.width - dst.width) / 2f, (size.height - dst.height) / 2f)
         drawImage(
             image,

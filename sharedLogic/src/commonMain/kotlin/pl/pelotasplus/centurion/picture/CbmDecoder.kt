@@ -22,6 +22,7 @@ object CbmDecoder {
         val b8 = u8(8)
         val pal = u8(9)
         val size = u16(10).toLong() or (u16(12).toLong() shl 16)
+        if (width == 0 || height == 0) throw ArchiveFormatException("CBM is empty ${width}x$height")
         if (bpr != (width + 1) / 2) throw ArchiveFormatException("CBM bpr $bpr does not fit width $width")
         if (bpr.toLong() * height != size) throw ArchiveFormatException("CBM $bpr*$height != size $size")
         if (pal >= tables.count) throw ArchiveFormatException("CBM palette $pal outside 0..${tables.count - 1}")

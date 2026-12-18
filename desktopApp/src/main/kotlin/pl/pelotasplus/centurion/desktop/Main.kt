@@ -18,6 +18,8 @@ fun main(args: Array<String>) {
 /** `--data-dir PATH` or `--data-dir=PATH`; default `./game-data`. */
 internal fun dataDirArg(args: Array<String>): String {
     val i = args.indexOf("--data-dir")
-    if (i >= 0) return args.getOrNull(i + 1) ?: error("--data-dir needs a path")
-    return args.firstOrNull { it.startsWith("--data-dir=") }?.substringAfter('=') ?: "./game-data"
+    val path = if (i >= 0) args.getOrNull(i + 1) else args.firstOrNull { it.startsWith("--data-dir=") }?.substringAfter('=')
+    if (i < 0 && path == null) return "./game-data"
+    require(!path.isNullOrBlank()) { "--data-dir needs a path" }
+    return path
 }

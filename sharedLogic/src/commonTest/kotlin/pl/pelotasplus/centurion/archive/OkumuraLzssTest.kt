@@ -23,6 +23,31 @@ class OkumuraLzssTest {
     fun ringStartsFilledWithSpaces() = assertEquals("   ", OkumuraLzss.decode(bytes(0x00, 0x00, 0x00), 3).text())
 
     @Test
+    fun moreThanEightTokensAndRingWrap() {
+        // 18 literals wrap the write pos to 0; match @4078 reads them back, match @4095 wraps the read pos.
+        val src = bytes(0xFF) + "ABCDEFGH".encodeToByteArray() + bytes(0xFF) + "IJKLMNOP".encodeToByteArray() +
+            bytes(0x03, 'Q'.code, 'R'.code, 0xEE, 0xF0, 0xFF, 0xF0)
+        assertEquals("ABCDEFGHIJKLMNOPQRABCRAB", OkumuraLzss.decode(src, 24).text())
+    }
+
+    @Test
+    fun ringTailStartsZeroed() =
+        assertEquals(List(3) { 0.toByte() }, OkumuraLzss.decode(bytes(0x00, 0xFA, 0xF0), 3).toList())
+
+    @Test
+    fun expectedSizeZero() {
+        assertEquals(0, OkumuraLzss.decode(ByteArray(0), 0).size)
+        assertFailsWith<ArchiveFormatException> { OkumuraLzss.decode(bytes(0x01), 0) }
+    }
+
+    @Test
+    fun rejectsImpossibleSizeBeforeAllocating() {
+        assertFailsWith<ArchiveFormatException> { OkumuraLzss.decode(ByteArray(0), 1) }
+        assertFailsWith<ArchiveFormatException> { OkumuraLzss.decode(ByteArray(1), Int.MAX_VALUE) }
+        assertFailsWith<ArchiveFormatException> { BlockCodec.decodePacked(bytes(0, 0, 0, 1)) }
+    }
+
+    @Test
     fun rejectsMalformedStreams() {
         assertFailsWith<ArchiveFormatException> { OkumuraLzss.decode(abc, 2) } // output overflow
         assertFailsWith<ArchiveFormatException> { OkumuraLzss.decode(abc, 4) } // short output

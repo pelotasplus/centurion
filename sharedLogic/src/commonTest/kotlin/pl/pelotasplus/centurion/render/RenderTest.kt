@@ -78,6 +78,38 @@ class RenderTest {
     }
 
     @Test
+    fun blitNegativeHotYMovesDown() {
+        val fb = Framebuffer(8, 8)
+        Blitter.draw(fb, Picture(1, 1, hotX = 0, hotY = -3, key = -1, tableIndex = 0, pixels = bytes(5), usesPaletteTable = true), 2, 1, tables)
+        assertEquals(105, fb.get(2, 4))
+    }
+
+    @Test
+    fun keyIsCheckedBeforeMapping() {
+        // Nibbles 1 and 2 both map to 50; only the key nibble 1 is skipped.
+        val collide = PaletteTables(listOf(IntArray(16) { if (it == 1 || it == 2) 50 else it }))
+        val fb = Framebuffer(2, 1).also { it.clear(9) }
+        Blitter.draw(fb, Picture(2, 1, 0, 0, key = 1, tableIndex = 0, pixels = bytes(1, 2), usesPaletteTable = true), 0, 0, collide)
+        assertEquals(listOf(9, 50), listOf(fb.get(0, 0), fb.get(1, 0)))
+    }
+
+    @Test
+    fun rawIgnoresKey() {
+        val fb = Framebuffer(1, 1).also { it.clear(9) }
+        Blitter.draw(fb, Picture(1, 1, 0, 0, key = 0, tableIndex = 0, pixels = bytes(0), usesPaletteTable = false), 0, 0, tables)
+        assertEquals(0, fb.get(0, 0))
+    }
+
+    @Test
+    fun blitIgnoresEmptyOrNegativeSize() {
+        val fb = Framebuffer(4, 4)
+        Blitter.draw(fb, Picture(0, 2, 0, 0, 0, 0, ByteArray(0), true), 0, 0, tables)
+        Blitter.draw(fb, Picture(-1, 2, 0, 0, 0, 0, ByteArray(0), true), 0, 0, tables)
+        Blitter.draw(fb, Picture(2, -1, 0, 0, 0, 0, ByteArray(0), true), 0, 0, tables)
+        assertTrue(fb.pixels.all { it == 0.toByte() })
+    }
+
+    @Test
     fun blitClipsAnyCoordinates() {
         val fb = Framebuffer(4, 4)
         val pic = Picture(2, 2, hotX = 0, hotY = 0, key = 0, tableIndex = 0, pixels = bytes(5, 6, 7, 8), usesPaletteTable = true)

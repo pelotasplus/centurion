@@ -18,7 +18,7 @@ sealed interface GameInput {
  * - [tick] (count) runs `count` single ticks, resuming a tick waiter as soon as it expires, so
  *   chained waits inside one call complete deterministically.
  * - Calling [start], [tick] or [submit] from inside the script throws [IllegalStateException].
- * - Input is queued FIFO until awaited; [submit] after the script finished is ignored.
+ * - Input is queued FIFO until awaited and dropped when the script finishes; [submit] after that is ignored.
  * - A script exception finishes the scheduler and is rethrown once from the call that resumed it.
  * - Suspending on anything other than [waitTicks]/[awaitInput] would hang, so it fails the script.
  */
@@ -47,6 +47,7 @@ class GameScheduler {
                 isFinished = true
                 tickWaiter = null
                 inputWaiter = null
+                inputs.clear()
                 failure = result.exceptionOrNull()
             })
         }
@@ -78,8 +79,8 @@ class GameScheduler {
     }
 
     suspend fun waitTicks(n: Int) {
-        if (n <= 0) return
         checkScriptRunning()
+        if (n <= 0) return
         suspendCoroutine { c ->
             wakeAt = currentTick + n
             tickWaiter = c
@@ -101,6 +102,7 @@ class GameScheduler {
         }
         if (!isFinished && tickWaiter == null && inputWaiter == null) {
             isFinished = true
+            inputs.clear()
             failure = IllegalStateException("Script suspended outside the scheduler")
         }
         failure?.let {

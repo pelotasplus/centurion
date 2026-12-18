@@ -14,6 +14,7 @@ class Font(
 ) {
     init {
         require(rowShift in 0..1) { "rowShift $rowShift unsupported" }
+        require(height >= 0) { "negative height $height" }
         require(widths.size == COUNT && yOffsets.size == COUNT) { "font tables must have $COUNT entries" }
         require(glyphs.size == COUNT * (height shl rowShift)) { "glyphs size ${glyphs.size} != ${COUNT * (height shl rowShift)}" }
     }
@@ -26,6 +27,7 @@ class Font(
 
     /** Row [row] of glyph [index], left-aligned in [rowBits] bits. */
     fun row(index: Int, row: Int): Int {
+        require(index in 0 until COUNT && row in 0 until height) { "glyph $index row $row out of range" }
         val base = (index shl rowShift) * height + (row shl rowShift)
         val hi = glyphs[base].toInt() and 0xFF
         return if (rowShift == 0) hi else (hi shl 8) or (glyphs[base + 1].toInt() and 0xFF)

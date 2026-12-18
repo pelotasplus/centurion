@@ -32,6 +32,8 @@ class PictureTest {
         assertFailsWith<ArchiveFormatException> { Palette.parseCmap(ByteArray(749)) }
         assertFailsWith<ArchiveFormatException> { Palette.parseCmap(ByteArray(751)) }
         assertFailsWith<ArchiveFormatException> { Palette.parseCmap(cmap().also { it[5] = 64 }) }
+        assertFailsWith<ArchiveFormatException> { Palette.parseCmap(cmap().also { it[5] = 0x80.toByte() }) }
+        assertFailsWith<ArchiveFormatException> { Palette.parseCmap(cmap().also { it[5] = 0xFF.toByte() }) }
     }
 
     private val table10 = intArrayOf(0, 108, 16, 109, 110, 0, 104, 106, 111, 112, 113, 114, 115, 116, 117, 105)
@@ -56,8 +58,9 @@ class PictureTest {
     }
 
     // width 3, x -5, y 7, bpr 2, height 2, b8 1, palette 10, size 4; 4 literals.
-    private fun cbm(width: Int = 3, bpr: Int = 2, height: Int = 2, b8: Int = 1, pal: Int = 10, size: Int = 4) =
-        bytes(width, 0, 0xFB, 0xFF, 7, 0, bpr, height, b8, pal, size, 0, 0, 0) + bytes(0x0F, 0x12, 0x34, 0x51, 0x60)
+    private fun cbm(width: Int = 3, bpr: Int = 2, height: Int = 2, b8: Int = 1, pal: Int = 10, size: Int = 4, y: Int = 7) =
+        bytes(width, 0, 0xFB, 0xFF, y and 0xFF, (y shr 8) and 0xFF, bpr, height, b8, pal, size, 0, 0, 0) +
+            bytes(0x0F, 0x12, 0x34, 0x51, 0x60)
 
     @Test
     fun cbmUnpacksHighNibbleFirstAndCropsPad() {
@@ -75,6 +78,9 @@ class PictureTest {
     }
 
     @Test
+    fun cbmNegativeHotY() = assertEquals(-10, CbmDecoder.decode(cbm(y = -10), PaletteTables.fromDs(tablesDs())).hotY)
+
+    @Test
     fun cbmEvenWidthKeepsAllNibbles() {
         val p = CbmDecoder.decode(cbm(width = 4), PaletteTables.fromDs(tablesDs()))
         assertContentEquals(bytes(1, 2, 3, 4, 5, 1, 6, 0), p.pixels)
@@ -90,6 +96,8 @@ class PictureTest {
         assertFailsWith<ArchiveFormatException> { CbmDecoder.decode(cbm(b8 = 16), t) }
         assertFailsWith<ArchiveFormatException> { CbmDecoder.decode(cbm() + bytes(0), t) } // trailing byte
         assertFailsWith<ArchiveFormatException> { CbmDecoder.decode(cbm().copyOf(18), t) } // truncated
+        assertFailsWith<ArchiveFormatException> { CbmDecoder.decode(cbm(width = 0, bpr = 0, size = 0), t) }
+        assertFailsWith<ArchiveFormatException> { CbmDecoder.decode(cbm(height = 0, size = 0), t) }
     }
 
     @Test
@@ -103,6 +111,8 @@ class PictureTest {
         assertContentEquals(raw, p.pixels)
         assertFailsWith<ArchiveFormatException> { RawPictureDecoder.decode(raw, 3, 2) }
         assertFailsWith<ArchiveFormatException> { RawPictureDecoder.decode(raw.copyOf(7), 4, 2) }
+        assertFailsWith<ArchiveFormatException> { RawPictureDecoder.decode(raw, -4, -2) }
+        assertFailsWith<ArchiveFormatException> { RawPictureDecoder.decode(ByteArray(0), 65536, 65536) } // Int product overflows to 0
     }
 
     @Test

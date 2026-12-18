@@ -41,6 +41,13 @@ class SpriteSheetTest {
     }
 
     @Test
+    fun wideSpriteAndSegmentIgnored() {
+        val s = SpriteSheetDecoder.decode(header(300, 0, 0, 150, 1, 0, 0, 2, segment = 0x1234), ByteArray(150) { 0x12 })
+        assertEquals(300, s[0].width)
+        assertEquals(List(300) { (if (it % 2 == 0) 1 else 2).toByte() }, s[0].pixels.toList())
+    }
+
+    @Test
     fun emptyHdrIsEmptySheet() {
         assertEquals(emptyList(), SpriteSheetDecoder.decode(ByteArray(0), dat))
     }
@@ -50,6 +57,7 @@ class SpriteSheetTest {
         assertFailsWith<ArchiveFormatException> { SpriteSheetDecoder.decode(hdr.copyOf(27), dat) }
         assertFailsWith<ArchiveFormatException> { SpriteSheetDecoder.decode(hdr, dat.copyOf(5)) }
         assertFailsWith<ArchiveFormatException> { SpriteSheetDecoder.decode(header(3, 0, 0, 1, 2, 1, 10, 2), dat) }
+        assertFailsWith<ArchiveFormatException> { SpriteSheetDecoder.decode(header(3, 0, 0, 3, 2, 1, 10, 2), dat) } // oversized bpr
         assertFailsWith<ArchiveFormatException> { SpriteSheetDecoder.decode(header(3, 0, 0, 2, 2, 1, 33, 2), dat) }
         assertFailsWith<ArchiveFormatException> { SpriteSheetDecoder.decode(header(3, 0, 0, 2, 2, 16, 10, 2), dat) }
         assertFailsWith<ArchiveFormatException> { SpriteSheetDecoder.decode(header(3, 0, 0, 2, 2, 1, 10, 1), dat) }

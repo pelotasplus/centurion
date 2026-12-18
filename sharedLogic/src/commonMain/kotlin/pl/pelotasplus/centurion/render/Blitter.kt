@@ -9,6 +9,7 @@ object Blitter {
      * mapping (017f:8E62 VGA path); raw pictures are opaque CMAP indices (017f:8790 has no key).
      */
     fun draw(fb: Framebuffer, picture: Picture, xDraw: Int, yDraw: Int, tables: PaletteTables, transparent: Boolean = true) {
+        if (picture.width <= 0 || picture.height <= 0) return
         val left = xDraw.toLong() - picture.hotX
         val top = yDraw.toLong() - picture.hotY
         val c0 = (-left).coerceIn(0L, picture.width.toLong()).toInt()

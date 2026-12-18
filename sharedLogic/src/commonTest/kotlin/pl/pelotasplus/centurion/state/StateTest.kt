@@ -20,6 +20,11 @@ class StateTest {
     }
 
     @Test
+    fun dsImageRejectsWrongSize() {
+        assertFailsWith<IllegalArgumentException> { DsImage(ByteArray(1)) }
+    }
+
+    @Test
     fun dsImageOffsetsWrap() {
         val ds = DsImage()
         ds.w16(0x1_00C8, 0xBEEF)
@@ -72,6 +77,15 @@ class StateTest {
         assertEquals(0x5AB7 to 0x9025, rng.state())
         assertEquals(0x5AB7, ds.u16(0x00C8))
         assertEquals(0x9025, ds.u16(0x00CA))
+    }
+
+    @Test
+    fun rngFullRange() {
+        val rng = Rng(DsImage())
+        rng.seed(0xFFFF, 0xFFFF)
+        assertEquals(65531, rng.next(0xFFFF))
+        rng.seed(0x1234, 0x5678)
+        assertEquals(24757, rng.next(0xFFFF))
     }
 
     @Test

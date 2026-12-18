@@ -21,7 +21,7 @@ fun SetupScreen(result: LoadResult.Invalid, dataLocationLabel: String? = null) {
     ) {
         Text("Game data setup", style = MaterialTheme.typography.headlineSmall)
         if (dataLocationLabel != null) Text("Data directory: $dataLocationLabel")
-        Text(result.message)
+        Text("Place the original GOG Centurion: Defender of Rome files in the data directory, or pass --data-dir <path>.")
         if (result.missing.isNotEmpty()) FileList("Missing files", result.missing)
         if (result.wrong.isNotEmpty()) FileList("Wrong size or SHA-256", result.wrong)
     }

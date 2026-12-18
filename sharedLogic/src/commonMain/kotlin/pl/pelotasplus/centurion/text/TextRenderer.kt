@@ -22,6 +22,7 @@ object TextRenderer {
             val i = font.glyphIndex(ch)
             if (i < 0) continue
             val w = font.widths[i]
+            if (w == 0) { cx += font.extra; continue }
             val top = cy + font.yOffsets[i]
             for (r in 0 until font.height) {
                 val bits = font.row(i, r)

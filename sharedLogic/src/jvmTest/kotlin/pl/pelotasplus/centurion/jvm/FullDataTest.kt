@@ -9,8 +9,10 @@ import pl.pelotasplus.centurion.picture.CbmDecoder
 import pl.pelotasplus.centurion.picture.Palette
 import pl.pelotasplus.centurion.picture.PaletteTables
 import pl.pelotasplus.centurion.picture.RawPictureDecoder
+import pl.pelotasplus.centurion.picture.Rgb
 import pl.pelotasplus.centurion.picture.SpriteSheetDecoder
 import pl.pelotasplus.centurion.state.OvlDgroup
+import pl.pelotasplus.centurion.state.Rng
 import pl.pelotasplus.centurion.text.FontLoader
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -30,6 +32,7 @@ class FullDataTest {
             val archive = Archive.parse(TestData.readGameFile(dir, "$name.DIR"), TestData.readGameFile(dir, "$name.DAT"))
             for (r in archive.records) {
                 if (r.name.endsWith(".CBM", ignoreCase = true) || r.flags == 0x0000) continue
+                assertEquals(0x8000, r.flags, "$name/${r.name}")
                 runCatching { BlockCodec.decodePacked(archive.stored(r.name)) }
                     .onSuccess { decoded++ }
                     .onFailure { failures += "$name/${r.name} flags=0x${r.flags.toString(16)}: ${it.message}" }
@@ -45,6 +48,8 @@ class FullDataTest {
         val ds = OvlDgroup.load(TestData.readGameFile(dir, "OVL0.OVL"))
         assertEquals(0x0FE2, ds.u16(0xA55A))
         assertEquals(0x0FE2, ds.u16(0xA423))
+        for (i in OvlDgroup.LENGTH until 0x10000) assertEquals(0, ds.u8(i), "tail at 0x${i.toString(16)}")
+        assertEquals(0xEAEA to 0x4747, Rng(ds).state())
     }
 
     private fun archive(dir: java.io.File, name: String) =
@@ -55,7 +60,7 @@ class FullDataTest {
         val dir = TestData.dataDirOrSkip() ?: return
         val cmap = archive(dir, "CENT").stored("CMAP.BIN")
         assertEquals(750, cmap.size)
-        Palette.parseCmap(cmap)
+        assertEquals(Rgb(65, 16, 16), Palette.parseCmap(cmap).rgb(89))
         val tables = PaletteTables.fromDs(OvlDgroup.load(TestData.readGameFile(dir, "OVL0.OVL")))
         assertEquals(33, tables.count)
         val union = (0 until 33).flatMap { t -> (0..15).map { tables.map(t, it) } }.toSortedSet()
@@ -86,6 +91,7 @@ class FullDataTest {
         val title = CbmDecoder.decode(archive(dir, "MINIT").stored("TITLE.CBM"), tables)
         assertEquals(313, title.width)
         assertEquals(313 * 51, title.pixels.size)
+        assertEquals(-4 to -10, title.hotX to title.hotY)
     }
 
     @Test
@@ -108,6 +114,8 @@ class FullDataTest {
             val archive = archive(dir, name)
             for (r in archive.records.filter { it.name.endsWith("HDR.LZW", ignoreCase = true) }) {
                 val prefix = r.name.dropLast(7)
+                assertEquals(0x8000, r.flags, "$name/${r.name}")
+                assertEquals(0x8000, archive.record(prefix + "DAT.LZW")?.flags, "$name/${prefix}DAT.LZW")
                 val hdr = BlockCodec.decodePacked(archive.stored(r.name))
                 val dat = BlockCodec.decodePacked(archive.stored(prefix + "DAT.LZW"))
                 val sheet = SpriteSheetDecoder.decode(hdr, dat)
@@ -118,7 +126,7 @@ class FullDataTest {
                     assertEquals(next, at, "$name/$prefix #$i")
                     assertEquals(0, hdr.u16(i * 14 + 12), "$name/$prefix #$i segment")
                     assertEquals((p.width + 1) / 2, hdr[i * 14 + 6].toInt() and 0xFF)
-                    assertTrue(p.tableIndex < 33 && p.key < 16 && p.pixels.all { it in 0..15 })
+                    assertTrue(p.usesPaletteTable && p.tableIndex < 33 && p.key < 16 && p.pixels.all { it in 0..15 })
                     next = at + (p.width + 1) / 2 * p.height
                 }
                 assertEquals(dat.size, next, "$name/$prefix")

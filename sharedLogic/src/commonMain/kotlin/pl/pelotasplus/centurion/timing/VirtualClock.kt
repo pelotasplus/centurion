@@ -7,7 +7,7 @@ class VirtualClock(
     val maxTicksPerFrame: Int = 5,
 ) {
     init {
-        require(numerator > 0 && denominator > 0 && maxTicksPerFrame >= 0)
+        require(numerator > 0 && denominator in 1..Long.MAX_VALUE / 1000 && maxTicksPerFrame >= 0)
     }
 
     var tick: Long = 0

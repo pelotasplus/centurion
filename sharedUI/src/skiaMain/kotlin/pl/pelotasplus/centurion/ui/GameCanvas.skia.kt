@@ -22,8 +22,7 @@ actual fun uploadFramebuffer(framebuffer: Framebuffer, palette: Palette): ImageB
     }
     val info = ImageInfo(framebuffer.width, framebuffer.height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)
     val bitmap = Bitmap()
-    bitmap.allocPixels(info)
-    bitmap.installPixels(bytes)
+    check(bitmap.installPixels(info, bytes, info.minRowBytes)) { "installPixels failed" }
     bitmap.setImmutable()
     return bitmap.asComposeImageBitmap()
 }

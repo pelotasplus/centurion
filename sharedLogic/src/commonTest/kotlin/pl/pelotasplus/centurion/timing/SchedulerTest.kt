@@ -1,11 +1,14 @@
 package pl.pelotasplus.centurion.timing
 
 import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
 import kotlin.coroutines.suspendCoroutine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class SchedulerTest {
@@ -28,7 +31,27 @@ class SchedulerTest {
         val c = VirtualClock(maxTicksPerFrame = 5)
         assertEquals(5, c.advanceMillis(1000))
         assertEquals(0, c.advanceMillis(0))
+        assertEquals(0, c.advanceMillis(1)) // backlog dropped, not carried
         assertEquals(5L, c.tick)
+    }
+
+    @Test
+    fun clockSurvivesLongMaxMillis() {
+        val c = VirtualClock(maxTicksPerFrame = 5)
+        assertEquals(5, c.advanceMillis(Long.MAX_VALUE))
+        assertEquals(0, c.advanceMillis(1))
+    }
+
+    @Test
+    fun clockExactCapKeepsRemainder() {
+        val c = VirtualClock(maxTicksPerFrame = 7)
+        assertEquals(7, c.advanceMillis(100)) // 7.28 -> not over cap, 0.28 carried
+        assertEquals(1, c.advanceMillis(10)) // 0.28 + 0.73
+    }
+
+    @Test
+    fun clockRejectsOverflowingDenominator() {
+        assertFailsWith<IllegalArgumentException> { VirtualClock(denominator = Long.MAX_VALUE / 1000 + 1) }
     }
 
     @Test
@@ -105,6 +128,30 @@ class SchedulerTest {
         }
         assertEquals(listOf("done"), log)
         assertTrue(s.isFinished)
+    }
+
+    @Test
+    fun waitTicksZeroOutsideScriptThrows() {
+        val s = GameScheduler()
+        var result: Result<Unit>? = null
+        suspend { s.waitTicks(0) }.startCoroutine(Continuation(EmptyCoroutineContext) { result = it })
+        assertIs<IllegalStateException>(result?.exceptionOrNull())
+    }
+
+    @Test
+    fun negativeTickThrows() {
+        assertFailsWith<IllegalArgumentException> { GameScheduler().tick(-1) }
+    }
+
+    @Test
+    fun multiTickAbortsOnScriptFailure() {
+        val s = GameScheduler()
+        s.start {
+            waitTicks(1)
+            error("boom")
+        }
+        assertFailsWith<IllegalStateException> { s.tick(5) }
+        assertEquals(1L, s.currentTick)
     }
 
     @Test

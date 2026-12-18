@@ -9,7 +9,6 @@ import pl.pelotasplus.centurion.archive.ArchiveFormatException
  */
 object SpriteSheetDecoder {
     private const val RECORD = 14
-    private const val TABLES = 33
 
     fun decode(hdr: ByteArray, dat: ByteArray): List<Picture> {
         if (hdr.size % RECORD != 0) throw ArchiveFormatException("sprite HDR is ${hdr.size} bytes, not a multiple of $RECORD")
@@ -26,7 +25,7 @@ object SpriteSheetDecoder {
             fun fail(why: String): Nothing = throw ArchiveFormatException("sprite #$n: $why")
             if (width == 0 || height == 0) fail("empty ${width}x$height")
             if (bpr != (width + 1) / 2) fail("bpr $bpr does not fit width $width")
-            if (pal >= TABLES) fail("palette $pal outside 0..${TABLES - 1}")
+            if (pal >= PaletteTables.COUNT) fail("palette $pal outside 0..${PaletteTables.COUNT - 1}")
             if (key > 15) fail("key $key is not a nibble")
             if (base < 0) fail("DAT offset+2 is ${base + 2}")
             if (base + bpr * height > dat.size) fail("$base+$bpr*$height overruns DAT of ${dat.size}")
