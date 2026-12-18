@@ -136,7 +136,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: original cursor behaviour
 - Owner discussion: 2026-12-18, faithful
-- Tests: `PointerTest` (planned)
+- Tests: `PointerTest.qBoot11MoveWhileHiddenIsIgnored`
 - Status: decided
 
 ### Q-BOOT-12 Seed from BIOS ticks since midnight

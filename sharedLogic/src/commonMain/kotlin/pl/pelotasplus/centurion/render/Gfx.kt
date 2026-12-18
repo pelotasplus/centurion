@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.render
 
+import pl.pelotasplus.centurion.input.SoftwareCursor
 import pl.pelotasplus.centurion.machine.Display
 import pl.pelotasplus.centurion.picture.PaletteTables
 import pl.pelotasplus.centurion.picture.Picture
@@ -12,6 +13,9 @@ import pl.pelotasplus.centurion.text.TextRenderer
 /** Original VGA drawing primitives; colours and clip come from DS. */
 class Gfx(val ds: DsImage, val display: Display, val tables: PaletteTables) {
     private val fb get() = display.target
+
+    /** Set by [SoftwareCursor]; null draws without a pointer. */
+    var cursor: SoftwareCursor? = null
 
     fun font(): Font = FontLoader.load(ds, FONT_DS)
 
@@ -44,15 +48,16 @@ class Gfx(val ds: DsImage, val display: Display, val tables: PaletteTables) {
     /** 017f:8E62. */
     fun sprite(p: Picture, x: Int, y: Int) = Blitter.draw(fb, p, x, y, tables)
 
-    /** 017f:6973: inclusive back -> screen rectangle (cursor hide/show is the mouse model's job). */
+    /** 017f:6973: inclusive back -> screen rectangle, pointer hidden around it (1D55(0) / 1D8A). */
     fun copyBack(x1: Int, y1: Int, x2: Int, y2: Int) {
+        cursor?.push(false)
         val src = display.back
         val dst = display.screen
         val l = maxOf(x1, 0); val r = minOf(x2, dst.width - 1)
-        if (l > r) return
-        for (y in maxOf(y1, 0)..minOf(y2, dst.height - 1)) {
+        if (l <= r) for (y in maxOf(y1, 0)..minOf(y2, dst.height - 1)) {
             src.pixels.copyInto(dst.pixels, y * dst.width + l, y * src.width + l, y * src.width + r + 1)
         }
+        cursor?.pop()
     }
 
     /** 017f:3134; [fill] 0xFFFF = no fill. Leaves DS:9AFA = 0x0F. */
