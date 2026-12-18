@@ -1,14 +1,19 @@
 package pl.pelotasplus.centurion.timing
 
+import pl.pelotasplus.centurion.input.GameAction
+
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.startCoroutine
 import kotlin.coroutines.suspendCoroutine
 
-/** Provisional; Plan 2 replaces it with the full input contract. */
+/** Provisional; new code posts [GameAction]s. */
 sealed interface GameInput {
+    @Deprecated("Use GameInput.Action / GameMachine.post")
     data class Key(val code: Int) : GameInput
+
+    data class Action(val action: GameAction) : GameInput
 }
 
 /**

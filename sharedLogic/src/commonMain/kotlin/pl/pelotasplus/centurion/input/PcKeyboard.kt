@@ -29,6 +29,11 @@ class PcKeyboard(private val ds: DsImage, val bufferCapacity: Int = 15) {
 
     fun pending(): Int = buffer.size
 
+    /** Keypad make code whose `DS:00A6` table bit is [bits] (KP-/KP+ excluded), or null. */
+    fun keypadScanFor(bits: Int): Int? = (ScanCodes.KP7_HOME..ScanCodes.KP3_PGDN).firstOrNull {
+        it != ScanCodes.KP_MINUS && it != ScanCodes.KP_PLUS && ds.u8(TABLE + it - ScanCodes.KP7_HOME) == bits
+    }
+
     private fun isr(raw: Int, flags: Int) {
         ds.w8(FLAGS, flags)
         if (raw == ScanCodes.S && flags and FLAG_CTRL != 0) {
