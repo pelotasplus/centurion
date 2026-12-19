@@ -1,23 +1,18 @@
 package pl.pelotasplus.centurion.jvm
 
-import pl.pelotasplus.centurion.boot.BootOutcome
 import pl.pelotasplus.centurion.boot.GameAssets
 import pl.pelotasplus.centurion.boot.bootInit
 import pl.pelotasplus.centurion.data.GameDataLoader
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.data.Sha256
 import pl.pelotasplus.centurion.input.GameAction
-import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
-import pl.pelotasplus.centurion.machine.MainStartup
 import pl.pelotasplus.centurion.render.toArgb
 import pl.pelotasplus.centurion.state.OvlDgroup
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.strategic.locationAt
 import pl.pelotasplus.centurion.strategic.locationClick
 import pl.pelotasplus.centurion.strategic.nameBox
-import pl.pelotasplus.centurion.strategic.redrawMap
-import pl.pelotasplus.centurion.strategic.strategic
 import pl.pelotasplus.centurion.timing.GameScheduler
 import java.io.File
 import java.util.Locale
@@ -35,30 +30,9 @@ import kotlin.test.assertTrue
 class MapBoxesTest {
     private val goldenDir = File(System.getProperty("centurion.golden.dir") ?: "golden")
 
-    /** As MapGoldenTest.handoff (seed 4, Enter at tick 100, `494A(0)`, pointer at (125,114)), then [after]. */
-    private fun handoff(noMouse: Boolean = false, after: suspend GameScheduler.(GameMachine) -> Unit = {}): GameMachine? {
-        val dir = TestData.dataDirOrSkip() ?: return null
-        val ready = assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir)))
-        val ds = OvlDgroup.load(ready.files.getValue("OVL0.OVL"))
-            .also { MainStartup.apply(it, BootOptions(biosTicks = 4, noMouse = noMouse)) }
-        val m = GameMachine(ds, GameAssets.boot(ready), strategic = GameAssets.strategic(ready))
-        var outcome: BootOutcome? = null
-        m.start {
-            outcome = bootInit(m)
-            m.ds.w16(0x9AFA, 0)
-            m.gfx.fill(0, 0, 319, 199)
-            redrawMap(m, 0)
-            m.cursor.show()
-            m.cursor.move(m.ds.u16(0xB6), m.ds.u16(0xB8))
-            after(m)
-        }
-        while (m.ticks < 99) m.tick()
-        m.post(GameAction.Confirm)
-        m.tick()
-        while (outcome == null) m.tick()
-        assertEquals(BootOutcome.EnterStrategicMap, outcome)
-        return m
-    }
+    /** [mapHandoff] reduced to its machine. */
+    private fun handoff(noMouse: Boolean = false, after: suspend GameScheduler.(GameMachine) -> Unit = {}) =
+        mapHandoff(noMouse) { after(it.m) }?.m
 
     private fun machine(): GameMachine? {
         val dir = TestData.dataDirOrSkip() ?: return null

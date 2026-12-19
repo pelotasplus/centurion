@@ -1,84 +1,34 @@
 package pl.pelotasplus.centurion.jvm
 
-import pl.pelotasplus.centurion.audio.MusicSink
-import pl.pelotasplus.centurion.boot.BootOutcome
-import pl.pelotasplus.centurion.boot.GameAssets
-import pl.pelotasplus.centurion.boot.bootInit
-import pl.pelotasplus.centurion.data.GameDataLoader
-import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
-import pl.pelotasplus.centurion.machine.BootOptions
-import pl.pelotasplus.centurion.machine.GameMachine
-import pl.pelotasplus.centurion.machine.MainStartup
 import pl.pelotasplus.centurion.machine.nextTick
 import pl.pelotasplus.centurion.render.toArgb
 import pl.pelotasplus.centurion.state.DsImage
-import pl.pelotasplus.centurion.state.OvlDgroup
 import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.strategic.anchor
 import pl.pelotasplus.centurion.strategic.redrawMap
-import pl.pelotasplus.centurion.strategic.strategic
-import pl.pelotasplus.centurion.timing.GameScheduler
 import java.io.File
 import java.util.Locale
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertNull
 
 /** Map redraw `017f:494A` against `golden/` (provenance in golden/README.md) and slice15 DS dumps. */
 class MapGoldenTest {
     private val goldenDir = File(System.getProperty("centurion.golden.dir") ?: "golden")
 
-    private class Run(val m: GameMachine, val dir: File, val songs: MutableList<Int>)
+    private fun MapRun.argb() = m.display.screen.toArgb(m.display.dac.toPalette())
 
-    /**
-     * As BootStateTest (seed 4, Enter at tick 100, no other key) with strategic assets, then MAIN `07D0`
-     * (`DS:9AFA = DI = 0`, fill, `494A(0)`, `1CCE`) and the first `359B` iteration's `1BE6(B6, B8)`, then [after].
-     * [after] runs to its first wait before this returns.
-     */
-    private fun handoff(after: suspend GameScheduler.(Run) -> Unit = {}): Run? {
-        val dir = TestData.dataDirOrSkip() ?: return null
-        val ready = assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir)))
-        val ds = OvlDgroup.load(ready.files.getValue("OVL0.OVL")).also { MainStartup.apply(it, BootOptions(biosTicks = 4)) }
-        val songs = mutableListOf<Int>()
-        val sink = object : MusicSink {
-            override fun play(song: Int) { songs += song }
-            override fun stop() {}
-        }
-        val m = GameMachine(ds, GameAssets.boot(ready), sink, GameAssets.strategic(ready))
-        val r = Run(m, dir, songs)
-        var outcome: BootOutcome? = null
-        m.start {
-            outcome = bootInit(m)
-            songs.clear()
-            m.ds.w16(0x9AFA, 0)
-            m.gfx.fill(0, 0, 319, 199)
-            redrawMap(m, 0)
-            m.cursor.show()
-            m.cursor.move(m.ds.u16(0xB6), m.ds.u16(0xB8))
-            after(r)
-        }
-        while (m.ticks < 99) m.tick()
-        m.post(GameAction.Confirm)
-        m.tick()
-        while (outcome == null) m.tick()
-        assertEquals(BootOutcome.EnterStrategicMap, outcome)
-        return r
-    }
-
-    private fun Run.argb() = m.display.screen.toArgb(m.display.dac.toPalette())
-
-    private fun Run.check(name: String) {
+    private fun MapRun.check(name: String) {
         val argb = argb()
         assertNull(compareGolden(argb, File(goldenDir, "$name.png").path), name)
         println("$name: %,d/%,d pixels equal".format(Locale.ROOT, argb.size, argb.size))
     }
 
     /** Inclusive rect of the screen against the same rect of a 320x200 golden. */
-    private fun Run.checkRect(name: String, x1: Int, y1: Int, x2: Int, y2: Int) {
+    private fun MapRun.checkRect(name: String, x1: Int, y1: Int, x2: Int, y2: Int) {
         val img = ImageIO.read(File(goldenDir, "$name.png"))
         val argb = argb()
         for (y in y1..y2) for (x in x1..x2) {
@@ -95,7 +45,7 @@ class MapGoldenTest {
 
     @Test
     fun mapNew() {
-        val r = handoff() ?: return
+        val r = mapHandoff() ?: return
         r.check("map-new")
         assertEquals("275 BC", r.m.ds.cstr(0xAC60))
         assertEquals(0x137 to 0xB9, r.m.ds.u16(0xC0) to r.m.ds.u16(0xC2))
@@ -109,7 +59,7 @@ class MapGoldenTest {
     fun Q_INPUT_01_anchorWarp() {
         var afterTick: Pair<Int, Int>? = null
         var afterNoWarp: Pair<Int, Int>? = null
-        val r = handoff { run ->
+        val r = mapHandoff { run ->
             nextTick()
             run.m.mouse.poll()
             afterTick = run.m.ds.u16(0xB6) to run.m.ds.u16(0xB8)
@@ -129,7 +79,7 @@ class MapGoldenTest {
 
     @Test
     fun map0csv() {
-        val r = handoff { run ->
+        val r = mapHandoff { run ->
             SaveChunks.scatter(run.m.ds, TestData.readGameFile(run.dir, "0.CSV"))
             redrawMap(run.m, 0xFF)
         } ?: return
@@ -145,7 +95,7 @@ class MapGoldenTest {
     /** docs/quirks.md Q-TURN-05: `4A24` writes "0 AD" for turn 275 (captures slice3, listing L4039–4042). */
     @Test
     fun Q_TURN_05_zeroAd() {
-        fun atTurn(t: Int) = handoff { run ->
+        fun atTurn(t: Int) = mapHandoff { run ->
             run.m.ds.w16(0x634C, t)
             redrawMap(run.m, 0xFF)
         }
@@ -161,7 +111,7 @@ class MapGoldenTest {
     @Test
     fun Q_MAP_03_songPerRedraw() {
         var first: List<Int>? = null
-        val r = handoff { run ->
+        val r = mapHandoff { run ->
             first = run.songs.toList()
             redrawMap(run.m, 0xFF)
             redrawMap(run.m, 0)
