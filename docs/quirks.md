@@ -37,7 +37,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: fixed
 - Rationale: any typed answer matches (as shipped); Escape accepts immediately and closes the question (no tries burnt, never exits)
 - Owner discussion: 2026-12-18, any answer matches; Escape accepts and closes, never exits (design Decision 4)
-- Tests: `QuestionScreenTest` (planned)
+- Tests: `QuestionScreenTest` (`qBoot02EmptyEnterAcceptedAndRitualRan`, `qBoot02EscapeAcceptsImmediately`, `qBoot02AnyAnswerAccepted`)
 - Status: decided
 
 ### Q-BOOT-03 Archive-name decrypt ritual on success
