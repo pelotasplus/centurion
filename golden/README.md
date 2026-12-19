@@ -17,3 +17,28 @@ map nibbles through `cbm.read_table(6)` and `cbm.read_palette()`/`cbm.to8`, writ
 with `png.write`, then check it against the capture.
 
 Test: `CENTURION_DATA_DIR=<game dir> ./gradlew :sharedLogic:jvmTest --tests '*GoldenRenderTest*'`.
+
+## Boot screens (Plan 2 Task 13)
+
+Test: `CENTURION_DATA_DIR=<game dir> ./gradlew :sharedLogic:jvmTest --tests '*BootGoldenTest*'`. t0 is the tick
+the question's Enter is consumed. All private paths below are in the RE repo (`captures/`, `tools/`). Raw
+Spice86 shots were RGBA; they were rewritten as RGB with `tools/png.py` (pixels unchanged). VGA memory dumps
+(`tools/cn mem a000:0000 64000`) were converted through `CENT/CMAP.BIN` as above. Each golden equals the port's
+rendering 64,000/64,000.
+
+| golden | source | stop / seed | compared through |
+|---|---|---|---|
+| `question-q65` | raw shot `captures/slice15/screens/01-prompt-raw.png` | question shown, record 65, `biosTicks=4` | DAC |
+| `question-q53` | raw shot `captures/slice89/v-question.png` | question shown, record 53, `biosTicks=3` | DAC |
+| `question-typed` | Spice86 VGA dump, 2026-12-19 | record 53, `cn type XYZZY` (keys unshifted: `xyzzy`), paused 2 s later | DAC |
+| `legend` | Spice86 VGA dump, 2026-12-19 | bp `017f:B820` (after the 8th line, DI=6A6C), no key; port t0+1656 | DAC |
+| `title` | `captures/slice66/title-vga.bin` (VGA dump at `ov1:B7A5`) | port t0+2664 | CMAP |
+| `title-phase1..4`, `title-phase0` | raw shots `captures/slice66/screens/03..07-title-phase*-raw.png` | port t0+2664+5i, i=0..4 | DAC |
+| `credits-p1` | Spice86 VGA dump, 2026-12-19 | bp `017f:BA35` (first page's names drawn), no key; port t0+3024 | CMAP (mid palette cycle) |
+| `years-over-world` | Spice86 VGA dump, 2026-12-19 | bp `017f:07D0` (MAIN after `B07A`), no key; port handoff t0+6912 | DAC |
+| `years-over-title` | raw shot `captures/slice66/screens/08-after-restore-raw.png` | key during the title (port t0+2684), handoff | DAC |
+| `years-over-romulus` | Spice86 VGA dump, 2026-12-19 | `cn key Space` ~3 s after Enter (ROMULUS), bp `017f:07D0`; port key at t0+10, handoff | DAC |
+
+`romulus` (above) is also checked as the attract's first frame at t0. The Spice86 dumps come from two headless
+runs of the unpacked EXE (`run.sh`, `AUDIO=none`) in a scratch copy of the RE tools; question record 53 in the first (DS:00C8 = 1B0F CBEA), 65 in
+the `years-over-romulus` run (1B0F E6F9). `title` equals `tools/cbm.py title` (WORLD.LZW + TITLE.CBM at (4,74), chani "TITLE.CBM placed").
