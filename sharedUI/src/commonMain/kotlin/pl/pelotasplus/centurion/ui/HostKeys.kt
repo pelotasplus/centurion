@@ -32,6 +32,7 @@ object HostKeys {
         ctrl: Boolean = false,
         alt: Boolean = false,
     ): HostInput? {
+        val key = platformKey(key)
         SHELL[key]?.let { return if (pressed) HostInput.Shell(it) else null }
         var flags = (if (shift) FLAG_SHIFT else 0) or (if (ctrl) FLAG_CTRL else 0) or (if (alt) FLAG_ALT else 0)
         val cp = codePoint.takeIf { it in 0x20..0x7E }
@@ -98,6 +99,11 @@ object HostKeys {
         Key.NumPad4 to ScanCodes.KP4_LEFT, Key.NumPad5 to ScanCodes.KP5, Key.NumPad6 to ScanCodes.KP6_RIGHT,
         Key.NumPad1 to ScanCodes.KP1_END, Key.NumPad2 to ScanCodes.KP2_DOWN, Key.NumPad3 to ScanCodes.KP3_PGDN,
         Key.NumPad0 to ScanCodes.INSERT, Key.NumPadDot to ScanCodes.DELETE,
+        // NumLock off (desktop).
+        Key.NumPadMoveHome to ScanCodes.KP7_HOME, Key.NumPadDirectionUp to ScanCodes.KP8_UP, Key.NumPadPageUp to ScanCodes.KP9_PGUP,
+        Key.NumPadDirectionLeft to ScanCodes.KP4_LEFT, Key.NumPadDirectionRight to ScanCodes.KP6_RIGHT,
+        Key.NumPadMoveEnd to ScanCodes.KP1_END, Key.NumPadDirectionDown to ScanCodes.KP2_DOWN, Key.NumPadPageDown to ScanCodes.KP3_PGDN,
+        Key.NumPadInsert to ScanCodes.INSERT, Key.NumPadDelete to ScanCodes.DELETE,
     )
 
     private val NUMPAD_SIGN = mapOf(
@@ -119,4 +125,18 @@ object HostKeys {
         Key.AltLeft to ScanCodes.ALT, Key.AltRight to ScanCodes.ALT,
         Key.CapsLock to ScanCodes.CAPSLOCK, Key.NumLock to ScanCodes.NUMLOCK, Key.ScrollLock to ScanCodes.SCROLLLOCK,
     )
+}
+
+/** Platform-only key codes -> the common [Key] [HostKeys] maps (e.g. desktop AWT Pause -> [Key.Break]). */
+internal expect fun platformKey(key: Key): Key
+
+/** Passes the first press of a held key; drops OS auto-repeat. */
+class KeyRepeatFilter {
+    private val down = HashSet<Key>()
+
+    fun firstPress(key: Key, pressed: Boolean): Boolean =
+        if (pressed) down.add(key) else { down.remove(key); false }
+
+    /** Releases may be missed while unfocused. */
+    fun clear() = down.clear()
 }

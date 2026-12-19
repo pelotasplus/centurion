@@ -26,6 +26,12 @@ class DataDirArgTest {
     }
 
     @Test
+    fun seedBoundaries() {
+        assertEquals(BootOptions(biosTicks = 0), bootOptionsArg(arrayOf("--seed=0")) { 0 })
+        assertEquals(BootOptions(biosTicks = 0x1800AF), bootOptionsArg(arrayOf("--seed", "${0x1800AF}")) { 0 })
+    }
+
+    @Test
     fun seedDefaultsToLocalTime() {
         // 12:00 -> 0xC0058 BIOS ticks.
         assertEquals(BootOptions(biosTicks = 0xC0058), bootOptionsArg(arrayOf("--data-dir", "/x")) { 43_200_000 })
@@ -33,7 +39,7 @@ class DataDirArgTest {
 
     @Test
     fun rejectsBadSeed() {
-        for (args in listOf(arrayOf("--seed"), arrayOf("--seed", "x"), arrayOf("--seed=-1"), arrayOf("--seed", "1573040")))
+        for (args in listOf(arrayOf("--seed"), arrayOf("--seed", "x"), arrayOf("--seed=-1"), arrayOf("--seed", "1573040"), arrayOf("--seed=")))
             assertFailsWith<IllegalArgumentException>(args.joinToString()) { bootOptionsArg(args) { 0 } }
     }
 }

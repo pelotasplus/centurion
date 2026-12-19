@@ -98,7 +98,11 @@ private fun ErrorText(message: String) {
 private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerIcon) {
     val machine = session.machine
     val focused = LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(session, focused) { session.setPaused(GameSession.Pause.FocusLost, !focused) }
+    val shellKeys = remember { KeyRepeatFilter() }
+    LaunchedEffect(session, focused) {
+        session.setPaused(GameSession.Pause.FocusLost, !focused)
+        if (!focused) shellKeys.clear()
+    }
     LaunchedEffect(session, state.helpOpen) { session.setPaused(GameSession.Pause.HelpOpen, state.helpOpen) }
     LaunchedEffect(session, state.debugOpen) { session.setPaused(GameSession.Pause.DebugOpen, state.debugOpen) }
     LaunchedEffect(session, state.settingsOpen) { session.setPaused(GameSession.Pause.SettingsOpen, state.settingsOpen) }
@@ -113,10 +117,11 @@ private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerI
             KeyEventType.KeyUp -> false
             else -> return false
         }
+        val firstPress = shellKeys.firstPress(e.key, pressed)
         when (val r = HostKeys.map(e.key, e.utf16CodePoint, pressed, e.isShiftPressed, e.isCtrlPressed, e.isAltPressed)) {
             null -> return false
             is HostInput.Game -> session.hostKey(r.key)
-            is HostInput.Shell -> when (r.action) {
+            is HostInput.Shell -> if (firstPress) when (r.action) {
                 ShellAction.Help -> state.toggleHelp()
                 ShellAction.Settings -> state.toggleSettings()
                 ShellAction.Debug -> state.toggleDebug()
@@ -160,22 +165,18 @@ private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerI
 /** Canvas pointer -> game pixels and buttons; a touch counts as the left button. */
 private fun Modifier.gamePointer(session: GameSession): Modifier = pointerInput(session) {
     awaitPointerEventScope {
-        var down = 0
+        val buttons = PointerButtons()
         while (true) {
             val e = awaitPointerEvent()
             val c = e.changes.firstOrNull() ?: continue
-            CanvasMapping.toGame(c.position.x, c.position.y, size.width.toFloat(), size.height.toFloat())
-                ?.let { (x, y) -> session.hostPointer(GameAction.PointerMove(x, y)) }
+            val at = CanvasMapping.toGame(c.position.x, c.position.y, size.width.toFloat(), size.height.toFloat())
+            at?.let { (x, y) -> session.hostPointer(GameAction.PointerMove(x, y)) }
             val now = if (c.type == PointerType.Mouse) {
                 (if (e.buttons.isPrimaryPressed) 1 else 0) or (if (e.buttons.isSecondaryPressed) 2 else 0)
             } else {
                 if (c.pressed) 1 else 0
             }
-            for (b in 0..1) {
-                val bit = 1 shl b
-                if ((now xor down) and bit != 0) session.hostPointer(GameAction.PointerButton(b + 1, now and bit != 0))
-            }
-            down = now
+            buttons.update(now, inside = at != null).forEach(session::hostPointer)
         }
     }
 }

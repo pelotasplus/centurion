@@ -12,6 +12,7 @@ import pl.pelotasplus.centurion.picture.Picture
 import pl.pelotasplus.centurion.state.DsImage
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -69,7 +70,7 @@ class GameSessionTest {
         assertEquals(0, s.machine.ticks)
         s.hostKey(a)
         s.setPaused(GameSession.Pause.HelpOpen, false)
-        s.onFrame(200)
+        s.onFrame(200); s.onFrame(214)
         assertTrue(s.machine.ticks > 0)
         assertEquals(0, s.machine.keyboard.pending())
     }
@@ -85,9 +86,105 @@ class GameSessionTest {
         s.onFrame(100)
         assertEquals(1, s.machine.ticks)
         s.setPaused(GameSession.Pause.FocusLost, false)
-        s.onFrame(114)
+        s.onFrame(114); s.onFrame(128)
         assertEquals(2, s.machine.ticks)
         assertEquals(0, s.machine.ds.u8(0xA2))
+    }
+
+    @Test
+    fun pausedWallTimeNeverCounts() {
+        val s = session()
+        s.onFrame(0); s.onFrame(14)
+        assertEquals(1, s.machine.ticks)
+        // Minimized: no frames while paused.
+        s.setPaused(GameSession.Pause.FocusLost, true)
+        s.setPaused(GameSession.Pause.FocusLost, false)
+        s.onFrame(10_000)
+        assertEquals(1, s.machine.ticks)
+        s.onFrame(10_014)
+        assertEquals(2, s.machine.ticks)
+        // Frames running while paused: the last paused frame's gap is not counted either.
+        s.setPaused(GameSession.Pause.UserPaused, true)
+        s.onFrame(20_000)
+        s.setPaused(GameSession.Pause.UserPaused, false)
+        s.onFrame(20_010); s.onFrame(20_024)
+        assertEquals(3, s.machine.ticks)
+    }
+
+    @Test
+    fun pauseHoldsUntilEveryReasonClears() {
+        val s = session()
+        s.setPaused(GameSession.Pause.HelpOpen, true)
+        s.setPaused(GameSession.Pause.FocusLost, true)
+        s.setPaused(GameSession.Pause.HelpOpen, false)
+        assertTrue(s.paused)
+        s.onFrame(0); s.onFrame(100)
+        s.hostKey(a)
+        assertEquals(0, s.machine.ticks)
+        s.togglePaused(GameSession.Pause.UserPaused)
+        s.setPaused(GameSession.Pause.FocusLost, false)
+        assertEquals(setOf(GameSession.Pause.UserPaused), s.pauses)
+        s.togglePaused(GameSession.Pause.UserPaused)
+        assertFalse(s.paused)
+        s.onFrame(200); s.onFrame(214)
+        assertEquals(1, s.machine.ticks)
+        assertEquals(0, s.machine.keyboard.pending())
+    }
+
+    @Test
+    fun letterboxPressIsDroppedButReleaseDelivered() {
+        val p = PointerButtons()
+        assertEquals(emptyList(), p.update(1, inside = false))
+        assertEquals(emptyList(), p.update(1, inside = true))
+        assertEquals(listOf(GameAction.PointerButton(1, false)), p.update(0, inside = true))
+        assertEquals(listOf(GameAction.PointerButton(2, true)), p.update(2, inside = true))
+        assertEquals(listOf(GameAction.PointerButton(2, false)), p.update(0, inside = false))
+    }
+
+    @Test
+    fun letterboxClickDoesNotSkipAttract() {
+        val s = session()
+        s.machine.context = InputContext.Attract
+        val p = PointerButtons()
+        p.update(1, inside = false).forEach(s::hostPointer)
+        p.update(0, inside = false).forEach(s::hostPointer)
+        s.onFrame(0); s.onFrame(14)
+        assertEquals(0, s.machine.keyboard.pending())
+    }
+
+    @Test
+    fun verticalLetterbox() {
+        // 400x800 -> 400x300 image at y=250.
+        val r = CanvasMapping.destRect(400f, 800f)
+        assertEquals(0f, r.left); assertEquals(250f, r.top); assertEquals(400f, r.width); assertEquals(300f, r.height)
+        assertEquals(0 to 0, CanvasMapping.toGame(0f, 250f, 400f, 800f))
+        assertEquals(319 to 199, CanvasMapping.toGame(399.99f, 549.99f, 400f, 800f))
+        assertNull(CanvasMapping.toGame(10f, 249.5f, 400f, 800f))
+        assertNull(CanvasMapping.toGame(10f, 550f, 400f, 800f))
+    }
+
+    @Test
+    fun shellKeyRepeatIgnored() {
+        val f = KeyRepeatFilter()
+        assertTrue(f.firstPress(Key.F1, true))
+        assertFalse(f.firstPress(Key.F1, true))
+        assertTrue(f.firstPress(Key.F2, true))
+        assertFalse(f.firstPress(Key.F1, false))
+        assertTrue(f.firstPress(Key.F1, true))
+        f.clear()
+        assertTrue(f.firstPress(Key.F2, true))
+    }
+
+    @Test
+    fun numpadNavigationKeysAreKeypadScans() {
+        val cases = mapOf(
+            Key.NumPadDirectionUp to 0x48, Key.NumPadDirectionDown to 0x50,
+            Key.NumPadDirectionLeft to 0x4B, Key.NumPadDirectionRight to 0x4D,
+            Key.NumPadMoveHome to 0x47, Key.NumPadMoveEnd to 0x4F,
+            Key.NumPadPageUp to 0x49, Key.NumPadPageDown to 0x51,
+            Key.NumPadInsert to 0x52, Key.NumPadDelete to 0x53,
+        )
+        for ((k, scan) in cases) assertEquals(HostInput.Game(GameAction.Key(scan, 0, true)), HostKeys.map(k, 0xFFFF, true), "$k")
     }
 
     @Test
@@ -114,7 +211,7 @@ class GameSessionTest {
         assertEquals(0x0D, s.machine.keyboard.read())
         s.setPaused(GameSession.Pause.FocusLost, true)
         s.setPaused(GameSession.Pause.FocusLost, false)
-        s.onFrame(28)
+        s.onFrame(28); s.onFrame(42)
         assertEquals(0, s.machine.mouse.buttons)
     }
 

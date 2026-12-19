@@ -48,8 +48,11 @@ class GameSession(
 
     fun setPaused(reason: Pause, on: Boolean) {
         if (on == reason in pauses) return
+        val was = paused
         pauses = if (on) pauses + reason else pauses - reason
         clock.paused(paused)
+        // Paused wall time never counts; the clock remainder holds only running time.
+        if (was != paused) lastMillis = null
         if (on) releaseHeld()
     }
 
