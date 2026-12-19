@@ -17,6 +17,16 @@ object TestData {
         return File(path)
     }
 
+    /** The private RE repo dir from CENTURION_RE_DIR (captures/), or null after printing a SKIPPED line. */
+    fun reDirOrSkip(): File? {
+        val path = System.getenv("CENTURION_RE_DIR")
+        if (path.isNullOrBlank()) {
+            println("SKIPPED: CENTURION_RE_DIR not set")
+            return null
+        }
+        return File(path)
+    }
+
     /** Reads [name] from [dir], matching the filename case-insensitively. */
     fun readGameFile(dir: File, name: String): ByteArray {
         val names = dir.list()?.toList() ?: throw FileNotFoundException("not a directory: $dir")

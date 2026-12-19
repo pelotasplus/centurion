@@ -39,14 +39,20 @@ kotlin {
     }
 }
 
-// Full-data tests read CENTURION_DATA_DIR and golden/: both must be task inputs or a cached no-data run is reused.
+// Full-data tests read CENTURION_DATA_DIR, CENTURION_RE_DIR and golden/: both must be task inputs or a cached no-data run is reused.
 val centurionDataDir = providers.environmentVariable("CENTURION_DATA_DIR").orElse("")
 val goldenDir = rootProject.file("golden")
+// Optional private RE repo (captures/) for DS parity tests.
+val centurionReDir = providers.environmentVariable("CENTURION_RE_DIR").orElse("")
 
 tasks.withType<Test>().configureEach {
     inputs.property("centurionDataDir", centurionDataDir)
     centurionDataDir.get().takeIf { it.isNotBlank() }?.let {
         inputs.dir(it).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("centurionData")
+    }
+    inputs.property("centurionReDir", centurionReDir)
+    centurionReDir.get().takeIf { it.isNotBlank() }?.let {
+        inputs.dir("$it/captures/slice67").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("centurionCaptures")
     }
     inputs.dir(goldenDir).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("golden")
     systemProperty("centurion.golden.dir", goldenDir.absolutePath)

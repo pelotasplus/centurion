@@ -2,14 +2,21 @@ package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.archive.Archive
 import pl.pelotasplus.centurion.archive.BlockCodec
+import pl.pelotasplus.centurion.boot.BootOutcome
 import pl.pelotasplus.centurion.boot.CopyProtection
 import pl.pelotasplus.centurion.boot.GameAssets
 import pl.pelotasplus.centurion.boot.PlaceRecord
+import pl.pelotasplus.centurion.boot.NewGameInit
 import pl.pelotasplus.centurion.boot.Places
+import pl.pelotasplus.centurion.boot.bootInit
 import pl.pelotasplus.centurion.data.GameDataLoader
 import pl.pelotasplus.centurion.data.GameDataManifest
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.data.Sha256
+import pl.pelotasplus.centurion.input.GameAction
+import pl.pelotasplus.centurion.machine.BootOptions
+import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.machine.MainStartup
 import pl.pelotasplus.centurion.picture.CbmDecoder
 import pl.pelotasplus.centurion.picture.Palette
 import pl.pelotasplus.centurion.picture.PaletteTables
@@ -20,6 +27,7 @@ import pl.pelotasplus.centurion.state.OvlDgroup
 import pl.pelotasplus.centurion.state.Rng
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.text.FontLoader
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -220,5 +228,79 @@ class FullDataTest {
         CopyProtection.ritual(ds)
         assertEquals(listOf("mnego", "mrace", "mglad", "mmap", "mnaval", "minit", "batl"), (0 until 7).map { ds.cstr(ds.u16(0x6420 + 2 * it)) })
         assertEquals(List(5) { 0xEA } + 0, (0x6444..0x6449).map { ds.u8(it) })
+    }
+
+    @Test
+    fun foreignFleetsOnRealDgroup() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val ds = OvlDgroup.load(TestData.readGameFile(dir, "OVL0.OVL"))
+        NewGameInit.foreignFleets(ds)
+        fun hex(at: Int, n: Int) = (at until at + n).joinToString("") { "%02x".format(ds.u8(it)) }
+        assertEquals(listOf("0000320000001e01000b6400", "0000000064001b02000c5000", "00001e0000001c03000d6400"), (3..5).map { hex(0x110E + 12 * it, 12) })
+        assertEquals(listOf("001e010000008813ffff00635500", "001b02000000401fffff00504600", "001c03000000b80bffff005a5500"), (11..13).map { hex(0xC112 + 14 * it, 14) })
+    }
+
+    /**
+     * MAIN prologue + ov1:B18A (seed 4, Enter at the question, attract stubbed) against the slice 67 DS dumps.
+     * Excluded: host/heap/stack/timing/sound bytes and what the attract (Task 12) or Plan 3 write.
+     */
+    @Test
+    fun bootInitMatchesSlice67() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val re = TestData.reDirOrSkip() ?: return
+        val ready = assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir)))
+        val ds = OvlDgroup.load(ready.files.getValue("OVL0.OVL"))
+        MainStartup.apply(ds, BootOptions(biosTicks = 4))
+        val before = File(re, "captures/slice67/before-init.bin").readBytes()
+        val after = File(re, "captures/slice67/after-init.bin").readBytes()
+        assertEquals(emptyList(), dsDiff(ds.bytes, before, BEFORE_EXCLUDED), "before-init")
+        val m = GameMachine(ds, GameAssets.boot(ready))
+        var outcome: BootOutcome? = null
+        m.start { outcome = bootInit(m) }
+        m.post(GameAction.Confirm)
+        m.tick()
+        assertEquals(BootOutcome.EnterStrategicMap, outcome)
+        assertEquals(0x1B0F to 0xE6F9, m.rng.state())
+        assertEquals(emptyList(), dsDiff(ds.bytes, after, AFTER_EXCLUDED), "after-init")
+        fun compared(ex: List<IntRange>) = (0 until 0x10000).count { i -> ex.none { i in it } }
+        println("slice67 DS: ${compared(BEFORE_EXCLUDED)} bytes equal before init, ${compared(AFTER_EXCLUDED)} after")
+    }
+
+    private fun dsDiff(ours: ByteArray, theirs: ByteArray, excluded: List<IntRange>): List<String> =
+        (0 until 0x10000).filter { i -> ours[i] != theirs[i] && excluded.none { i in it } }
+            .map { "%04X ours %02x capture %02x".format(it, ours[it].toInt() and 0xFF, theirs[it].toInt() and 0xFF) }
+
+    private companion object {
+        val BEFORE_EXCLUDED = listOf(
+            0x3EEA..0x3EEA, // sound device (ov0 0x1B, driver detect)
+            0x9AF0..0x9AF3, // INT 12h memory size (8268)
+            0x9B52..0x9B53, // 7E50 allocation
+            0xA3BE..0xA433, // C runtime heap, args, environment
+            0xC0C8..0xC0C9, // DS segment (843A)
+            0xC0E4..0xC0E4, // BIOS drive count (1E02)
+            0xCA60..0xDFFF, // stack, environment strings
+        )
+        val AFTER_EXCLUDED = BEFORE_EXCLUDED + listOf(
+            0x0042..0x0049, // PIT ticks, timer slot 0
+            0x0086..0x00A1, // timer slots, keyboard state (attract waits)
+            0x00B8..0x00B9, // Spice86 driver reports y 99 after 066A(160, 100)
+            0x00C6..0x00C7, // sound driver init result (5E86)
+            0x0254..0x0255, // picture cache slot 0, MAP.CBM (Plan 3)
+            0x0684..0x0685, // pointer sprite handle = DS:C0E2 (heap)
+            0x3EE9..0x3EED, // sound driver
+            0x6AE2..0x6AE6, // attract palette cycle (Task 12)
+            0x9AFA..0x9AFB, // attract's last fill colour (Task 12)
+            0x9B48..0x9B55, // glyph blit scratch (8D56), last text drawn by the attract
+            0xA694..0xA695, // pointer save-under segment (heap)
+            0xA6B0..0xA6BF, // music cache
+            0xAC60..0xC05F, // file/LZW buffers
+            0xC0A0..0xC0A5, // picture cache descriptor (Plan 3)
+            0xC0C6..0xC0CF, // picture cache segment, heap
+            0xC0E2..0xC0F7, // sprite set handles (heap)
+            0xC108..0xC111, // sprite set handles (heap)
+            0xC1D6..0xC1D7, // sprite set handle (heap)
+            0xC1DE..0xC1DF, // back buffer segment (heap)
+            0xC28A..0xC28B, // INIT2 handle (heap)
+        )
     }
 }

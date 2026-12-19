@@ -1,0 +1,42 @@
+package pl.pelotasplus.centurion.boot
+
+import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.timing.GameScheduler
+
+sealed interface BootOutcome {
+    data object EnterStrategicMap : BootOutcome
+    data class Exit(val code: Int) : BootOutcome
+}
+
+/**
+ * `ov1:B18A` (OVL0 file 0xAA..0x275), VGA path, plus MAIN's check of its result (`017f:07C5`: 0 -> exit(1)).
+ * Archives are always present (validated data); heap handles, the picture cache and MAP.CBM (Plan 3) are not modelled.
+ */
+suspend fun GameScheduler.bootInit(m: GameMachine, attract: suspend GameScheduler.(GameMachine) -> Unit = {}): BootOutcome {
+    val ds = m.ds
+    ds.bytes.copyInto(ds.bytes, 0x9B56, 0xA05C, 0xA05C + 10)
+    m.display.target = m.display.screen
+    if (!question(m)) return BootOutcome.Exit(2)
+    ds.w16(0x9AFA, 0)
+    m.gfx.fill(0, 0, 319, 199)
+    if (ds.u16(0xBA) != 0) {
+        if (m.mouse.detect() == 0) ds.w16(0xBA, 0) else ds.w16(0x3E40, 0x3E2E)
+    }
+    // ov1:B356: back-buffer descriptor from the screen's; segment DS:C1DE is a heap allocation.
+    ds.bytes.copyInto(ds.bytes, 0xC1DA, 0x9AB6, 0x9AB6 + 18)
+    ds.w16(0xC1DC, 0)
+    m.display.dac.loadCmap(m.assets.cmap)
+    ds.w16(0x6344, 0x74)
+    ds.w16(0x6346, 0x1A)
+    ds.w16(0x6348, 0x10C)
+    ds.w8(0x636C, 'm'.code)
+    attract(m)
+    // 1C7F: pointer save-under 24x16; segment DS:A694 is a heap allocation.
+    ds.w16(0xA698, 0x10)
+    ds.w16(0xA696, 0x18)
+    ds.w16(0xA692, 0)
+    m.mouse.setPosition(160, 100)
+    m.cursor.setSprite(m.assets.init[0], ds.u16(0xC0E2))
+    NewGameInit.foreignFleets(ds)
+    return BootOutcome.EnterStrategicMap
+}

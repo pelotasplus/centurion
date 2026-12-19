@@ -125,7 +125,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: unreachable with shipped data; keeps DS parity
 - Owner discussion: 2026-12-18, faithful
-- Tests: `InitTest` (planned)
+- Tests: `InitTest.qBoot10LastNonZeroShipTypeWins`, `InitTest.qBoot10ProductTruncatesBeforeClamp`; full data `FullDataTest.foreignFleetsOnRealDgroup`, `FullDataTest.bootInitMatchesSlice67`
 - Status: decided
 
 ### Q-BOOT-11 Pointer move while hidden is ignored
