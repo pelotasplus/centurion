@@ -3,6 +3,7 @@ package pl.pelotasplus.centurion.state
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 class SaveChunksTest {
     /** Two chunks listed out of address order: (0x3000, 3) then (0x2000, 2), then 0/0. */
@@ -14,8 +15,22 @@ class SaveChunksTest {
     }
 
     @Test
-    fun tableStopsAtZeroPair() {
+    fun tableSkipsEmptySlots() {
         assertEquals(listOf(0x3000 to 3, 0x2000 to 2), SaveChunks.table(syntheticDs()))
+    }
+
+    @Test
+    fun tableIsBoundedByAddressNotByZeroPair() {
+        val ds = syntheticDs().apply {
+            w16(0x5C3E, 0x4000); w16(0x5C40, 1) // slot 24, after a 0/0: still walked
+            w16(0x5C42, 0x5000); w16(0x5C44, 1) // past DS:5C44: never read
+        }
+        assertEquals(listOf(0x3000 to 3, 0x2000 to 2, 0x4000 to 1), SaveChunks.table(ds))
+    }
+
+    @Test
+    fun noProvinceOwnedWhenAllStatusesZero() {
+        assertFalse(GameState(DsImage()).anyProvinceOwned())
     }
 
     @Test

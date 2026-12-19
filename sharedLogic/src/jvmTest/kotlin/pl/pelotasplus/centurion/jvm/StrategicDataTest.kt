@@ -73,8 +73,8 @@ class StrategicDataTest {
         val ready = ready(dir)
         val ng = newgame(ready)
         assertEquals(SaveChunks.SIZE, ng.size)
-        assertEquals("a5542c46", Sha256.hex(ng).take(8))
-        assertEquals("240c", Sha256.hex(ng).takeLast(4))
+        // Plan: sha256 a5542c46…240c; full value computed from the decoded NEWGAME.LZW.
+        assertEquals("a5542c460d10fbcdf89121ca8bd68559a95fcf9ebe422803e474bb012d19240c", Sha256.hex(ng))
         assertEquals("New Game", ng.copyOfRange(4, 12).decodeToString())
         assertDiffersOnlyInDescription(ng, SaveChunks.gather(bootDs(ready)))
     }
