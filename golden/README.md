@@ -62,9 +62,23 @@ Rows are added by Tasks 7, 9 and 12.
 | `date-274bc` | shot `captures/slice3/end-turn-1.png` (listing L4039–4042) | as `map-new`, turn 1, `494A(0xFF)`; only rect (277,2)-(317,18) compared | DAC |
 | `date-0ad` | shot `captures/slice3/end-turn-0ad.png` (listing L4039–4042) | as `map-new`, turn 275, `494A(0xFF)`; only rect (277,2)-(317,18) compared | DAC |
 | `namebox-31` | raw shot `captures/slice15/screens/04-namebox-raw.png`; DS `slice15/panels/namebox.bin` (`AC60` "Mare Adriaticum") | as `map-new`, then `720B(31)`: box (116,81)-(202,117) (`tools/panel.py box`), pointer hidden (`1D55(0)`) | DAC |
+| `control-menu` | raw shot `captures/slice15/screens/07-control-menu-raw.png`; DS `slice15/panels/control-menu.bin` (`C07F` 27, `068A` 2, `0686` FFFF) | as `map-new`, pointer moved to (155,92), Esc (`359B`), `1A8B`: `DS:05A6` drawn, pointer INIT #0 at (155,92) in `54C8` | DAC |
+| `difficulty-menu` | raw shot `captures/slice15/screens/08-difficulty-menu-raw.png`; DS `slice15/panels/difficulty-menu.bin` (`C07F` 'd') | `control-menu`, then 'd': `DS:05B8`, Galley Slave lit (`048E..0491` = 0); pointer (155,92) | DAC |
+| `finetuning-menu` | raw shot `captures/slice15/screens/09-finetuning-menu-raw.png`; DS `slice15/panels/finetuning-menu.bin` (`C07F` 'f') | `difficulty-menu`, then 'f': `DS:05CA` + `1A5E` levels; pointer (155,92) | DAC |
+| `about` | raw shot `captures/slice16/screens/18-about-raw.png`; DS `slice16/panels/about.bin` (turn 76, `AC60` = `05EE` + `046E`) | as `map-new`, then `scatter(gather(about.bin))`, `494A(0xFF)`, Esc, 'a': menu rect restored, box (76,48)-(242,150); pointer (125,114) hidden (`0686` 0, `068A` 2) | DAC |
+| `nomouse-control` | raw shot `captures/slice17/screens/18-nomouse-control-raw.png`; DS `slice17/panels/nomouse-control.bin` (`00BA` 0, `068A` 1) | no-mouse handoff (`noMouse = true`), Esc: `DS:05A6`, item 0 lit (`5901`); pointer (125,114) hidden | DAC |
+| `nomouse-cursor` | raw shot `captures/slice17/screens/19-nomouse-cursor-raw.png`; DS `slice17/panels/nomouse-cursor.bin` (`A2/A3/A5` = 0/4/FF) | `nomouse-control`, then two Down taps: item 2 lit | DAC |
+| `nomouse-wrap-up` | raw shot `captures/slice18/screens/10-nomouse-wrap-up-raw.png`; DS `slice18/panels/nomouse-wrap-up.bin` (`A3` 8) | `nomouse-control`, then one Up tap: item 6 lit | DAC |
+| `nomouse-wrap-down` | raw shot `captures/slice18/screens/11-nomouse-wrap-down-raw.png`; DS `slice18/panels/nomouse-wrap-down.bin` (`A3` 4) | `nomouse-wrap-up`, then one Down tap: item 0 lit (also Down held from item 0, `slice18/panels/nomouse-ticks.txt`) | DAC |
 
 `date-274bc`/`date-0ad` have no `-raw` suffix, so they were checked as raw VGA before copying (2026-12-19, `tools/png.py`):
 against `slice3/map-275bc-raw.png` each differs in 244 (`0ad`) / 220 (`274bc`) pixels, all inside the date rect
 (277,2)-(317,18) or the two pointer boxes (pointer at (125,114) in the base shot, (125,114)-(135,129); at ~(250,10) in
 the end-turn shots, (250,10)-(260,25)). Every other pixel is equal, so the shots are unscaled raw frames.
 All five were RGBA and rewritten as RGB with `tools/png.py` (pixels unchanged).
+
+The eight Task 12 shots were RGBA with every alpha 255 and were rewritten as RGB with `tools/png.py` (pixels unchanged,
+2026-12-19). Each matches the port at 64,000/64,000. `about`'s map is the slice16 game (turn 76), not `map-new`: 4,435
+pixels outside the box differ from `map-new`, so the test scatters about.bin's save chunks before drawing.
+Fine Tuning's area menu `DS:05DC` has no capture; `ControlMenuGoldenTest.fineTuningSetsOneArea` checks it via DS
+(`048E..0491`, `A64C`) and the lit label only.
