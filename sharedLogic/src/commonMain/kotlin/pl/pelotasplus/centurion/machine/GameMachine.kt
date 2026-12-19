@@ -12,6 +12,8 @@ import pl.pelotasplus.centurion.picture.PaletteTables
 import pl.pelotasplus.centurion.render.Gfx
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.Rng
+import pl.pelotasplus.centurion.strategic.PictureCache
+import pl.pelotasplus.centurion.strategic.StrategicAssets
 import pl.pelotasplus.centurion.timing.GameScheduler
 
 /**
@@ -19,12 +21,18 @@ import pl.pelotasplus.centurion.timing.GameScheduler
  * posted `PointerMove`, then one queued key/button action, then `timer.tick`, then the scheduler.
  * A press and release are separate actions, so a tap is never dropped. A replay is `(tick, GameAction)` pairs.
  */
-class GameMachine(val ds: DsImage, val assets: BootAssets, val music: MusicSink = MusicSink.None) {
+class GameMachine(
+    val ds: DsImage,
+    val assets: BootAssets,
+    val music: MusicSink = MusicSink.None,
+    val strategic: StrategicAssets = StrategicAssets.Missing,
+) {
     val rng = Rng(ds)
     val timer = PcTimer(ds)
     val display = Display()
     val tables = PaletteTables.fromDs(ds)
     val gfx = Gfx(ds, display, tables)
+    val pictures = PictureCache(ds, tables, strategic)
     val keyboard = PcKeyboard(ds)
     val mouse = MouseDriver(ds)
     val cursor = SoftwareCursor(ds, gfx).also { gfx.cursor = it }

@@ -12,10 +12,14 @@ import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.MainStartup
+import pl.pelotasplus.centurion.picture.CbmDecoder
+import pl.pelotasplus.centurion.picture.PaletteTables
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.OvlDgroup
 import pl.pelotasplus.centurion.state.SaveChunks
+import pl.pelotasplus.centurion.strategic.PictureCache
+import pl.pelotasplus.centurion.strategic.strategic
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -36,7 +40,7 @@ class StrategicDataTest {
     /** As BootStateTest: seed 4, Enter at tick 100, run until ov1:B18A (incl. B397(3..5)) hands off. */
     private fun bootDs(ready: LoadResult.Ready): DsImage {
         val ds = ovlDs(ready).also { MainStartup.apply(it, BootOptions(biosTicks = 4)) }
-        val m = GameMachine(ds, GameAssets.boot(ready))
+        val m = GameMachine(ds, GameAssets.boot(ready), strategic = GameAssets.strategic(ready))
         var outcome: BootOutcome? = null
         m.start { outcome = bootInit(m) }
         while (m.ticks < 99) m.tick()
@@ -123,5 +127,32 @@ class StrategicDataTest {
         assertEquals(1, s.armyLoc(0))
         assertEquals(37, s.turn)
         assertEquals(setOf(0, 3, 4, 7, 8, 9, 10, 11, 12, 13, 14, 15, 21, 24, 26), (0 until 27).filter { s.provinceStatus(it) != 0 }.toSet())
+    }
+
+    /** ov1:B336 loads slot 0: handle DS:0254 = 0xFFFF, as in slice15 map-new.bin. */
+    @Test
+    fun bootLoadsTheMap() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        assertEquals(0xFFFF, bootDs(ready(dir)).u16(0x0254))
+        val re = TestData.reDirOrSkip() ?: return
+        assertEquals(0xFFFF, DsImage(File(re, "captures/slice15/panels/map-new.bin").readBytes()).u16(0x0254))
+    }
+
+    /** chani "THE PICTURE CACHE": MAP.CBM (319,199) is 105 for 111 (tools/mapview.py, 64,000/64,000). */
+    @Test
+    fun Q_GFX_01_mapLastPixel() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val ready = ready(dir)
+        val ds = ovlDs(ready)
+        val tables = PaletteTables.fromDs(ds)
+        val src = GameAssets.strategic(ready)
+        val map = PictureCache(ds, tables, src).apply { ensure(0) }.map
+        assertEquals(320, map.width)
+        assertEquals(200, map.height)
+        val nib = CbmDecoder.decode(src.mapCbm, tables)
+        val last = 320 * 200 - 1
+        assertEquals(105, map.pixels[last].toInt() and 0xFF)
+        assertEquals(111, tables.map(nib.tableIndex, nib.pixels[last].toInt()))
+        for (i in 0 until last) assertEquals(tables.map(nib.tableIndex, nib.pixels[i].toInt()), map.pixels[i].toInt() and 0xFF, "pixel $i")
     }
 }

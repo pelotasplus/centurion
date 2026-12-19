@@ -1,0 +1,60 @@
+package pl.pelotasplus.centurion.strategic
+
+import pl.pelotasplus.centurion.picture.PaletteTables
+import pl.pelotasplus.centurion.state.DsImage
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** 017f:13A8 slot 0 and the 88A7 in-place expansion (chani "THE PICTURE CACHE"). */
+class PictureCacheTest {
+    private val t = IntArray(16) { 100 + it }
+    private val tables = PaletteTables(listOf(t))
+
+    // 2x1 CBM: width 2, hot 0,0, bpr 1, height 1, key 0, palette 0, size 1; LZSS one literal 0x88.
+    private val cbm = byteArrayOf(2, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0x01, 0x88.toByte())
+
+    private class Src(private val cbm: ByteArray) : StrategicAssets {
+        var reads = 0
+        override val mapCbm: ByteArray get() = cbm.also { reads++ }
+        override val newGame: ByteArray get() = error("unused")
+    }
+
+    @Test
+    fun Q_GFX_01_lastPixelReadsItsOverwrittenByte() {
+        val ds = DsImage()
+        val src = Src(cbm)
+        val cache = PictureCache(ds, tables, src)
+        assertFalse(cache.loaded(0))
+        cache.ensure(0)
+        assertTrue(cache.loaded(0))
+        assertEquals(0xFFFF, ds.u16(0x0254))
+        val p = cache.map
+        assertEquals(2, p.width)
+        assertEquals(1, p.height)
+        assertEquals(-1, p.key)
+        assertFalse(p.usesPaletteTable)
+        assertContentEquals(listOf(t[8], t[t[8] and 15]), p.pixels.map { it.toInt() and 0xFF })
+        cache.ensure(0)
+        assertEquals(1, src.reads)
+    }
+
+    @Test
+    fun loadedReadsTheSlotHandle() {
+        val ds = DsImage()
+        val cache = PictureCache(ds, tables, Src(cbm))
+        ds.w16(0x0250 + 8 * 2 + 4, 1)
+        assertTrue(cache.loaded(2))
+        assertFalse(cache.loaded(1))
+    }
+
+    @Test
+    fun missingThrows() {
+        assertFailsWith<IllegalStateException> { StrategicAssets.Missing.mapCbm }
+        assertFailsWith<IllegalStateException> { StrategicAssets.Missing.newGame }
+        assertFailsWith<IllegalStateException> { PictureCache(DsImage(), tables, Src(cbm)).map }
+    }
+}
