@@ -13,6 +13,7 @@ import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.strategic.locationAt
 import pl.pelotasplus.centurion.strategic.locationClick
 import pl.pelotasplus.centurion.strategic.nameBox
+import pl.pelotasplus.centurion.strategic.yesNo
 import pl.pelotasplus.centurion.timing.GameScheduler
 import java.io.File
 import java.util.Locale
@@ -24,7 +25,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Location map `017f:6C67`, message box `59D4` and name box `720B`. Vectors and the grid hash were decoded from
+ * Location map `017f:6C67`, message box `59D4`, name box `720B` and yes/no box `5C20`. Vectors and the grid hash were decoded from
  * `captures/slice15/panels/map-new.bin` (RLE `DS:3A96`); box rects from `tools/panel.py msgbox` on the slice15 DS.
  */
 class MapBoxesTest {
@@ -145,5 +146,47 @@ class MapBoxesTest {
         repeat(3) { m.tick() }
         assertTrue(done)
         assertContentEquals(before, m.display.screen.pixels)
+    }
+
+    /** Yes/no `5C20` on "Really Quit?" (`DS:0172`, pushed at `017f:0960`); [key] answers it. */
+    private fun reallyQuit(key: GameAction): Boolean? {
+        var before: ByteArray? = null
+        var result: Boolean? = null
+        val m = handoff { m ->
+            before = m.display.screen.pixels.copyOf()
+            result = yesNo(m, m.ds.cstr(0x172))
+        } ?: return null
+        // Descriptor DS:3E5A and items 3E42 / 3E4E as built: panel.py yesno on map-new.bin.
+        val ds = m.ds
+        assertEquals(listOf(115, 81, 203, 117), List(4) { ds.s16(0x3E5A + 2 * it) }, "box")
+        assertEquals(listOf(14, 20, 42, 30), List(4) { ds.s16(0x3E46 + 2 * it) }, "Yes")
+        assertEquals(listOf(50, 20, 74, 30), List(4) { ds.s16(0x3E52 + 2 * it) }, "No")
+        assertEquals('Y'.code to 'N'.code, ds.u8(0x3E44) to ds.u8(0x3E50), "hotkeys")
+        assertEquals(2 to 0, ds.u8(0x3E68) to ds.u8(0x3E69), "count, flag")
+        m.assertOnlyBoxChanged(before!!, 115, 81, 203, 117)
+        assertNull(result)
+        m.post(key)
+        repeat(3) { m.tick() }
+        assertContentEquals(before, m.display.screen.pixels)
+        m.check("map-new")
+        return result
+    }
+
+    @Test
+    fun yesNo_y() {
+        val r = reallyQuit(GameAction.Char('y'.code)) ?: return
+        assertTrue(r)
+    }
+
+    @Test
+    fun yesNo_n() {
+        val r = reallyQuit(GameAction.Char('n'.code)) ?: return
+        assertEquals(false, r)
+    }
+
+    @Test
+    fun yesNo_esc() {
+        val r = reallyQuit(GameAction.Cancel) ?: return
+        assertEquals(false, r)
     }
 }
