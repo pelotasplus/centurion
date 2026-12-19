@@ -26,7 +26,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: visible original shimmer; fix (`mod 5`) would change the look
 - Owner discussion: 2026-12-18, faithful
-- Tests: `AttractTest`, `BootGoldenTest` (planned)
+- Tests: `AttractTest.qBoot01PaletteStepsEvery5TicksMod4`, `AttractTest.qBoot08NoKeyTimeline`, `FullDataTest.qBoot01AttractMatchesSlice66` (5 phases + restore, pixel-exact); `BootGoldenTest` (planned)
 - Status: decided
 
 ### Q-BOOT-02 Copy protection: cracked compare, Escape and tries
@@ -59,7 +59,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: matches original code path
 - Owner discussion: 2026-12-18, faithful
-- Tests: `AttractTest` (planned)
+- Tests: `AttractTest.qBoot04KeyDuringLegendDrawsRemainingLinesAtOnce`
 - Status: decided
 
 ### Q-BOOT-05 What skips the attract
@@ -70,18 +70,18 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: fixed
 - Rationale: ASCII keys skip as original; additionally a mouse click (desktop/web) or tap (mobile) skips, injected as Enter from pointer press in attract contexts. Non-ASCII keys (arrows, F-keys) still don't skip
 - Owner discussion: 2026-12-18, FIXED: click/tap also skip
-- Tests: `ActionInjectorTest.qBoot05ClickSkipsInAttract`, `qBoot05ArrowDoesNotSkipInAttract`, `qBoot05ClickIsPlainButtonOutsideAttract`; `GameMachineTest.qBoot05ClickSkipsInAttractNotInCopyProtection`; `AttractTest` (planned)
+- Tests: `ActionInjectorTest.qBoot05ClickSkipsInAttract`, `qBoot05ArrowDoesNotSkipInAttract`, `qBoot05ClickIsPlainButtonOutsideAttract`; `GameMachineTest.qBoot05ClickSkipsInAttractNotInCopyProtection`; `AttractTest.qBoot05ArrowDoesNotSkipClickDoes`
 - Status: decided
 
 ### Q-BOOT-06 BIOS type-ahead buffer
 - Subsystem: input / keyboard
 - Proof: `017f:03AA` consumes one buffered key per poll; BIOS buffer 15 keys (standard BIOS, UNVERIFIED in chani)
 - Observed: keys typed during the question beyond Enter skip attract steps
-- Test vector: `"ab\r"` then 2 buffered keys → step 1 and title skipped; 16th key dropped
+- Test vector: `"ab\r"` then 2 buffered keys → step 1 (ROMULUS) and step 5 (box wait) skipped in the same tick; 16th key dropped
 - Decision: faithful
 - Rationale: capacity 15, overflow dropped
 - Owner discussion: 2026-12-18, faithful
-- Tests: `PcKeyboardTest.qBoot06BufferKeeps15AndDropsOverflow`, `AttractTest` (planned)
+- Tests: `PcKeyboardTest.qBoot06BufferKeeps15AndDropsOverflow`, `AttractTest.qBoot06TypeAheadSkipsRomulusAndBox`
 - Status: decided
 
 ### Q-BOOT-07 `elapsed()` returns `0xFFFF` when the tick high word changed
@@ -103,7 +103,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: deterministic-default
 - Rationale: drawing costs 0 ticks; host-dependent in the original
 - Owner discussion: 2026-12-18, deterministic default 0 ticks
-- Tests: `AttractTest`, `BootEndToEndTest` (planned)
+- Tests: `AttractTest.qBoot08NoKeyTimeline`, `FullDataTest.bootInitMatchesSlice67` (slice 67's last palette step is 1 tick later than the port's); `BootEndToEndTest` (planned)
 - Status: decided
 
 ### Q-BOOT-09 DAC entries 250..255

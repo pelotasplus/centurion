@@ -22,6 +22,7 @@ import pl.pelotasplus.centurion.picture.Palette
 import pl.pelotasplus.centurion.picture.PaletteTables
 import pl.pelotasplus.centurion.picture.RawPictureDecoder
 import pl.pelotasplus.centurion.picture.Rgb
+import pl.pelotasplus.centurion.render.toArgb
 import pl.pelotasplus.centurion.picture.SpriteSheetDecoder
 import pl.pelotasplus.centurion.state.OvlDgroup
 import pl.pelotasplus.centurion.state.Rng
@@ -31,6 +32,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FullDataTest {
@@ -241,8 +243,9 @@ class FullDataTest {
     }
 
     /**
-     * MAIN prologue + ov1:B18A (seed 4, Enter at the question, attract stubbed) against the slice 67 DS dumps.
-     * Excluded: host/heap/stack/timing/sound bytes and what the attract (Task 12) or Plan 3 write.
+     * MAIN prologue + ov1:B18A (seed 4) against the slice 67 DS dumps. The capture skipped ROMULUS with a key
+     * (box over ROMULUS, slot 1 unmarked, box slot 0 = 382) and ended the box with a key before tick 473
+     * (palette phase 3 = 18 steps from 382). Excluded: host/heap/stack/timing/sound bytes and Plan 3's.
      */
     @Test
     fun bootInitMatchesSlice67() {
@@ -259,11 +262,37 @@ class FullDataTest {
         m.start { outcome = bootInit(m) }
         m.post(GameAction.Confirm)
         m.tick()
+        fun keyAt(t: Long) { while (m.timer.now < t - 1) m.tick(); m.post(GameAction.Char('x'.code)); m.tick() }
+        keyAt(382)
+        keyAt(469)
         assertEquals(BootOutcome.EnterStrategicMap, outcome)
         assertEquals(0x1B0F to 0xE6F9, m.rng.state())
         assertEquals(emptyList(), dsDiff(ds.bytes, after, AFTER_EXCLUDED), "after-init")
         fun compared(ex: List<IntRange>) = (0 until 0x10000).count { i -> ex.none { i in it } }
         println("slice67 DS: ${compared(BEFORE_EXCLUDED)} bytes equal before init, ${compared(AFTER_EXCLUDED)} after")
+    }
+
+    /** Title palette phases and the restored box screen against the raw slice 66 captures (Q-BOOT-01). */
+    @Test
+    fun qBoot01AttractMatchesSlice66() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val re = TestData.reDirOrSkip() ?: return
+        val ready = assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir)))
+        val ds = OvlDgroup.load(ready.files.getValue("OVL0.OVL")).also { MainStartup.apply(it, BootOptions(biosTicks = 4)) }
+        val m = GameMachine(ds, GameAssets.boot(ready))
+        var outcome: BootOutcome? = null
+        m.start { outcome = bootInit(m) }
+        m.post(GameAction.Confirm)
+        m.tick()
+        val t0 = m.timer.now
+        fun shot(name: String) = compareGolden(m.display.screen.toArgb(m.display.dac.toPalette()), File(re, "captures/slice66/screens/$name-raw.png").path)
+        for ((i, name) in listOf("03-title-phase1", "04-title-phase2", "05-title-phase3", "06-title-phase4", "07-title-phase0").withIndex()) {
+            while (m.timer.now < t0 + 2664 + 5 * i) m.tick()
+            assertNull(shot(name), name)
+        }
+        m.post(GameAction.Char('x'.code))
+        while (outcome == null) m.tick()
+        assertNull(shot("08-after-restore"))
     }
 
     private fun dsDiff(ours: ByteArray, theirs: ByteArray, excluded: List<IntRange>): List<String> =
@@ -281,15 +310,14 @@ class FullDataTest {
             0xCA60..0xDFFF, // stack, environment strings
         )
         val AFTER_EXCLUDED = BEFORE_EXCLUDED + listOf(
-            0x0042..0x0049, // PIT ticks, timer slot 0
+            0x0042..0x0045, // PIT ticks (Spice86 spends ~40 ticks after the attract)
             0x0086..0x00A1, // timer slots, keyboard state (attract waits)
             0x00B8..0x00B9, // Spice86 driver reports y 99 after 066A(160, 100)
             0x00C6..0x00C7, // sound driver init result (5E86)
             0x0254..0x0255, // picture cache slot 0, MAP.CBM (Plan 3)
             0x0684..0x0685, // pointer sprite handle = DS:C0E2 (heap)
             0x3EE9..0x3EED, // sound driver
-            0x6AE2..0x6AE6, // attract palette cycle (Task 12)
-            0x9AFA..0x9AFB, // attract's last fill colour (Task 12)
+            0x6AE2..0x6AE2, // last palette step: capture 468, port 467 (Q-BOOT-08: one tick of drawing latency)
             0x9B48..0x9B55, // glyph blit scratch (8D56), last text drawn by the attract
             0xA694..0xA695, // pointer save-under segment (heap)
             0xA6B0..0xA6BF, // music cache

@@ -12,7 +12,10 @@ sealed interface BootOutcome {
  * `ov1:B18A` (OVL0 file 0xAA..0x275), VGA path, plus MAIN's check of its result (`017f:07C5`: 0 -> exit(1)).
  * Archives are always present (validated data); heap handles, the picture cache and MAP.CBM (Plan 3) are not modelled.
  */
-suspend fun GameScheduler.bootInit(m: GameMachine, attract: suspend GameScheduler.(GameMachine) -> Unit = {}): BootOutcome {
+suspend fun GameScheduler.bootInit(
+    m: GameMachine,
+    attract: suspend GameScheduler.(GameMachine) -> Unit = GameScheduler::attract,
+): BootOutcome {
     val ds = m.ds
     ds.bytes.copyInto(ds.bytes, 0x9B56, 0xA05C, 0xA05C + 10)
     m.display.target = m.display.screen
