@@ -12,10 +12,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -56,15 +60,16 @@ fun App() {
     }
 }
 
-/** [canvasPointerIcon]: shown over the canvas (desktop passes a blank one). */
+/** [canvasPointerIcon]: shown over the canvas (desktop passes a blank one). [touchControls]: initial setting. */
 @Composable
 fun CenturionApp(
     dataSource: DataSource,
     dataLocationLabel: String,
     options: BootOptions = BootOptions(biosTicks = 0),
     canvasPointerIcon: PointerIcon = PointerIcon.Default,
+    touchControls: Boolean = false,
 ) {
-    val state = remember(dataSource, dataLocationLabel) { ShellState(dataSource, dataLocationLabel) }
+    val state = remember(dataSource, dataLocationLabel) { ShellState(dataSource, dataLocationLabel, touchControls) }
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
             when (val load = state.load) {
@@ -103,13 +108,17 @@ private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerI
         session.setPaused(GameSession.Pause.FocusLost, !focused)
         if (!focused) shellKeys.clear()
     }
-    LaunchedEffect(session, state.helpOpen) { session.setPaused(GameSession.Pause.HelpOpen, state.helpOpen) }
-    LaunchedEffect(session, state.debugOpen) { session.setPaused(GameSession.Pause.DebugOpen, state.debugOpen) }
-    LaunchedEffect(session, state.settingsOpen) { session.setPaused(GameSession.Pause.SettingsOpen, state.settingsOpen) }
+    LaunchedEffect(session, state.helpOpen, state.debugOpen, state.settingsOpen) { session.syncOverlays(state) }
     LaunchedEffect(session) { while (true) withFrameNanos { session.onFrame(it / 1_000_000) } }
 
+    val frame = session.frameVersion
+    val context = machine.context
+    val showTextEntry = textEntryVisible(context, state.touchControls)
+    var textFocused by remember { mutableStateOf(false) }
+    val textFocus = remember { FocusRequester() }
+
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(showTextEntry) { if (!showTextEntry) { textFocused = false; focus.requestFocus() } }
 
     fun onKey(e: KeyEvent): Boolean {
         val pressed = when (e.type) {
@@ -117,6 +126,7 @@ private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerI
             KeyEventType.KeyUp -> false
             else -> return false
         }
+        if (textFocused && isTextEditKey(e.key, e.isCtrlPressed, e.isAltPressed)) return false
         val firstPress = shellKeys.firstPress(e.key, pressed)
         when (val r = HostKeys.map(e.key, e.utf16CodePoint, pressed, e.isShiftPressed, e.isCtrlPressed, e.isAltPressed)) {
             null -> return false
@@ -131,7 +141,6 @@ private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerI
         return true
     }
 
-    val frame = session.frameVersion
     val palette = remember(session, frame) { machine.display.dac.toPalette() }
     Box(
         Modifier.fillMaxSize().background(Color.Black)
@@ -155,9 +164,17 @@ private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerI
                 Button(state::toggleSettings) { Text("Settings") }
             }
             if (GameSession.Pause.UserPaused in session.pauses) Panel("Paused", "Press Pause to continue.")
-            if (state.helpOpen) Panel("Help", "Centurion: Defender of Rome\nF1 help, F2 settings, F12 debug, Pause pause.")
-            if (state.debugOpen) Panel("Debug", "tick $frame\ncontext ${machine.context}")
-            if (state.settingsOpen) Panel("Settings", "Game data: ${state.dataLocationLabel}")
+            if (state.helpOpen) KeyboardHelpOverlay(context)
+            if (state.debugOpen) Panel("Debug", "tick $frame\ncontext $context")
+            if (state.settingsOpen) SettingsPanel(state)
+        }
+        Column(
+            Modifier.align(Alignment.BottomCenter).padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (showTextEntry) TextEntryOverlay(session::post, textFocus, onFocused = { textFocused = it })
+            TouchControls(context, state.touchControls, session::post, onTypeAnswer = { textFocus.requestFocus() })
         }
     }
 }
@@ -180,6 +197,21 @@ private fun Modifier.gamePointer(session: GameSession): Modifier = pointerInput(
         }
     }
 }
+
+@Composable
+private fun SettingsPanel(state: ShellState) {
+    Surface(Modifier.widthIn(max = 320.dp), tonalElevation = 4.dp, shape = MaterialTheme.shapes.medium) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Settings", style = MaterialTheme.typography.titleMedium)
+            Text("Game data: ${state.dataLocationLabel}")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Switch(state.touchControls, { state.toggleTouchControls() })
+                Text("Touch controls")
+            }
+        }
+    }
+}
+
 @Composable
 private fun Panel(title: String, body: String) {
     Surface(Modifier.widthIn(max = 320.dp), tonalElevation = 4.dp, shape = MaterialTheme.shapes.medium) {

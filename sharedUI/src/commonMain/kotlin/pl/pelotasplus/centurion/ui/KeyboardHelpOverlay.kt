@@ -1,0 +1,36 @@
+package pl.pelotasplus.centurion.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import pl.pelotasplus.centurion.input.Binding
+import pl.pelotasplus.centurion.input.Bindings
+import pl.pelotasplus.centurion.input.InputContext
+
+fun helpBindings(context: InputContext): List<Binding> = Bindings.shell + Bindings.forContext(context)
+
+/** F1 / Help button; the session is paused while it is open. */
+@Composable
+fun KeyboardHelpOverlay(context: InputContext, bindings: List<Binding> = helpBindings(context)) {
+    Surface(Modifier.widthIn(max = 360.dp), tonalElevation = 4.dp, shape = MaterialTheme.shapes.medium) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Keys: $context", style = MaterialTheme.typography.titleMedium)
+            bindings.forEach { b ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(b.keys, Modifier.width(160.dp), fontWeight = FontWeight.Bold)
+                    Text(b.action)
+                }
+            }
+        }
+    }
+}
