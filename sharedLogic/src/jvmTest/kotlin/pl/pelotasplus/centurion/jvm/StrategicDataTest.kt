@@ -10,15 +10,18 @@ import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.data.Sha256
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.machine.BootOptions
+import pl.pelotasplus.centurion.machine.Display
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.MainStartup
 import pl.pelotasplus.centurion.picture.CbmDecoder
 import pl.pelotasplus.centurion.picture.PaletteTables
+import pl.pelotasplus.centurion.render.Gfx
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.OvlDgroup
 import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.strategic.PictureCache
+import pl.pelotasplus.centurion.strategic.floodFill
 import pl.pelotasplus.centurion.strategic.strategic
 import java.io.File
 import kotlin.test.Test
@@ -154,5 +157,39 @@ class StrategicDataTest {
         assertEquals(105, map.pixels[last].toInt() and 0xFF)
         assertEquals(111, tables.map(nib.tableIndex, nib.pixels[last].toInt()))
         for (i in 0 until last) assertEquals(tables.map(nib.tableIndex, nib.pixels[i].toInt()), map.pixels[i].toInt() and 0xFF, "pixel $i")
+    }
+
+    /**
+     * docs/quirks.md Q-MAP-01: the 27 seeds at DS:3C52 (listing "THE OUTLINE", read from OVL0.OVL) filled in
+     * order with colour 9 on MAP.CBM; max ring use 8 (500-point ring).
+     */
+    @Test
+    fun Q_MAP_01_counts() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val ready = ready(dir)
+        val ds = ovlDs(ready)
+        val tables = PaletteTables.fromDs(ds)
+        val seeds = (0 until 27).map { ds.u16(0x3C52 + 4 * it) to ds.u16(0x3C52 + 4 * it + 2) }
+        assertEquals(
+            listOf(
+                97 to 96, 119 to 153, 286 to 135, 164 to 114, 72 to 58, 313 to 59, 281 to 102, 203 to 88, 264 to 75,
+                225 to 104, 270 to 102, 127 to 73, 96 to 14, 141 to 72, 198 to 60, 46 to 118, 107 to 157, 240 to 163,
+                297 to 108, 298 to 80, 313 to 52, 151 to 143, 109 to 115, 42 to 4, 95 to 99, 235 to 0, 159 to 0,
+            ),
+            seeds,
+        )
+        // Clip as in slice15 map-new.bin: DS:9B24 = 0xFFFF, DS:C0DA..C0E0 = (0, 0, 319, 199).
+        ds.w16(0x9B24, 0xFFFF); ds.w16(0xC0DA, 0); ds.w16(0xC0DC, 0); ds.w16(0xC0DE, 319); ds.w16(0xC0E0, 199)
+        val g = Gfx(ds, Display(), tables)
+        g.targetBack()
+        g.sprite(PictureCache(ds, tables, GameAssets.strategic(ready)).apply { ensure(0) }.map, 0, 0)
+        // Listing "THE OUTLINE": seeds sit on the coastline, CMAP 104.
+        assertEquals(List(27) { 104 }, seeds.map { (x, y) -> g.getPixel(x, y) })
+        val stats = seeds.map { (x, y) -> g.floodFill(x, y, 9) }
+        assertEquals(
+            listOf(328, 207, 259, 276, 285, 68, 111, 127, 166, 192, 140, 148, 517, 179, 161, 268, 207, 172, 157, 126, 316, 64, 90, 481, 147, 346, 411),
+            stats.map { it.written },
+        )
+        assertEquals(8, stats.maxOf { it.maxRing })
     }
 }
