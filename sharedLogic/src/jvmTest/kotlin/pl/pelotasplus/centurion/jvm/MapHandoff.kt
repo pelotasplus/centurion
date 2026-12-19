@@ -7,11 +7,12 @@ import pl.pelotasplus.centurion.boot.bootInit
 import pl.pelotasplus.centurion.data.GameDataLoader
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
+import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.MainStartup
 import pl.pelotasplus.centurion.state.OvlDgroup
-import pl.pelotasplus.centurion.strategic.redrawMap
+import pl.pelotasplus.centurion.strategic.showMap
 import pl.pelotasplus.centurion.strategic.strategic
 import pl.pelotasplus.centurion.timing.GameScheduler
 import java.io.File
@@ -22,8 +23,8 @@ import kotlin.test.assertIs
 internal class MapRun(val m: GameMachine, val dir: File, val songs: MutableList<Int>)
 
 /**
- * As BootStateTest (seed 4, Enter at tick 100, no other key) with strategic assets, then MAIN `07D0`
- * (`DS:9AFA = DI = 0`, fill, `494A(0)`, `1CCE`) and the first `359B` iteration's `1BE6(B6, B8)`, then [after].
+ * As BootStateTest (seed 4, Enter at tick 100, no other key) with strategic assets, then as `StrategicMapEntry`
+ * (context, [showMap]) and the first `359B` iteration's `1BE6(B6, B8)`, then [after].
  * [after] runs to its first wait before this returns. Null when game data is absent.
  */
 internal fun mapHandoff(noMouse: Boolean = false, after: suspend GameScheduler.(MapRun) -> Unit = {}): MapRun? {
@@ -42,10 +43,8 @@ internal fun mapHandoff(noMouse: Boolean = false, after: suspend GameScheduler.(
     m.start {
         outcome = bootInit(m)
         songs.clear()
-        m.ds.w16(0x9AFA, 0)
-        m.gfx.fill(0, 0, 319, 199)
-        redrawMap(m, 0)
-        m.cursor.show()
+        m.context = InputContext.StrategicMap
+        showMap(m)
         m.cursor.move(m.ds.u16(0xB6), m.ds.u16(0xB8))
         after(r)
     }

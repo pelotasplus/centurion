@@ -1,12 +1,15 @@
 package pl.pelotasplus.centurion.boot
 
 import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.strategic.MapOutcome
 import pl.pelotasplus.centurion.strategic.StrategicAssets
 import pl.pelotasplus.centurion.timing.GameScheduler
 
 sealed interface BootOutcome {
     data object EnterStrategicMap : BootOutcome
     data class Exit(val code: Int) : BootOutcome
+    /** MAIN's map loop left (`09AE`). */
+    data class GameOver(val reason: MapOutcome) : BootOutcome
 }
 
 /**

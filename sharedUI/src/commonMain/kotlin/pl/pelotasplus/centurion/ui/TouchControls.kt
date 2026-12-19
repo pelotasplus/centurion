@@ -18,7 +18,7 @@ const val OK = "OK"
 fun overlayActions(context: InputContext, touch: Boolean): List<String> = if (!touch) emptyList() else when (context) {
     InputContext.Attract -> listOf(SKIP)
     InputContext.CopyProtection -> listOf(TYPE_ANSWER, OK)
-    InputContext.StrategicMapStub -> emptyList()
+    InputContext.StrategicMap -> emptyList()
 }
 
 /** [onTypeAnswer] focuses the text field (shows the soft keyboard). */

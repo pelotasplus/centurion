@@ -28,7 +28,7 @@ class BootEndToEndTest {
         var handoffTick = -1L
         var t0 = -1L
         fun until(t: Long) { while (m.timer.now < t) m.tick() }
-        fun toStub() { while (m.context != InputContext.StrategicMapStub) m.tick() }
+        fun toStub() { while (m.context != InputContext.StrategicMap) m.tick() }
     }
 
     private fun run(): Run? {
@@ -56,7 +56,7 @@ class BootEndToEndTest {
         val screen = m.display.screen
         assertTrue((0 until 200).all { y -> (0 until 320).all { x -> screen.get(x, y) == 0 } }, "stub clear (DS:9AFA = DI = 0)")
         repeat(10) { m.tick() }
-        assertEquals(InputContext.StrategicMapStub, m.context)
+        assertEquals(InputContext.StrategicMap, m.context)
     }
 
     @Test

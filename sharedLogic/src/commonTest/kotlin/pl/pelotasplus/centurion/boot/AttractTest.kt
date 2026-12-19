@@ -89,7 +89,7 @@ class AttractTest {
         assertNull(r.outcome)
         r.m.tick()
         assertEquals(BootOutcome.EnterStrategicMap, r.outcome)
-        assertEquals(InputContext.StrategicMapStub, r.m.context)
+        assertEquals(InputContext.StrategicMap, r.m.context)
         assertEquals((0..4).map(::rgb), (162..166).map(r::dac))
         assertEquals(0, r.m.ds.u8(0x6AE6))
         assertEquals(r.t0 + 6909, (r.m.ds.u16(0x6AE4).toLong() shl 16) or r.m.ds.u16(0x6AE2).toLong())

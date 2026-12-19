@@ -188,7 +188,7 @@ private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerI
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (context == InputContext.StrategicMapStub) Panel("Strategic map: Plan 3", "Boot complete.")
+            if (context == InputContext.StrategicMap) Panel("Strategic map: Plan 3", "Boot complete.")
             if (showTextEntry) TextEntryOverlay(session, frame, textFocus, onFocused = { textFocused = it })
             TouchControls(context, state.touchControls, session::post, onTypeAnswer = { textFocus.requestFocus() })
         }

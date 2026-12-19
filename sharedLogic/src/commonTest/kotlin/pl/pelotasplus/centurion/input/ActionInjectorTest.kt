@@ -148,7 +148,7 @@ class ActionInjectorTest {
 
     @Test
     fun qBoot05ClickIsPlainButtonOutsideAttract() {
-        for (c in listOf(InputContext.CopyProtection, InputContext.StrategicMapStub)) {
+        for (c in listOf(InputContext.CopyProtection, InputContext.StrategicMap)) {
             inj.context = c
             inj.apply(GameAction.PointerButton(1, true))
             assertEquals(0, kb.pending())

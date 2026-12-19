@@ -23,7 +23,7 @@ object Bindings {
             Binding("click/tap", "skip"),
             Binding("arrows, F-keys", "do not skip"),
         )
-        InputContext.StrategicMapStub -> listOf(
+        InputContext.StrategicMap -> listOf(
             Binding("(none)", "strategic map arrives in Plan 3"),
         )
     }

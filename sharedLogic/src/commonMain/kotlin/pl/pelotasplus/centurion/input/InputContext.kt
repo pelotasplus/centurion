@@ -1,3 +1,3 @@
 package pl.pelotasplus.centurion.input
 
-enum class InputContext { CopyProtection, Attract, StrategicMapStub }
+enum class InputContext { CopyProtection, Attract, StrategicMap }

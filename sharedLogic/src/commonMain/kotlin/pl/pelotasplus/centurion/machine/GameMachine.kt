@@ -12,6 +12,7 @@ import pl.pelotasplus.centurion.picture.PaletteTables
 import pl.pelotasplus.centurion.render.Gfx
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.Rng
+import pl.pelotasplus.centurion.strategic.MapOutcome
 import pl.pelotasplus.centurion.strategic.PictureCache
 import pl.pelotasplus.centurion.strategic.StrategicAssets
 import pl.pelotasplus.centurion.timing.GameScheduler
@@ -48,6 +49,10 @@ class GameMachine(
 
     var ticks = 0L
         private set
+
+    /** `StrategicMapEntry`'s result, carried past the frozen `StrategicEntry.run` (returns Unit) to `play`. */
+    var gameOver: MapOutcome? = null
+        internal set
 
     /** Buffer of the active `readLine`, set by it. */
     internal var lineBuffer: StringBuilder? = null

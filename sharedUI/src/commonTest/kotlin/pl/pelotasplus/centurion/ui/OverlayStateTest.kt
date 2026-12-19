@@ -30,7 +30,7 @@ class OverlayStateTest {
         assertTrue("Type answer" in overlayActions(InputContext.CopyProtection, touch = true))
         assertTrue("OK" in overlayActions(InputContext.CopyProtection, touch = true))
         assertEquals(emptyList(), overlayActions(InputContext.CopyProtection, touch = false))
-        assertEquals(emptyList(), overlayActions(InputContext.StrategicMapStub, touch = true))
+        assertEquals(emptyList(), overlayActions(InputContext.StrategicMap, touch = true))
     }
 
     @Test
@@ -189,6 +189,6 @@ class OverlayStateTest {
     @Test
     fun helpTitleIsReadable() {
         assertEquals("Copy protection", contextLabel(InputContext.CopyProtection))
-        assertEquals("Strategic map stub", contextLabel(InputContext.StrategicMapStub))
+        assertEquals("Strategic map", contextLabel(InputContext.StrategicMap))
     }
 }
