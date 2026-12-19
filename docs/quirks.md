@@ -150,15 +150,156 @@ This file is the source of truth for tests and debug behaviour.
 - Tests: `GameMachineTest.qBoot12SeedFromBiosTicks4`, `qBoot12SeedFromBiosTicks3`, `qBoot12SeedSplitsHighAndLowWords`, `qBoot12BiosTicksFromLocalTime`; `DataDirArgTest.parsesSeedAndNoMouse`, `DataDirArgTest.seedDefaultsToLocalTime`
 - Status: decided
 
+## Strategic map (Plan 3a)
+
+### Q-GFX-01 Picture-cache last-pixel corruption `(319,199)`
+- Subsystem: picture cache
+- Proof: `13F8` reads n packed bytes to offset n−1 of a 2n buffer; `88A7` expands in place (chani L3980–3989)
+- Observed: last pixel = `table[table[hi] & 15]`, `hi` = nibble (318,199)
+- Test vector: MAP.CBM (319,199) = 105, not 111 (`tools/mapview.py`, 64,000/64,000 vs `captures/slice3/map-275bc-raw.png`)
+- Decision: faithful
+- Rationale: visible in the original map; pixel parity with captures
+- Owner discussion: 2026-12-19, faithful
+- Tests: `Q_GFX_01_mapLastPixel` (Task 5)
+- Status: decided
+
+### Q-MAP-01 Province outline flood `22EA` edges
+- Subsystem: map redraw / province outlines
+- Proof: listing `22EA`: scan stops at `x ≥ 319`, skips pops with `y ≥ 199`; `get_pixel 83BD` has no clip, row −1 aliases row 0 (`DS:AACE = 0`, map-new.bin); 500-point ring
+- Observed: column 319 and row 199 never recoloured; above/below runs alternately enqueued
+- Test vector: all 27 filled on MAP.CBM: counts `[328,207,259,276,285,68,111,127,166,192,140,148,517,179,161,268,207,172,157,126,316,64,90,481,147,346,411]`. A 4-connected fill differs for 1 (210), 2 (262), 16 (208), 17 (174), 18 (158), 19 (128). Max ring use 8, 10 reads at row −1
+- Decision: faithful
+- Rationale: outline pixels match the original; any linear offset ≥ 64,000 reads 0 (unreachable on MAP.CBM; deterministic default)
+- Owner discussion: 2026-12-19, faithful
+- Tests: `Q_MAP_01_counts` (Task 6)
+- Status: decided
+
+### Q-MAP-02 Channel easter egg
+- Subsystem: location map
+- Proof: `6C67`: cell `0xFE` → `59D4(DS:[57BC])`, returns `0xFF`
+- Observed: six map cells pop a box ("Gaul was divided into three parts…")
+- Test vector: (52,76), (50,74), (51,75), (55,76) → `0xFE`; rect (60,70,258,128) via `panel.py`
+- Decision: faithful
+- Rationale: original content
+- Owner discussion: 2026-12-19, faithful
+- Tests: `Q_MAP_02_easterEgg` (Task 9)
+- Status: decided
+
+### Q-MAP-03 Song 1 restarts on every map redraw
+- Subsystem: map redraw / music
+- Proof: `494A` calls `5D29(1)` (chani L4040 "THE MUSIC")
+- Observed: music restarts after each panel close
+- Test vector: `MusicSink` sees `play(1)` per `494A`
+- Decision: faithful
+- Rationale: original behaviour; audio itself is Plan 5
+- Owner discussion: 2026-12-19, faithful
+- Tests: `Q_MAP_03_songPerRedraw` (Task 7)
+- Status: decided
+
+### Q-MAP-04 Outlines skipped if `22CC` malloc (500×4) fails
+- Subsystem: map redraw / province outlines
+- Proof: `494A` branch on `22CC`
+- Observed: host heap dependent
+- Test vector: n/a
+- Decision: deterministic-default
+- Rationale: allocation never fails; outlines always drawn
+- Owner discussion: 2026-12-19, deterministic default: never fails
+- Tests: none (no failure path modelled)
+- Status: decided
+
+### Q-TURN-05 Year 0 AD
+- Subsystem: date panel
+- Proof: `4A24`: `itoa(abs(275−n))` + `" BC"` if `275−n > 0` else `" AD"` (chani L4031–4038)
+- Observed: n = 275 → "0 AD"
+- Test vector: `captures/slice3/end-turn-0ad.png`
+- Decision: faithful
+- Rationale: visible original text
+- Owner discussion: 2026-12-19, faithful
+- Tests: `Q_TURN_05_zeroAd` (Task 7)
+- Status: decided
+
+### Q-MENU-01 Disabled items are pickable
+- Subsystem: menu engine
+- Proof: `54C8` / `552B` / `5593` never test the item flag
+- Observed: a click or hotkey on a dimmed item runs it
+- Test vector: 3b: Build Fleet dimmed but pickable
+- Decision: faithful
+- Rationale: original gameplay; callers guard where it matters
+- Owner discussion: 2026-12-19, faithful
+- Tests: `Q_MENU_01_disabledPickable` (Task 10)
+- Status: decided
+
+### Q-INPUT-01 `066A` warps the pointer to a location anchor
+- Subsystem: map input / pointer
+- Proof: `494A(loc ≠ FF)` → `066A(DS:1AB8 + 4·loc)`; host pointers are absolute
+- Observed: DOS mouse jumps
+- Test vector: after `494A(0)`: `B6/B8` = (125,114) (map-new.bin)
+- Decision: fixed
+- Rationale: warp the game pointer only; the next host move wins; never warp the OS cursor
+- Owner discussion: 2026-12-19, warp the game pointer only
+- Tests: `Q_INPUT_01_anchorWarp` (Task 7)
+- Status: decided
+
+### Q-INPUT-02 No-mouse virtual pointer
+- Subsystem: map input / no-mouse mode
+- Proof: `3603` (listing)
+- Observed: 8 px per `elapsed0 ≥ 2` (1 px with Ctrl or ScrollLock, `A4 & 0x14`); Space/Insert = left, Enter/'+' = right; `A5 == 0` → `A2 ^= A3`
+- Test vector: from (125,114) hold Right 4 ticks → x 141 (2 steps); owner capture C-6 confirms cadence
+- Decision: faithful
+- Rationale: no-mouse mode only
+- Owner discussion: 2026-12-19, faithful
+- Tests: `Q_INPUT_02_noMouse` (Task 8)
+- Status: decided
+
+### Q-INPUT-03 Right click on touch
+- Subsystem: UI input (modern layer)
+- Proof: n/a (modern layer)
+- Observed: the map needs right click (local legions, `08EF`)
+- Test vector: long-press ≥ 500 ms → `PointerButton(2)` press+release
+- Decision: fixed
+- Rationale: touch has no right button; long-press + one-shot "Right click" touch toggle
+- Owner discussion: 2026-12-19, long-press + one-shot toggle
+- Tests: `Q_INPUT_03_longPressRightClick` (Task 14)
+- Status: decided
+
+### Q-INPUT-04 Taps shorter than a tick
+- Subsystem: map input / event queue
+- Proof: `359B` samples `DS:00B2` once per poll
+- Observed: DOS could miss a sub-poll click
+- Test vector: press+release in one host frame → down on tick 1, up on tick 2
+- Decision: deterministic-default
+- Rationale: never drop (already the queue's behaviour)
+- Owner discussion: 2026-12-19, never drop
+- Tests: `Q_INPUT_04_tapNeverDropped` (Task 2), `Q_INPUT_04` (Task 8)
+- Status: decided
+
+### Q-EXIT-01 Quit to DOS / loss / victory end the program
+- Subsystem: map loop / exit
+- Proof: `0EE7(0)` exit after loop
+- Observed: process exits
+- Test vector: `StrategicLoop` returns `MapOutcome.Exit`
+- Decision: fixed
+- Rationale: no process exit; shell end overlay with "Restart" (fresh boot) and "Close" (desktop)
+- Owner discussion: 2026-12-19, shell end overlay
+- Tests: `Q_EXIT_01_gameOverStopsTicks` (Task 14)
+- Status: decided
+
+### D-1 Dead `GameScheduler` input API
+- Subsystem: scheduler (port, not original)
+- Proof: Plan 2 final review
+- Observed: `GameInput`, `submit`, `awaitInput`, `isWaitingForInput`; `submit` bypasses one-event-per-tick
+- Test vector: n/a (`SchedulerTest` only)
+- Decision: fixed
+- Rationale: removed; frozen-interface exception
+- Owner discussion: 2026-12-19, remove
+- Tests: `SchedulerTest` prune (Task 2)
+- Status: decided
+
 ## Pending
 
 Stubs from design candidates. No decision yet; complete the entry with the owner before the subsystem is implemented.
 
 ### Plan 3 (strategic map, End Turn, save)
-
-#### Q-GFX-01 Picture-cache last-pixel corruption `(319,199)`
-- Subsystem: picture cache
-- Status: pending (Plan 3)
 
 #### Q-TURN-01 Lost-province popularity +25%
 - Subsystem: End Turn
@@ -173,10 +314,6 @@ Stubs from design candidates. No decision yet; complete the entry with the owner
 - Status: pending (Plan 3)
 
 #### Q-TURN-04 Rank-8 event 2 out-of-bounds read
-- Subsystem: End Turn
-- Status: pending (Plan 3)
-
-#### Q-TURN-05 Year 0 AD
 - Subsystem: End Turn
 - Status: pending (Plan 3)
 

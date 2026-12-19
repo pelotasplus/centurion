@@ -45,3 +45,15 @@ indices 0/7/8/15, whose CMAP entries equal the BIOS DAC ones, so both conversion
 `romulus` (above) is also checked as the attract's first frame at t0. The Spice86 dumps come from two headless
 runs of the unpacked EXE (`run.sh`, `AUDIO=none`) in a scratch copy of the RE tools; question record 53 in the first (DS:00C8 = 1B0F CBEA), 65 in
 the `years-over-romulus` run (1B0F E6F9). `title` equals `tools/cbm.py title` (WORLD.LZW + TITLE.CBM at (4,74), chani "TITLE.CBM placed").
+
+Provenance gap (owner capture C-1): `question-typed`, `legend`, `credits-p1`, `years-over-world` and
+`years-over-romulus` cite scratch Spice86 dumps, not yet archived in the RE repo. Once the owner archives
+them (and the BootStateTest no-key DS) as a slice, replace those citations with the slice path.
+
+## Strategic map (Plan 3a)
+
+Tests: `MapGoldenTest` (Task 7), `MapBoxesTest` (Task 9), `ControlMenuGoldenTest` (Task 12), run with `CENTURION_DATA_DIR=<game dir>`.
+Rows are added by Tasks 7, 9 and 12.
+
+| golden | source | stop / seed | compared through |
+|---|---|---|---|
