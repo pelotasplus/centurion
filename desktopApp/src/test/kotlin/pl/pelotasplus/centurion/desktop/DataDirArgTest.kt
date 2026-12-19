@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.desktop
 
+import pl.pelotasplus.centurion.machine.BootOptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -16,5 +17,23 @@ class DataDirArgTest {
     fun rejectsMissingOrBlankPath() {
         for (args in listOf(arrayOf("--data-dir"), arrayOf("--data-dir", " "), arrayOf("--data-dir="), arrayOf("--data-dir=  ")))
             assertFailsWith<IllegalArgumentException>(args.joinToString()) { dataDirArg(args) }
+    }
+
+    @Test
+    fun parsesSeedAndNoMouse() {
+        assertEquals(BootOptions(biosTicks = 4), bootOptionsArg(arrayOf("--seed", "4")) { error("clock read") })
+        assertEquals(BootOptions(biosTicks = 3, noMouse = true), bootOptionsArg(arrayOf("--no-mouse", "--seed=3")) { 0 })
+    }
+
+    @Test
+    fun seedDefaultsToLocalTime() {
+        // 12:00 -> 0xC0058 BIOS ticks.
+        assertEquals(BootOptions(biosTicks = 0xC0058), bootOptionsArg(arrayOf("--data-dir", "/x")) { 43_200_000 })
+    }
+
+    @Test
+    fun rejectsBadSeed() {
+        for (args in listOf(arrayOf("--seed"), arrayOf("--seed", "x"), arrayOf("--seed=-1"), arrayOf("--seed", "1573040")))
+            assertFailsWith<IllegalArgumentException>(args.joinToString()) { bootOptionsArg(args) { 0 } }
     }
 }

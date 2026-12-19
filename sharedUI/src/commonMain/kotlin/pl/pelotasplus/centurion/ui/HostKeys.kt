@@ -1,0 +1,122 @@
+package pl.pelotasplus.centurion.ui
+
+import androidx.compose.ui.input.key.Key
+import pl.pelotasplus.centurion.input.GameAction
+import pl.pelotasplus.centurion.input.ScanCodes
+
+enum class ShellAction { Help, Settings, Debug, Pause }
+
+sealed interface HostInput {
+    data class Game(val key: GameAction.Key) : HostInput
+    data class Shell(val action: ShellAction) : HostInput
+}
+
+/** Host key -> original PC key (US set-1 scan, BIOS ASCII, `DS:00A4` flags) or a shell action. */
+object HostKeys {
+    const val FLAG_SHIFT = 0x02
+    const val FLAG_CTRL = 0x04
+    const val FLAG_ALT = 0x08
+    const val FLAG_NUMLOCK = 0x20
+    const val FLAG_CAPSLOCK = 0x40
+
+    /**
+     * [codePoint] is the host character (0 if none); lock states are inferred from it
+     * (an upper-case letter without Shift = CapsLock, a numpad digit = NumLock).
+     * Shell keys map on press only.
+     */
+    fun map(
+        key: Key,
+        codePoint: Int,
+        pressed: Boolean,
+        shift: Boolean = false,
+        ctrl: Boolean = false,
+        alt: Boolean = false,
+    ): HostInput? {
+        SHELL[key]?.let { return if (pressed) HostInput.Shell(it) else null }
+        var flags = (if (shift) FLAG_SHIFT else 0) or (if (ctrl) FLAG_CTRL else 0) or (if (alt) FLAG_ALT else 0)
+        val cp = codePoint.takeIf { it in 0x20..0x7E }
+
+        PRINTABLE[key]?.let { chars ->
+            val scan = ScanCodes.of(chars[0])!!
+            val letter = chars[0] in 'a'..'z'
+            if (letter && cp != null && cp.toChar().isLetter() && cp.toChar().isUpperCase() != shift) flags = flags or FLAG_CAPSLOCK
+            val ascii = when {
+                alt -> 0
+                ctrl -> if (letter) chars[0] - 'a' + 1 else 0
+                cp != null -> cp
+                else -> chars[if (shift) 1 else 0].code
+            }
+            return game(scan, ascii, pressed, flags)
+        }
+        CONTROL[key]?.let { (scan, ascii) -> return game(scan, if (alt) 0 else ascii, pressed, flags) }
+        NUMPAD[key]?.let { scan ->
+            val digit = cp?.takeIf { it.toChar() in "0123456789." }
+            if (digit != null) flags = flags or FLAG_NUMLOCK
+            return game(scan, digit ?: 0, pressed, flags)
+        }
+        NUMPAD_SIGN[key]?.let { (scan, ascii) -> return game(scan, ascii, pressed, flags) }
+        EXTENDED[key]?.let { return game(it, 0, pressed, flags) }
+        return null
+    }
+
+    private fun game(scan: Int, ascii: Int, pressed: Boolean, flags: Int) =
+        HostInput.Game(GameAction.Key(scan, if (pressed) ascii else 0, pressed, flags))
+
+    private val SHELL = mapOf(
+        Key.F1 to ShellAction.Help,
+        Key.F2 to ShellAction.Settings,
+        Key.F12 to ShellAction.Debug,
+        Key.Break to ShellAction.Pause,
+    )
+
+    /** Unshifted + shifted character; scan from [ScanCodes.of]. */
+    private val PRINTABLE: Map<Key, String> = buildMap {
+        val letters = listOf(
+            Key.A, Key.B, Key.C, Key.D, Key.E, Key.F, Key.G, Key.H, Key.I, Key.J, Key.K, Key.L, Key.M,
+            Key.N, Key.O, Key.P, Key.Q, Key.R, Key.S, Key.T, Key.U, Key.V, Key.W, Key.X, Key.Y, Key.Z,
+        )
+        letters.forEachIndexed { i, k -> put(k, "${'a' + i}${'A' + i}") }
+        val digits = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine, Key.Zero)
+        digits.forEachIndexed { i, k -> put(k, "${"1234567890"[i]}${"!@#$%^&*()"[i]}") }
+        put(Key.Minus, "-_"); put(Key.Equals, "=+")
+        put(Key.LeftBracket, "[{"); put(Key.RightBracket, "]}")
+        put(Key.Semicolon, ";:"); put(Key.Apostrophe, "'\""); put(Key.Grave, "`~"); put(Key.Backslash, "\\|")
+        put(Key.Comma, ",<"); put(Key.Period, ".>"); put(Key.Slash, "/?")
+        put(Key.Spacebar, "  ")
+    }
+
+    private val CONTROL = mapOf(
+        Key.Escape to (ScanCodes.ESC to 0x1B),
+        Key.Backspace to (ScanCodes.BACKSPACE to 0x08),
+        Key.Tab to (ScanCodes.TAB to 0x09),
+        Key.Enter to (ScanCodes.ENTER to 0x0D),
+        Key.NumPadEnter to (ScanCodes.ENTER to 0x0D),
+    )
+
+    private val NUMPAD = mapOf(
+        Key.NumPad7 to ScanCodes.KP7_HOME, Key.NumPad8 to ScanCodes.KP8_UP, Key.NumPad9 to ScanCodes.KP9_PGUP,
+        Key.NumPad4 to ScanCodes.KP4_LEFT, Key.NumPad5 to ScanCodes.KP5, Key.NumPad6 to ScanCodes.KP6_RIGHT,
+        Key.NumPad1 to ScanCodes.KP1_END, Key.NumPad2 to ScanCodes.KP2_DOWN, Key.NumPad3 to ScanCodes.KP3_PGDN,
+        Key.NumPad0 to ScanCodes.INSERT, Key.NumPadDot to ScanCodes.DELETE,
+    )
+
+    private val NUMPAD_SIGN = mapOf(
+        Key.NumPadAdd to (ScanCodes.KP_PLUS to '+'.code),
+        Key.NumPadSubtract to (ScanCodes.KP_MINUS to '-'.code),
+    )
+
+    /** ASCII 0 keys. */
+    private val EXTENDED = mapOf(
+        Key.DirectionUp to ScanCodes.KP8_UP, Key.DirectionDown to ScanCodes.KP2_DOWN,
+        Key.DirectionLeft to ScanCodes.KP4_LEFT, Key.DirectionRight to ScanCodes.KP6_RIGHT,
+        Key.MoveHome to ScanCodes.KP7_HOME, Key.PageUp to ScanCodes.KP9_PGUP,
+        Key.MoveEnd to ScanCodes.KP1_END, Key.PageDown to ScanCodes.KP3_PGDN,
+        Key.Clear to ScanCodes.KP5, Key.Insert to ScanCodes.INSERT, Key.Delete to ScanCodes.DELETE,
+        Key.F3 to 0x3D, Key.F4 to 0x3E, Key.F5 to 0x3F, Key.F6 to 0x40,
+        Key.F7 to 0x41, Key.F8 to 0x42, Key.F9 to 0x43, Key.F10 to ScanCodes.F10,
+        Key.ShiftLeft to ScanCodes.LSHIFT, Key.ShiftRight to ScanCodes.RSHIFT,
+        Key.CtrlLeft to ScanCodes.CTRL, Key.CtrlRight to ScanCodes.CTRL,
+        Key.AltLeft to ScanCodes.ALT, Key.AltRight to ScanCodes.ALT,
+        Key.CapsLock to ScanCodes.CAPSLOCK, Key.NumLock to ScanCodes.NUMLOCK, Key.ScrollLock to ScanCodes.SCROLLLOCK,
+    )
+}

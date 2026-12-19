@@ -1,17 +1,28 @@
 package pl.pelotasplus.centurion.desktop
 
+import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.singleWindowApplication
+import pl.pelotasplus.centurion.machine.BootOptions
+import pl.pelotasplus.centurion.machine.MainStartup
 import pl.pelotasplus.centurion.ui.CenturionApp
+import java.awt.Point
+import java.awt.Toolkit
+import java.awt.image.BufferedImage
 import java.io.File
+import java.time.LocalTime
 
 fun main(args: Array<String>) {
     val path = dataDirArg(args)
+    val options = bootOptionsArg(args) { LocalTime.now().toNanoOfDay() / 1_000_000 }
     val dir = LocalDataDirectory(File(path))
+    val blank = PointerIcon(
+        Toolkit.getDefaultToolkit().createCustomCursor(BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB), Point(0, 0), "blank"),
+    )
     singleWindowApplication(title = "Centurion", state = WindowState(size = DpSize(960.dp, 760.dp))) {
-        CenturionApp(dir, path)
+        CenturionApp(dir, path, options, blank)
     }
 }
 
@@ -22,4 +33,17 @@ internal fun dataDirArg(args: Array<String>): String {
     if (i < 0 && path == null) return "./game-data"
     require(!path.isNullOrBlank()) { "--data-dir needs a path" }
     return path
+}
+
+/** `--seed N` / `--seed=N` (BIOS ticks, debug pin) else local time (Q-BOOT-12); `--no-mouse`. */
+internal fun bootOptionsArg(args: Array<String>, millisSinceMidnight: () -> Long): BootOptions {
+    val i = args.indexOf("--seed")
+    val raw = if (i >= 0) args.getOrNull(i + 1) else args.firstOrNull { it.startsWith("--seed=") }?.substringAfter('=')
+    val ticks = if (i < 0 && raw == null) {
+        MainStartup.biosTicks(millisSinceMidnight())
+    } else {
+        raw?.toLongOrNull()?.takeIf { it in 0 until MainStartup.TICKS_PER_DAY }
+            ?: throw IllegalArgumentException("--seed needs BIOS ticks 0..${MainStartup.TICKS_PER_DAY - 1}")
+    }
+    return BootOptions(biosTicks = ticks, noMouse = "--no-mouse" in args)
 }
