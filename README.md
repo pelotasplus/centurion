@@ -14,6 +14,10 @@ is gitignored and must never be committed.
 
     ./gradlew :desktopApp:run
 
+Options (`--args="..."`): `--data-dir DIR`, `--seed N` (BIOS ticks, pins the
+copy-protection question), `--no-mouse`. The game currently boots through the
+copy-protection question and attract to a strategic-map stub.
+
 ## Fidelity
 
 Original bugs/quirks and how the port handles them: [docs/quirks.md](docs/quirks.md).

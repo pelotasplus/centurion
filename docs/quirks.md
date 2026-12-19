@@ -26,7 +26,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: visible original shimmer; fix (`mod 5`) would change the look
 - Owner discussion: 2026-12-18, faithful
-- Tests: `AttractTest.qBoot01PaletteStepsEvery5TicksMod4`, `AttractTest.qBoot08NoKeyTimeline`, `FullDataTest.qBoot01AttractMatchesSlice66` (5 phases + restore, pixel-exact); `BootGoldenTest` (planned)
+- Tests: `AttractTest.qBoot01PaletteStepsEvery5TicksMod4`, `AttractTest.qBoot08NoKeyTimeline`, `FullDataTest.qBoot01AttractMatchesSlice66` (5 phases + restore, pixel-exact); `BootGoldenTest.attractWithoutKey`
 - Status: decided
 
 ### Q-BOOT-02 Copy protection: cracked compare, Escape and tries
@@ -48,7 +48,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: DS parity; invisible to the player
 - Owner discussion: 2026-12-18, faithful
-- Tests: `CopyProtectionTest.qBoot03RitualDecryptsNamesWithVgaPrefix`, `CopyProtectionTest.qBoot03RitualUsesEPrefixWhenNotVga`, `FullDataTest.qBoot03RitualOnRealDgroup`; `BootStateTest` (planned)
+- Tests: `CopyProtectionTest.qBoot03RitualDecryptsNamesWithVgaPrefix`, `CopyProtectionTest.qBoot03RitualUsesEPrefixWhenNotVga`, `FullDataTest.qBoot03RitualOnRealDgroup`; `BootStateTest.dsAndRngAtHandoff`
 - Status: decided
 
 ### Q-BOOT-04 Key during the legend flushes remaining lines instantly
@@ -103,7 +103,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: deterministic-default
 - Rationale: drawing costs 0 ticks; host-dependent in the original
 - Owner discussion: 2026-12-18, deterministic default 0 ticks
-- Tests: `AttractTest.qBoot08NoKeyTimeline`, `FullDataTest.bootInitMatchesSlice67` (slice 67's last palette step is 1 tick later than the port's); `BootEndToEndTest` (planned)
+- Tests: `AttractTest.qBoot08NoKeyTimeline`, `FullDataTest.bootInitMatchesSlice67` (slice 67's last palette step is 1 tick later than the port's); `BootEndToEndTest.noKeyReachesStubAtT0Plus6912`
 - Status: decided
 
 ### Q-BOOT-09 DAC entries 250..255
@@ -147,7 +147,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: seed from host local time (ticks since midnight); `--seed` CLI / debug pin for reproducible runs
 - Owner discussion: 2026-12-18, decided by design (RNG section)
-- Tests: `GameMachineTest.qBoot12SeedFromBiosTicks4`, `qBoot12SeedFromBiosTicks3`, `qBoot12SeedSplitsHighAndLowWords`, `qBoot12BiosTicksFromLocalTime`; `DataDirArgTest` (planned)
+- Tests: `GameMachineTest.qBoot12SeedFromBiosTicks4`, `qBoot12SeedFromBiosTicks3`, `qBoot12SeedSplitsHighAndLowWords`, `qBoot12BiosTicksFromLocalTime`; `DataDirArgTest.parsesSeedAndNoMouse`, `DataDirArgTest.seedDefaultsToLocalTime`
 - Status: decided
 
 ## Pending

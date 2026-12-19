@@ -4,7 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import pl.pelotasplus.centurion.boot.GameAssets
-import pl.pelotasplus.centurion.boot.boot
+import pl.pelotasplus.centurion.boot.StrategicEntry
+import pl.pelotasplus.centurion.boot.StrategicEntryStub
+import pl.pelotasplus.centurion.boot.play
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.machine.BootOptions
@@ -14,13 +16,14 @@ import pl.pelotasplus.centurion.state.OvlDgroup
 import pl.pelotasplus.centurion.timing.GameScheduler
 import pl.pelotasplus.centurion.timing.VirtualClock
 
-/** One running game: frame clock -> virtual ticks, host input -> [GameMachine.post]. */
+/** One running game: frame clock -> virtual ticks, host input -> [GameMachine.post]; boot, then [entry] (Plan 3). */
 class GameSession(
     ready: LoadResult.Ready,
     options: BootOptions,
     private val clock: VirtualClock = VirtualClock(),
     machineFactory: (LoadResult.Ready, BootOptions) -> GameMachine = ::bootMachine,
-    script: suspend GameScheduler.(GameMachine) -> Unit = { boot(it) },
+    entry: StrategicEntry = StrategicEntryStub,
+    script: suspend GameScheduler.(GameMachine) -> Unit = { play(it, entry) },
 ) {
     enum class Pause { FocusLost, HelpOpen, DebugOpen, SettingsOpen, UserPaused }
 

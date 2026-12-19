@@ -48,6 +48,7 @@ import pl.pelotasplus.centurion.archive.ArchiveFormatException
 import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
+import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.BootOptions
 
 /** Placeholder for targets without a data source yet (web, Android). */
@@ -187,6 +188,7 @@ private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerI
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (context == InputContext.StrategicMapStub) Panel("Strategic map: Plan 3", "Boot complete.")
             if (showTextEntry) TextEntryOverlay(session, frame, textFocus, onFocused = { textFocused = it })
             TouchControls(context, state.touchControls, session::post, onTypeAnswer = { textFocus.requestFocus() })
         }
