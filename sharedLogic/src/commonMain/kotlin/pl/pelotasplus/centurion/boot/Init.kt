@@ -11,8 +11,8 @@ sealed interface BootOutcome {
 
 /**
  * `ov1:B18A` (OVL0 file 0xAA..0x275), VGA path, plus MAIN's check of its result (`017f:07C5`: 0 -> exit(1)).
- * Archives are always present (validated data); heap handles are not modelled. ov1:B336 caches MAP.CBM (slot 0)
- * when the machine has strategic assets.
+ * Archives are always present (validated data); heap handles are not modelled. The last step before
+ * ov1:B397(3..5), ov1:B336, caches MAP.CBM (slot 0) when the machine has strategic assets.
  * Needs MainStartup's DS:9AB6..9AC7 -> DS:C0D0 copy (017f:7DAA); 017f:680F is `display.target = screen`.
  */
 suspend fun GameScheduler.bootInit(
@@ -28,7 +28,6 @@ suspend fun GameScheduler.bootInit(
     if (ds.u16(0xBA) != 0) {
         if (m.mouse.detect() == 0) ds.w16(0xBA, 0) else ds.w16(0x3E40, 0x3E2E)
     }
-    if (m.strategic !== StrategicAssets.Missing) m.pictures.ensure(0) // ov1:B336
     // ov1:B356: back-buffer descriptor from the screen's; segment DS:C1DE is a heap allocation.
     ds.bytes.copyInto(ds.bytes, 0xC1DA, 0x9AB6, 0x9AB6 + 18)
     ds.w16(0xC1DC, 0)
@@ -44,6 +43,8 @@ suspend fun GameScheduler.bootInit(
     ds.w16(0xA692, 0)
     m.mouse.setPosition(160, 100)
     m.cursor.setSprite(m.assets.init[0], ds.u16(0xC0E2))
+    // Picture cache buffer DS:C0C6 is a heap allocation; archive 5 (MAP): 017f:13A8(0, &arc) (ov1:B336).
+    if (m.strategic !== StrategicAssets.Missing) m.pictures.ensure(0)
     NewGameInit.foreignFleets(ds)
     return BootOutcome.EnterStrategicMap
 }

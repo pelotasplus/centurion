@@ -6,6 +6,8 @@ import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.MainStartup
 import pl.pelotasplus.centurion.machine.VgaDac
 import pl.pelotasplus.centurion.state.DsImage
+import pl.pelotasplus.centurion.strategic.PictureCacheTest
+import pl.pelotasplus.centurion.strategic.StrategicAssets
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -67,15 +69,21 @@ class InitTest {
         val attractAt = mutableListOf<Long>()
         var fontAtQuestion: List<Int>? = null
         var dacAtQuestion: Triple<Int, Int, Int>? = null
+        val mapHandleAtAttract = mutableListOf<Int>()
     }
 
-    private fun run(o: BootOptions = BootOptions(biosTicks = 4), hostMouse: Boolean = true): Run {
+    private fun run(
+        o: BootOptions = BootOptions(biosTicks = 4),
+        hostMouse: Boolean = true,
+        strategic: StrategicAssets = StrategicAssets.Missing,
+    ): Run {
         val ds = SyntheticBoot.ds().also { MainStartup.apply(it, o) }
-        val m = GameMachine(ds, SyntheticBoot.assets()).apply { mouse.hostPresent = hostMouse }
+        val m = GameMachine(ds, SyntheticBoot.assets(), strategic = strategic).apply { mouse.hostPresent = hostMouse }
         val r = Run(m)
         m.start {
             r.outcome = bootInit(m) {
                 r.attractAt += m.ticks
+                r.mapHandleAtAttract += m.ds.u16(0x0254)
                 assertContentEquals(SyntheticBoot.assets().cmap.map { it.toInt() and 0x3F }, (0 until 250).flatMap { m.display.dac.get(it).toList() })
             }
         }
@@ -117,6 +125,19 @@ class InitTest {
         // Screen cleared after the question (colour 0).
         assertTrue(r.m.display.screen.pixels.all { it.toInt() == 0 })
         assertEquals(11, ds.u8(0x110E + 36 + 9))
+    }
+
+    /** ov1:B18A loads archive 5 (MAP) into slot 0 after attract, just before ov1:B397(3..5). */
+    @Test
+    fun mapCachedAfterAttract() {
+        val r = run(strategic = object : StrategicAssets {
+            override val mapCbm = PictureCacheTest.CBM_2X1
+            override val newGame: ByteArray get() = error("unused")
+        })
+        r.enter()
+        assertEquals(BootOutcome.EnterStrategicMap, r.outcome)
+        assertEquals(listOf(0), r.mapHandleAtAttract)
+        assertEquals(0xFFFF, r.m.ds.u16(0x0254))
     }
 
     @Test

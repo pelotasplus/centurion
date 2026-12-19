@@ -14,8 +14,13 @@ class PictureCacheTest {
     private val t = IntArray(16) { 100 + it }
     private val tables = PaletteTables(listOf(t))
 
-    // 2x1 CBM: width 2, hot 0,0, bpr 1, height 1, key 0, palette 0, size 1; LZSS one literal 0x88.
-    private val cbm = byteArrayOf(2, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0x01, 0x88.toByte())
+    private val cbm = CBM_2X1
+
+    companion object {
+        /** 2x1 CBM: width 2, hot 0,0, bpr 1, height 1, key 0, palette 0, size 1; LZSS one literal [b]. */
+        fun cbm2x1(b: Int) = byteArrayOf(2, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0x01, b.toByte())
+        val CBM_2X1 = cbm2x1(0x88)
+    }
 
     private class Src(private val cbm: ByteArray) : StrategicAssets {
         var reads = 0
@@ -40,6 +45,24 @@ class PictureCacheTest {
         assertContentEquals(listOf(t[8], t[t[8] and 15]), p.pixels.map { it.toInt() and 0xFF })
         cache.ensure(0)
         assertEquals(1, src.reads)
+    }
+
+    /** 0x8A: high nibble 8 is pixel 0 and overwrites the byte; last = t[t[8] & 15], not t[t[10] & 15] or t[10]. */
+    @Test
+    fun Q_GFX_01_lastPixelUsesTheHighNibble() {
+        val p = PictureCache(DsImage(), tables, Src(cbm2x1(0x8A))).apply { ensure(0) }.map
+        assertContentEquals(listOf(t[8], t[t[8] and 15]), p.pixels.map { it.toInt() and 0xFF })
+    }
+
+    /** 13A8 returns early when the slot's handle is already set. */
+    @Test
+    fun ensureKeepsAnExistingHandle() {
+        val ds = DsImage()
+        val cache = PictureCache(ds, tables, Src(cbm))
+        cache.ensure(0)
+        ds.w16(0x0254, 0x1234)
+        cache.ensure(0)
+        assertEquals(0x1234, ds.u16(0x0254))
     }
 
     @Test

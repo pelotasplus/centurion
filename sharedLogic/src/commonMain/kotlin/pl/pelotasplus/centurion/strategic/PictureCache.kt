@@ -17,11 +17,11 @@ class PictureCache(private val ds: DsImage, private val tables: PaletteTables, p
 
     fun loaded(slot: Int): Boolean = ds.u16(handle(slot)) != 0
 
-    /** `017f:13A8`: load on first use; the heap handle is modelled as 0xFFFF. */
+    /** `017f:13A8`: load on first use; a set handle is kept, a new one is modelled as 0xFFFF. */
     fun ensure(slot: Int) {
         require(slot == 0) { "picture cache slot $slot not modelled" }
         if (picture == null) picture = expand(CbmDecoder.decode(src.mapCbm, tables))
-        ds.w16(handle(slot), 0xFFFF)
+        if (!loaded(slot)) ds.w16(handle(slot), 0xFFFF)
     }
 
     private fun handle(slot: Int) = 0x0250 + 8 * slot + 4
