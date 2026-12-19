@@ -4,7 +4,7 @@ import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.text.TextLayout
 import pl.pelotasplus.centurion.timing.GameScheduler
 
-/** The yes/no menu; items Yes `DS:3E42`, No `3E4E`. */
+// The yes/no menu; items Yes `DS:3E42`, No `3E4E`.
 private const val BOX = 0x3E5A
 private const val YES = 0x3E42
 private const val NO = 0x3E4E

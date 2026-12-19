@@ -148,11 +148,33 @@ class MapBoxesTest {
         assertContentEquals(before, m.display.screen.pixels)
     }
 
+    /** SHA-256 of the box (115,81)-(203,117), row by row. */
+    private fun GameMachine.boxHash(): String {
+        val fb = display.screen
+        return Sha256.hex(ByteArray(89 * 37) { fb.get(115 + it % 89, 81 + it / 89).toByte() })
+    }
+
+    /**
+     * Expected box pixels: `tools/panel.py`'s `yesno` (5C20) on `captures/slice15/panels/map-new.bin`, text `DS:0172`;
+     * with a mouse then `cursor` (pointer at (125,114), DS:0686 = 1 as 54C8 shows it); without (DS:00BA = 0) then
+     * `draw_item(3E5A, 1, lit)` (No, the start item). Points: frame top 0x0F / side 8, fill 0x1A, text 0x0F on row
+     * y1 + 8, Yes and No labels (0x0F when lit).
+     */
+    private fun GameMachine.assertYesNoPixels(noMouse: Boolean) {
+        val fb = display.screen
+        val pts = listOf(115 to 81 to 0x0F, 115 to 82 to 8, 117 to 83 to 0x1A, 134 to 89 to 0x0F, 140 to 102 to 0)
+        for ((p, c) in pts) assertEquals(c, fb.get(p.first, p.second), "$p")
+        assertEquals(if (noMouse) 0x0F else 0, fb.get(176, 102), "No label")
+        val sha = if (noMouse) "25e8119d8eacd13aba155267d6cae50424603fb172429a1fc90f31493f1916a0"
+        else "bce7021eab03dda3c15c590a093ba6e6b92c3d4a8573cda641ae7f64d08ef2a0"
+        assertEquals(sha, boxHash(), "box")
+    }
+
     /** Yes/no `5C20` on "Really Quit?" (`DS:0172`, pushed at `017f:0960`); [key] answers it. */
-    private fun reallyQuit(key: GameAction): Boolean? {
+    private fun reallyQuit(key: GameAction, noMouse: Boolean = false): Boolean? {
         var before: ByteArray? = null
         var result: Boolean? = null
-        val m = handoff { m ->
+        val m = handoff(noMouse) { m ->
             before = m.display.screen.pixels.copyOf()
             result = yesNo(m, m.ds.cstr(0x172))
         } ?: return null
@@ -164,11 +186,12 @@ class MapBoxesTest {
         assertEquals('Y'.code to 'N'.code, ds.u8(0x3E44) to ds.u8(0x3E50), "hotkeys")
         assertEquals(2 to 0, ds.u8(0x3E68) to ds.u8(0x3E69), "count, flag")
         m.assertOnlyBoxChanged(before!!, 115, 81, 203, 117)
+        m.assertYesNoPixels(noMouse)
         assertNull(result)
         m.post(key)
         repeat(3) { m.tick() }
         assertContentEquals(before, m.display.screen.pixels)
-        m.check("map-new")
+        if (!noMouse) m.check("map-new")
         return result
     }
 
@@ -187,6 +210,13 @@ class MapBoxesTest {
     @Test
     fun yesNo_esc() {
         val r = reallyQuit(GameAction.Cancel) ?: return
+        assertEquals(false, r)
+    }
+
+    /** No driver: `54C8(3E5A, 1)` starts the light on No, so Enter answers No. */
+    @Test
+    fun yesNo_noMouseConfirm() {
+        val r = reallyQuit(GameAction.Confirm, noMouse = true) ?: return
         assertEquals(false, r)
     }
 }
