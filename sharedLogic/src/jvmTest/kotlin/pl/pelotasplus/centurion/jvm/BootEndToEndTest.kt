@@ -54,7 +54,7 @@ class BootEndToEndTest {
         assertEquals(m.timer.now, handoffTick)
         assertNull(compareGolden(assertNotNull(handoff), File(goldenDir, "$golden.png").path), golden)
         val screen = m.display.screen
-        assertTrue((0 until 200).all { y -> (0 until 320).all { x -> screen.get(x, y) == 0x1A } }, "stub clear")
+        assertTrue((0 until 200).all { y -> (0 until 320).all { x -> screen.get(x, y) == 0 } }, "stub clear (DS:9AFA = DI = 0)")
         repeat(10) { m.tick() }
         assertEquals(InputContext.StrategicMapStub, m.context)
     }

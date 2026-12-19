@@ -8,17 +8,19 @@ import pl.pelotasplus.centurion.timing.GameScheduler
 /**
  * MAIN after `B07A` (`017f:07D0`); Plan 3 replaces [StrategicEntryStub]. Contract at entry: DS as BootStateTest,
  * RNG one draw past the seed, screen = last attract frame with the DAC restored, cursor hidden with the INIT sprite
- * set and the mouse at (160,100), no song playing. Plan 3 starts with MAIN's `fill(0,0,319,199)` (colour
- * `DS:9AFA` = 0x1A), the `494A(0)` map draw and `1CCE` show pointer (chani L4081–4093).
+ * set and the mouse at (160,100) (INFERRED: Spice86 reported y 99), no song playing; `DS:9AFA` = 0x1A.
+ * Plan 3 starts with MAIN's `DS:9AFA = DI` (0, from `07A6`; listing `exe_code:07d0`), `fill(0,0,319,199)`,
+ * the `494A(0)` map draw and `1CCE` show pointer (chani L4081–4093, L4168).
  */
 fun interface StrategicEntry {
     suspend fun GameScheduler.run(m: GameMachine)
 }
 
-/** Clears the screen like MAIN, then idles forever. */
+/** Clears the screen like MAIN (colour 0), then idles forever. */
 object StrategicEntryStub : StrategicEntry {
     override suspend fun GameScheduler.run(m: GameMachine) {
         m.context = InputContext.StrategicMapStub
+        m.ds.w16(0x9AFA, 0)
         m.gfx.fill(0, 0, 319, 199)
         while (true) nextTick()
     }
