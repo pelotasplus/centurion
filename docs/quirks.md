@@ -48,7 +48,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: DS parity; invisible to the player
 - Owner discussion: 2026-12-18, faithful
-- Tests: `CopyProtectionTest`, `BootStateTest` (planned)
+- Tests: `CopyProtectionTest.qBoot03RitualDecryptsNamesWithVgaPrefix`, `CopyProtectionTest.qBoot03RitualUsesEPrefixWhenNotVga`, `FullDataTest.qBoot03RitualOnRealDgroup`; `BootStateTest` (planned)
 - Status: decided
 
 ### Q-BOOT-04 Key during the legend flushes remaining lines instantly

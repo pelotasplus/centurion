@@ -2,10 +2,14 @@ package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.archive.Archive
 import pl.pelotasplus.centurion.archive.BlockCodec
+import pl.pelotasplus.centurion.boot.CopyProtection
 import pl.pelotasplus.centurion.boot.GameAssets
+import pl.pelotasplus.centurion.boot.PlaceRecord
+import pl.pelotasplus.centurion.boot.Places
 import pl.pelotasplus.centurion.data.GameDataLoader
 import pl.pelotasplus.centurion.data.GameDataManifest
 import pl.pelotasplus.centurion.data.LoadResult
+import pl.pelotasplus.centurion.data.Sha256
 import pl.pelotasplus.centurion.picture.CbmDecoder
 import pl.pelotasplus.centurion.picture.Palette
 import pl.pelotasplus.centurion.picture.PaletteTables
@@ -14,6 +18,7 @@ import pl.pelotasplus.centurion.picture.Rgb
 import pl.pelotasplus.centurion.picture.SpriteSheetDecoder
 import pl.pelotasplus.centurion.state.OvlDgroup
 import pl.pelotasplus.centurion.state.Rng
+import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.text.FontLoader
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -181,5 +186,39 @@ class FullDataTest {
         assertEquals(5, f.widths[f.glyphIndex('#')])
         assertEquals(3, f.widths[f.glyphIndex(' ')])
         assertEquals(listOf(1, 2, 3), "Ayg".map { f.yOffsets[f.glyphIndex(it)] })
+    }
+
+    @Test
+    fun placesAndCopyProtectionPrompts() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val decoded = BlockCodec.decodePacked(archive(dir, "CENT").stored("PLACES.LZW"))
+        assertEquals("8c088b1bb4dff915bcf41a949c4238dc114f651d516b84ddee024feaab709067", Sha256.hex(decoded))
+        val places = Places.parse(decoded)
+        assertEquals(66, places.size)
+        assertEquals(listOf(13, 17, 23, 13), (0..3).map { k -> places.count { it.flags and 15 == k } })
+        assertEquals(listOf(7, 7, 10, 9, 1, 1, 31), (0..6).map { d -> places.count { it.flags shr 4 == d } })
+        assertTrue(places.none { it.province == 25 })
+        assertEquals(PlaceRecord(2, 0x11, "Thebae"), places[65])
+        assertEquals(PlaceRecord(6, 0x60, "Antiochia"), places[53])
+        assertEquals(PlaceRecord(0, 0x60, "Rome"), places[0])
+        val ds = OvlDgroup.load(TestData.readGameFile(dir, "OVL0.OVL"))
+        for ((n, text, sha) in listOf(
+            Triple(65, "What is the Southern City in the\nprovince of Aegyptus?", "8f3251cd3f9cea5a23a5a2281e8bbded41105d8fde25cea873d53ff07baf330a"),
+            Triple(53, "What is the Capital in the\nprovince of Syria?", "4e9ee61def4c1fb30c3396a77f8737354264d2ebf7ed351c94fbd7bec4e34327"),
+            Triple(0, "What is the Capital in the\nprovince of Italia?", "e99105144075fc12559a95d23712a0c695c47e5e4ff4618d382c30f5049f901e"),
+        )) {
+            val prompt = CopyProtection.prompt(ds, places[n])
+            assertEquals(text, prompt)
+            assertEquals(sha, Sha256.hex(prompt.toByteArray(Charsets.ISO_8859_1)))
+        }
+    }
+
+    @Test
+    fun qBoot03RitualOnRealDgroup() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val ds = OvlDgroup.load(TestData.readGameFile(dir, "OVL0.OVL")).apply { w16(0x9B26, 2) }
+        CopyProtection.ritual(ds)
+        assertEquals(listOf("mnego", "mrace", "mglad", "mmap", "mnaval", "minit", "batl"), (0 until 7).map { ds.cstr(ds.u16(0x6420 + 2 * it)) })
+        assertEquals(List(5) { 0xEA } + 0, (0x6444..0x6449).map { ds.u8(it) })
     }
 }
