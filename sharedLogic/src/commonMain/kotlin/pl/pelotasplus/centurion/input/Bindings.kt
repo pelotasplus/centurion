@@ -24,8 +24,7 @@ object Bindings {
             Binding("arrows, F-keys", "do not skip"),
         )
         InputContext.StrategicMapStub -> listOf(
-            Binding("arrows/keypad", "scroll"),
-            Binding("click", "select"),
+            Binding("(none)", "strategic map arrives in Plan 3"),
         )
     }
 }

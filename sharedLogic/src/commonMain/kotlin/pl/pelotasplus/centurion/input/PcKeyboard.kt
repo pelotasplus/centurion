@@ -41,7 +41,7 @@ class PcKeyboard(private val ds: DsImage, val bufferCapacity: Int = 15) {
             return
         }
         var al = raw and 0x7F
-        if (ds.u16(CONTEXT) == 6) {
+        if (ds.u16(VIDEO_WORD) == 6) {
             if (al == ScanCodes.GRAVE) al = ScanCodes.KP8_UP
             if (al == ScanCodes.BACKSLASH) al = ScanCodes.KP4_LEFT
         } else if (al == ScanCodes.KP_PLUS || al == ScanCodes.KP_MINUS) {
@@ -67,6 +67,6 @@ class PcKeyboard(private val ds: DsImage, val bufferCapacity: Int = 15) {
         private const val COUNTER = 0xA5
         private const val TABLE = 0xA6
         private const val SOUND_ENABLED = 0x3EE9
-        private const val CONTEXT = 0x9AB2
+        private const val VIDEO_WORD = 0x9AB2 // 6 = Tandy (exe_code:0431)
     }
 }
