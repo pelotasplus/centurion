@@ -40,6 +40,15 @@ class GameMachine(val ds: DsImage, val assets: BootAssets, val music: MusicSink 
     var ticks = 0L
         private set
 
+    /** Buffer of the active `readLine`, set by it. */
+    internal var lineBuffer: StringBuilder? = null
+
+    /** Text of the active `readLine` field, or null. */
+    val lineInput: String? get() = lineBuffer?.toString()
+
+    /** No queued key/button action and an empty type-ahead ring. */
+    val inputIdle: Boolean get() = events.isEmpty() && keyboard.pending() == 0
+
     fun post(a: GameAction) {
         if (a is GameAction.PointerMove) move = a else events.addLast(a)
     }

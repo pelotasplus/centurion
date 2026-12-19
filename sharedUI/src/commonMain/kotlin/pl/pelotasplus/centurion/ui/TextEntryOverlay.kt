@@ -6,6 +6,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,6 +16,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -22,10 +25,10 @@ import androidx.compose.ui.unit.dp
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
 
-/** `readLine(..., maxChars = 20, ...)` in QuestionScreen; the 120 px cap is not mirrored. */
-private const val MAX_CHARS = 20
-
 fun textEntryVisible(context: InputContext, touch: Boolean): Boolean = touch && context == InputContext.CopyProtection
+
+/** Paused sessions drop posts, so the field would drift. */
+fun textEntryEnabled(session: GameSession): Boolean = !session.paused
 
 /** Field edit -> backspaces down to the common prefix, then the new characters. */
 fun textEntryActions(old: String, new: String): List<GameAction> {
@@ -33,33 +36,44 @@ fun textEntryActions(old: String, new: String): List<GameAction> {
     return List(old.length - common) { GameAction.Backspace } + new.drop(common).map { GameAction.Char(it.code) }
 }
 
+/** The game's line is the truth: once queued input has drained, snap to it (caret at end); never mid-IME-composition. */
+fun reconcileField(field: TextFieldValue, game: String?, idle: Boolean): TextFieldValue =
+    if (!idle || game == null || field.composition != null || field.text == game) field
+    else TextFieldValue(game, TextRange(game.length))
+
 /** Keys a focused field consumes; the rest (Esc, Enter, arrows, Ctrl/Alt chords, shell keys) still reach the game/shell. */
-fun isTextEditKey(key: Key, ctrl: Boolean, alt: Boolean): Boolean {
+fun isTextEditKey(key: Key, codePoint: Int, ctrl: Boolean, alt: Boolean): Boolean {
     if (ctrl || alt) return false
     if (key == Key.Backspace) return true
-    return when (val r = HostKeys.map(key, 0, pressed = true)) {
+    return when (val r = HostKeys.map(key, codePoint, pressed = true)) {
         is HostInput.Game -> r.key.ascii in 0x20..0x7E
         else -> false
     }
 }
 
-/** Mirrors typing into the game as [GameAction]s; the canvas still shows the original field. Does not pause. */
+/**
+ * Mirrors edits into the game as [GameAction]s and follows the game's `readLine` buffer ([lineInput]) after
+ * every [frame]. The canvas still shows the original field. Does not pause.
+ */
 @Composable
 fun TextEntryOverlay(
-    post: (GameAction) -> Unit,
+    session: GameSession,
+    frame: Long,
     focusRequester: FocusRequester,
     onFocused: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var text by remember { mutableStateOf("") }
+    val m = session.machine
+    var field by remember { mutableStateOf(reconcileField(TextFieldValue(), m.lineInput, idle = true)) }
+    LaunchedEffect(frame) { field = reconcileField(field, m.lineInput, m.inputIdle) }
     TextField(
-        value = text,
+        value = field,
         onValueChange = { v ->
-            val n = v.filter { it.code in 0x20..0x7E }.take(MAX_CHARS)
-            textEntryActions(text, n).forEach(post)
-            text = n
+            textEntryActions(field.text, v.text).forEach(session::post)
+            field = v
         },
         modifier = modifier.widthIn(max = 280.dp).focusRequester(focusRequester).onFocusChanged { onFocused(it.isFocused) },
+        enabled = textEntryEnabled(session),
         singleLine = true,
         label = { Text("Answer") },
         keyboardOptions = KeyboardOptions(
@@ -68,6 +82,6 @@ fun TextEntryOverlay(
             keyboardType = KeyboardType.Ascii,
             imeAction = ImeAction.Done,
         ),
-        keyboardActions = KeyboardActions(onDone = { post(GameAction.Confirm) }),
+        keyboardActions = KeyboardActions(onDone = { session.post(GameAction.Confirm) }),
     )
 }

@@ -1,35 +1,19 @@
 package pl.pelotasplus.centurion.ui
 
 import androidx.compose.ui.input.key.Key
-import pl.pelotasplus.centurion.boot.BootAssets
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.Binding
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
-import pl.pelotasplus.centurion.machine.BootOptions
-import pl.pelotasplus.centurion.machine.GameMachine
-import pl.pelotasplus.centurion.machine.nextTick
-import pl.pelotasplus.centurion.picture.Picture
-import pl.pelotasplus.centurion.state.DsImage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class OverlayStateTest {
-    private val assets = object : BootAssets {
-        private val pic = Picture(1, 1, 0, 0, 0, 0, ByteArray(1), true)
-        override val cmap = ByteArray(750)
-        override val places = ByteArray(66 * 20)
-        override val romulus = pic
-        override val title = pic
-        override val world = pic
-        override val mmenu = emptyList<Picture>()
-        override val init = emptyList<Picture>()
-        override val init2 = emptyList<Picture>()
-    }
-
     private val noData = object : DataSource {
         override fun read(name: String): ByteArray? = null
         override fun list(): List<String> = emptyList()
@@ -37,12 +21,7 @@ class OverlayStateTest {
 
     private fun shell(touch: Boolean = false) = ShellState(noData, "x", touchControls = touch) { LoadResult.Ready(emptyMap()) }
 
-    private fun session() = GameSession(
-        LoadResult.Ready(emptyMap()),
-        BootOptions(biosTicks = 4),
-        machineFactory = { _, _ -> GameMachine(DsImage(), assets) },
-        script = { while (true) nextTick() },
-    )
+    private fun session() = TestSessions.session()
 
     @Test
     fun touchActionsPerContext() {
@@ -138,13 +117,60 @@ class OverlayStateTest {
 
     @Test
     fun focusedFieldOwnsTextKeysOnly() {
-        assertTrue(isTextEditKey(Key.A, ctrl = false, alt = false))
-        assertTrue(isTextEditKey(Key.Spacebar, ctrl = false, alt = false))
-        assertTrue(isTextEditKey(Key.Backspace, ctrl = false, alt = false))
+        assertTrue(isTextEditKey(Key.A, 'a'.code, ctrl = false, alt = false))
+        assertTrue(isTextEditKey(Key.Spacebar, ' '.code, ctrl = false, alt = false))
+        assertTrue(isTextEditKey(Key.Backspace, 0, ctrl = false, alt = false))
         // Esc and Enter stay game keys (Q-BOOT-02 Esc accepts); Ctrl+S toggles sound.
-        assertFalse(isTextEditKey(Key.Escape, ctrl = false, alt = false))
-        assertFalse(isTextEditKey(Key.Enter, ctrl = false, alt = false))
-        assertFalse(isTextEditKey(Key.S, ctrl = true, alt = false))
-        assertFalse(isTextEditKey(Key.F1, ctrl = false, alt = false))
+        assertFalse(isTextEditKey(Key.Escape, 0, ctrl = false, alt = false))
+        assertFalse(isTextEditKey(Key.Enter, 0, ctrl = false, alt = false))
+        assertFalse(isTextEditKey(Key.S, 0x13, ctrl = true, alt = false))
+        assertFalse(isTextEditKey(Key.F1, 0, ctrl = false, alt = false))
+    }
+
+    @Test
+    fun numpadDigitsAreTextKeysOnlyWithNumLock() {
+        // NumLock on: the host reports the digit; the field types it, so the game must not get the key too.
+        assertTrue(isTextEditKey(Key.NumPad5, '5'.code, ctrl = false, alt = false))
+        assertTrue(isTextEditKey(Key.NumPadDot, '.'.code, ctrl = false, alt = false))
+        // NumLock off: keypad navigation stays a game key.
+        assertFalse(isTextEditKey(Key.NumPad5, 0, ctrl = false, alt = false))
+        assertFalse(isTextEditKey(Key.NumPad5, '5'.code, ctrl = true, alt = false))
+    }
+
+    @Test
+    fun fieldFollowsTheGameBufferOnceInputDrains() {
+        val typed = TextFieldValue("MMMMMMMMMMMMMMMM", TextRange(16))
+        // Width cap kept 15: snap back with the caret at the end.
+        assertEquals(TextFieldValue("MMMMMMMMMMMMMMM", TextRange(15)), reconcileField(typed, "MMMMMMMMMMMMMMM", idle = true))
+        // Queued actions not applied yet: leave the field alone.
+        assertEquals(typed, reconcileField(typed, "MMM", idle = false))
+        // Not reading a line: leave it.
+        assertEquals(typed, reconcileField(typed, null, idle = true))
+        // Hardware typing before the field mounted.
+        assertEquals(TextFieldValue("ab", TextRange(2)), reconcileField(TextFieldValue(""), "ab", idle = true))
+        // Same text: keep the user's selection.
+        val sel = TextFieldValue("ab", TextRange(0, 1))
+        assertEquals(sel, reconcileField(sel, "ab", idle = true))
+        // IME composing: do not fight it.
+        val composing = TextFieldValue("ab", TextRange(2), composition = TextRange(1, 2))
+        assertEquals(composing, reconcileField(composing, "a", idle = true))
+    }
+
+    @Test
+    fun fieldEditsWhilePausedAreDropped() {
+        val state = shell(touch = true)
+        val s = session()
+        state.toggleHelp()
+        s.syncOverlays(state)
+        assertFalse(textEntryEnabled(s))
+        state.toggleHelp()
+        s.syncOverlays(state)
+        assertTrue(textEntryEnabled(s))
+    }
+
+    @Test
+    fun helpTitleIsReadable() {
+        assertEquals("Copy protection", contextLabel(InputContext.CopyProtection))
+        assertEquals("Strategic map stub", contextLabel(InputContext.StrategicMapStub))
     }
 }

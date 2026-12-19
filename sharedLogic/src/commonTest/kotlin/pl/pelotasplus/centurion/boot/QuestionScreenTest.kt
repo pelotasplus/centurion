@@ -9,6 +9,7 @@ import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.Rng
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -98,6 +99,29 @@ class QuestionScreenTest {
         repeat(12) { r.post(GameAction.Char('a'.code)) }
         assertEquals(9, r.buf.length)
         r.assertRect(214, 112, 215, 119, 15)
+    }
+
+    @Test
+    fun lineInputExposesTheBufferWhileReading() {
+        val r = run()
+        assertEquals("", r.m.lineInput)
+        r.post(GameAction.Char('A'.code), GameAction.Char('b'.code))
+        assertEquals("Ab", r.m.lineInput)
+        r.post(GameAction.Confirm)
+        assertNull(r.m.lineInput)
+    }
+
+    @Test
+    fun inputIdleOnceQueuedActionsReachTheField() {
+        val r = run()
+        assertTrue(r.m.inputIdle)
+        r.m.post(GameAction.Char('a'.code)); r.m.post(GameAction.Char('b'.code))
+        assertFalse(r.m.inputIdle)
+        r.m.tick()
+        assertFalse(r.m.inputIdle)
+        r.m.tick()
+        assertTrue(r.m.inputIdle)
+        assertEquals("ab", r.m.lineInput)
     }
 
     @Test

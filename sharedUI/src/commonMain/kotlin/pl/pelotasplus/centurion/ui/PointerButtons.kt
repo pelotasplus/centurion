@@ -17,4 +17,7 @@ class PointerButtons {
         down = now
         return out
     }
+
+    /** Releases may be missed while paused. */
+    fun clear() { down = 0 }
 }

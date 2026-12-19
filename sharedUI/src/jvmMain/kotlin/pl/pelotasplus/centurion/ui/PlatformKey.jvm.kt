@@ -10,6 +10,8 @@ private val DESKTOP_KEYS = mapOf(
     Key(KeyEvent.VK_CLEAR, KeyEvent.KEY_LOCATION_NUMPAD) to Key.NumPad5,
     Key(KeyEvent.VK_CLEAR, KeyEvent.KEY_LOCATION_STANDARD) to Key.NumPad5,
     Key(KeyEvent.VK_BEGIN, KeyEvent.KEY_LOCATION_NUMPAD) to Key.NumPad5,
+    // CMP's Key.NumPadDot is VK_PERIOD; AWT sends VK_DECIMAL for keypad '.'.
+    Key(KeyEvent.VK_DECIMAL, KeyEvent.KEY_LOCATION_NUMPAD) to Key.NumPadDot,
     // X11 keypad arrows with NumLock off.
     Key(KeyEvent.VK_KP_UP, KeyEvent.KEY_LOCATION_NUMPAD) to Key.NumPadDirectionUp,
     Key(KeyEvent.VK_KP_DOWN, KeyEvent.KEY_LOCATION_NUMPAD) to Key.NumPadDirectionDown,

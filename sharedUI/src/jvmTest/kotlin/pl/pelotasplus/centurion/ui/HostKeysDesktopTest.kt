@@ -30,4 +30,11 @@ class HostKeysDesktopTest {
         assertEquals(HostInput.Game(GameAction.Key(0x4B, 0, true)), HostKeys.map(Key(KeyEvent.VK_KP_LEFT, numpad), 0xFFFF, true))
         assertEquals(HostInput.Game(GameAction.Key(0x4D, 0, true)), HostKeys.map(Key(KeyEvent.VK_KP_RIGHT, numpad), 0xFFFF, true))
     }
+
+    @Test
+    fun awtKeypadDecimalIsNumPadDot() {
+        // CMP maps Key.NumPadDot to VK_PERIOD; AWT sends VK_DECIMAL for the keypad '.'.
+        assertEquals(HostInput.Game(GameAction.Key(0x53, '.'.code, true, HostKeys.FLAG_NUMLOCK)), HostKeys.map(Key(KeyEvent.VK_DECIMAL, numpad), '.'.code, true))
+        assertEquals(HostInput.Game(GameAction.Key(0x53, 0, true)), HostKeys.map(Key(KeyEvent.VK_DELETE, numpad), 0xFFFF, true))
+    }
 }

@@ -30,26 +30,31 @@ suspend fun GameScheduler.readLine(m: GameMachine, buf: StringBuilder, x: Int, y
     fun end() = TextLayout.measure(font, buf.toString()) + x
     fun bar(c: Int, l: Int, r: Int) { ds.w16(COLOR, c); g.fill(l, y, r, y2) }
 
-    g.text(buf.toString(), x, y)
-    var cx = end()
-    bar(0x0F, cx, mW + cx)
-    while (true) {
-        when (val ch = waitKey(m)) {
-            0x1B -> return 0
-            0x0D -> return -1
-            0x08 -> {
-                val old = end()
-                buf.setLength(maxOf(buf.length - 1, 0))
-                cx = end()
-                bar(saved, cx, mW + old)
-            }
-            else -> {
-                bar(saved, cx, mW + cx)
-                if (buf.length < maxChars && ((maxWidth - mW + x - 1) and 0xFFFF) > (cx and 0xFFFF)) buf.append(ch.toChar())
-                g.text(buf.toString(), x, y)
-                cx = end()
-            }
-        }
+    m.lineBuffer = buf
+    try {
+        g.text(buf.toString(), x, y)
+        var cx = end()
         bar(0x0F, cx, mW + cx)
+        while (true) {
+            when (val ch = waitKey(m)) {
+                0x1B -> return 0
+                0x0D -> return -1
+                0x08 -> {
+                    val old = end()
+                    buf.setLength(maxOf(buf.length - 1, 0))
+                    cx = end()
+                    bar(saved, cx, mW + old)
+                }
+                else -> {
+                    bar(saved, cx, mW + cx)
+                    if (buf.length < maxChars && ((maxWidth - mW + x - 1) and 0xFFFF) > (cx and 0xFFFF)) buf.append(ch.toChar())
+                    g.text(buf.toString(), x, y)
+                    cx = end()
+                }
+            }
+            bar(0x0F, cx, mW + cx)
+        }
+    } finally {
+        m.lineBuffer = null
     }
 }

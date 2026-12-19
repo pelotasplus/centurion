@@ -118,7 +118,14 @@ private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerI
     val textFocus = remember { FocusRequester() }
 
     val focus = remember { FocusRequester() }
-    LaunchedEffect(showTextEntry) { if (!showTextEntry) { textFocused = false; focus.requestFocus() } }
+    // Also on launch: with touch controls on, the first context already shows the field.
+    LaunchedEffect(showTextEntry) {
+        if (!showTextEntry) textFocused = false
+        focus.requestFocus()
+    }
+    val buttons = remember(session) { PointerButtons() }
+    // Paused sessions release held buttons; releases missed meanwhile must not swallow the next press.
+    LaunchedEffect(session, session.paused) { if (session.paused) buttons.clear() }
 
     fun onKey(e: KeyEvent): Boolean {
         val pressed = when (e.type) {
@@ -126,7 +133,7 @@ private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerI
             KeyEventType.KeyUp -> false
             else -> return false
         }
-        if (textFocused && isTextEditKey(e.key, e.isCtrlPressed, e.isAltPressed)) return false
+        if (textFocused && isTextEditKey(e.key, e.utf16CodePoint, e.isCtrlPressed, e.isAltPressed)) return false
         val firstPress = shellKeys.firstPress(e.key, pressed)
         when (val r = HostKeys.map(e.key, e.utf16CodePoint, pressed, e.isShiftPressed, e.isCtrlPressed, e.isAltPressed)) {
             null -> return false
@@ -150,7 +157,7 @@ private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerI
         GameCanvas(
             machine.display.screen,
             palette,
-            Modifier.fillMaxSize().pointerHoverIcon(pointerIcon).gamePointer(session),
+            Modifier.fillMaxSize().pointerHoverIcon(pointerIcon).gamePointer(session, buttons),
             frameVersion = frame,
         )
         Column(
@@ -173,16 +180,15 @@ private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerI
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (showTextEntry) TextEntryOverlay(session::post, textFocus, onFocused = { textFocused = it })
+            if (showTextEntry) TextEntryOverlay(session, frame, textFocus, onFocused = { textFocused = it })
             TouchControls(context, state.touchControls, session::post, onTypeAnswer = { textFocus.requestFocus() })
         }
     }
 }
 
 /** Canvas pointer -> game pixels and buttons; a touch counts as the left button. */
-private fun Modifier.gamePointer(session: GameSession): Modifier = pointerInput(session) {
+private fun Modifier.gamePointer(session: GameSession, buttons: PointerButtons): Modifier = pointerInput(session, buttons) {
     awaitPointerEventScope {
-        val buttons = PointerButtons()
         while (true) {
             val e = awaitPointerEvent()
             val c = e.changes.firstOrNull() ?: continue

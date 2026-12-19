@@ -17,6 +17,10 @@ import pl.pelotasplus.centurion.input.Binding
 import pl.pelotasplus.centurion.input.Bindings
 import pl.pelotasplus.centurion.input.InputContext
 
+/** `CopyProtection` -> "Copy protection". */
+fun contextLabel(context: InputContext): String =
+    context.name.replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase().replaceFirstChar { it.uppercaseChar() }
+
 fun helpBindings(context: InputContext): List<Binding> = Bindings.shell + Bindings.forContext(context)
 
 /** F1 / Help button; the session is paused while it is open. */
@@ -24,7 +28,7 @@ fun helpBindings(context: InputContext): List<Binding> = Bindings.shell + Bindin
 fun KeyboardHelpOverlay(context: InputContext, bindings: List<Binding> = helpBindings(context)) {
     Surface(Modifier.widthIn(max = 360.dp), tonalElevation = 4.dp, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Keys: $context", style = MaterialTheme.typography.titleMedium)
+            Text("Keys: ${contextLabel(context)}", style = MaterialTheme.typography.titleMedium)
             bindings.forEach { b ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(b.keys, Modifier.width(160.dp), fontWeight = FontWeight.Bold)
