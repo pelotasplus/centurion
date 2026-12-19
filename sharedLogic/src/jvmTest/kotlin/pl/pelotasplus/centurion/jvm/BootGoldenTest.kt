@@ -48,7 +48,7 @@ class BootGoldenTest {
 
     @Test
     fun questionAndTypedText() {
-        boot(4)?.check("question-q65")
+        (boot(4) ?: return).check("question-q65")
         val b = boot(3) ?: return
         b.check("question-q53")
         "xyzzy".forEach { b.m.post(GameAction.Char(it.code)); b.m.tick() }
