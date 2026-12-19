@@ -57,3 +57,13 @@ Rows are added by Tasks 7, 9 and 12.
 
 | golden | source | stop / seed | compared through |
 |---|---|---|---|
+| `map-new` | raw shot `captures/slice15/screens/02-map-new-raw.png` (== `slice3/map-275bc-raw.png`, 0 px differ); DS `slice15/panels/map-new.bin` | seed 4 handoff, MAIN `07D0` (`494A(0)`, `1CCE`), first `359B` `1BE6(B6,B8)`: pointer INIT #0 at (125,114) | DAC |
+| `map-0csv` | raw shot `captures/slice15/screens/15-0csv-map-raw.png`; DS `slice15/panels/0csv-map.bin` | as `map-new`, then `scatter(0.CSV)`, `494A(0xFF)`; pointer (125,114) = capture `B6/B8` | DAC |
+| `date-274bc` | shot `captures/slice3/end-turn-1.png` (listing L4039–4042) | as `map-new`, turn 1, `494A(0xFF)`; only rect (277,2)-(317,18) compared | DAC |
+| `date-0ad` | shot `captures/slice3/end-turn-0ad.png` (listing L4039–4042) | as `map-new`, turn 275, `494A(0xFF)`; only rect (277,2)-(317,18) compared | DAC |
+
+`date-274bc`/`date-0ad` have no `-raw` suffix, so they were checked as raw VGA before copying (2026-12-19, `tools/png.py`):
+against `slice3/map-275bc-raw.png` each differs in 244 (`0ad`) / 220 (`274bc`) pixels, all inside the date rect
+(277,2)-(317,18) or the two pointer boxes (pointer at (125,114) in the base shot, (125,114)-(135,129); at ~(250,10) in
+the end-turn shots, (250,10)-(260,25)). Every other pixel is equal, so the shots are unscaled raw frames.
+All four were RGBA and rewritten as RGB with `tools/png.py` (pixels unchanged).
