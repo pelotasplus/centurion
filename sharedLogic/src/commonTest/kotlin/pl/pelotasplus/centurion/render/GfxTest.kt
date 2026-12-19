@@ -56,6 +56,7 @@ class GfxTest {
         assertEquals(5, TextLayout.measure(f, "A\nBBB"))
         assertEquals(12, TextLayout.measure(f, "A\u0001B\u0000B"))
         assertEquals(1, TextLayout.measure(f, " "))
+        assertEquals(12, TextLayout.measure(f, "A\u00E9B\u0080"))
     }
 
     @Test
@@ -178,5 +179,34 @@ class GfxTest {
         assertEquals(rect(3, 4, 3, 11, 21), inked(g.display.screen))
         g.sprite(Picture(1, 1, 0, 0, key = 9, tableIndex = 3, pixels = byteArrayOf(1), usesPaletteTable = true), 0, 0)
         assertEquals(49, g.display.screen.get(0, 0))
+    }
+
+    @Test
+    fun copyBackClipsOutOfBoundsRectangle() {
+        val g = gfx()
+        g.display.back.clear(4)
+        g.copyBack(-5, -5, 1, 1)
+        g.copyBack(318, 198, 500, 500)
+        assertEquals(rect(0, 0, 1, 1, 4) + rect(318, 198, 319, 199, 4), inked(g.display.screen))
+    }
+
+    @Test
+    fun fillXorWithout9B24ClipsToFramebuffer() {
+        val g = gfx()
+        g.ds.w16(0x9B24, 0); g.ds.w16(0x9AFA, 0x4003)
+        g.fill(-3, -3, 1, 0)
+        g.fill(319, 199, 400, 300)
+        assertEquals(rect(0, 0, 1, 0, 3) + rect(319, 199, 319, 199, 3), inked(g.display.screen))
+    }
+
+    @Test
+    fun bevelPartlyOffScreenDrawsVisiblePart() {
+        val g = gfx()
+        g.bevel(-4, -4, 5, 5, 7)
+        assertEquals(8, g.display.screen.get(5, 0))
+        assertEquals(0, g.display.screen.get(0, 5))
+        assertEquals(7, g.display.screen.get(0, 0))
+        g.bevel(310, 190, 400, 300, 0xFFFF)
+        assertEquals(0x0F, g.display.screen.get(315, 190))
     }
 }

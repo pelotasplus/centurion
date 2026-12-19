@@ -43,6 +43,7 @@ class GameMachineTest {
         assertEquals(0xC0058, MainStartup.biosTicks(43_200_000))
         assertEquals(0x1800AF, MainStartup.biosTicks(86_399_999))
         assertEquals(0, MainStartup.biosTicks(86_400_000))
+        assertEquals(0x1800AF, MainStartup.biosTicks(-1))
     }
 
     @Test

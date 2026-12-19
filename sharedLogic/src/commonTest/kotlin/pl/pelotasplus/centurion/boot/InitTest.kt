@@ -120,6 +120,16 @@ class InitTest {
     }
 
     @Test
+    fun pointerSpriteSetFromC0E2() {
+        val r = run()
+        r.m.ds.w16(0xC0E2, 0xBEEF)
+        r.enter()
+        assertEquals(0xBEEF, r.m.ds.u16(0x684))
+        r.m.cursor.show()
+        assertTrue(r.m.display.screen.pixels.any { it.toInt() != 0 })
+    }
+
+    @Test
     fun noMouseOptionSkipsDetection() {
         val r = run(BootOptions(biosTicks = 4, noMouse = true))
         val before = r.m.ds.u16(0x3E40)

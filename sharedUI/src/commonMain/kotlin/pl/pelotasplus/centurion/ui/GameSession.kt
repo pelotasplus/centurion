@@ -16,7 +16,10 @@ import pl.pelotasplus.centurion.state.OvlDgroup
 import pl.pelotasplus.centurion.timing.GameScheduler
 import pl.pelotasplus.centurion.timing.VirtualClock
 
-/** One running game: frame clock -> virtual ticks, host input -> [GameMachine.post]; boot, then [entry] (Plan 3). */
+/**
+ * One running game: frame clock -> virtual ticks, host input -> [GameMachine.post]; boot, then [entry] (Plan 3).
+ * [entry] is used only by the default [script].
+ */
 class GameSession(
     ready: LoadResult.Ready,
     options: BootOptions,
@@ -81,6 +84,7 @@ class GameSession(
         if (!paused) machine.post(a)
     }
 
+    /** Releases are queued; [GameMachine.tick] applies one event per tick, so N held keys drain over N ticks. */
     private fun releaseHeld() {
         heldKeys.forEach { machine.post(GameAction.Key(it, 0, pressed = false)) }
         heldButtons.forEach { machine.post(GameAction.PointerButton(it, pressed = false)) }

@@ -306,12 +306,12 @@ class FullDataTest {
             0x9B52..0x9B53, // 7E50 allocation
             0xA3BE..0xA433, // C runtime heap, args, environment
             0xC0C8..0xC0C9, // DS segment (843A)
-            0xC0E4..0xC0E4, // BIOS drive count (1E02)
+            0xC0E4..0xC0E4, // current DOS drive (017f:1E05)
             0xCA60..0xDFFF, // stack, environment strings
         )
         val AFTER_EXCLUDED = BEFORE_EXCLUDED + listOf(
             0x0042..0x0045, // PIT ticks (Spice86 spends ~40 ticks after the attract)
-            0x0086..0x00A1, // timer slots, keyboard state (attract waits)
+            0x0086..0x00A1, // saved INT 8/9/24h vectors (9E..A1 = INT 9), 8A tick divider, 8B sound flag copy, 8C..8F loader far pointer
             0x00B8..0x00B9, // Spice86 driver reports y 99 after 066A(160, 100)
             0x00C6..0x00C7, // sound driver init result (5E86)
             0x0254..0x0255, // picture cache slot 0, MAP.CBM (Plan 3)

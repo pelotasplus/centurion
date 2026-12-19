@@ -7,6 +7,7 @@ import pl.pelotasplus.centurion.input.ScanCodes
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.MainStartup
+import pl.pelotasplus.centurion.machine.VgaDac
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -124,6 +125,7 @@ class AttractTest {
         assertNull(r.outcome)
         r.m.tick()
         assertEquals(BootOutcome.EnterStrategicMap, r.outcome)
+        assertEquals((0..4).map(::rgb), (162..166).map(r::dac))
     }
 
     @Test
@@ -145,6 +147,7 @@ class AttractTest {
         assertNull(r.outcome)
         r.m.tick()
         assertEquals(BootOutcome.EnterStrategicMap, r.outcome)
+        assertEquals((0..4).map(::rgb), (162..166).map(r::dac))
     }
 
     @Test
@@ -158,6 +161,31 @@ class AttractTest {
         assertNull(r.outcome)
         r.m.tick()
         assertEquals(BootOutcome.EnterStrategicMap, r.outcome)
+        assertEquals((0..4).map(::rgb), (162..166).map(r::dac))
+    }
+
+    @Test
+    fun creditsPageFillClearsPreviousNames() {
+        val r = boot()
+        val ds = r.m.ds
+        ds.w16(SyntheticBoot.CREDITS_DS + 2 * 3, ds.u16(SyntheticBoot.CREDITS_DS + 2 * 36)) // page 1 names = ""
+        r.until(3024)
+        assertEquals(0, r.px(159 - 45 / 2, 91))
+        r.until(3024 + 288)
+        assertEquals(1, r.px(159 - 5 * 6 / 2, 0x2F))
+        assertEquals(0x1A, r.px(159 - 45 / 2, 91))
+    }
+
+    @Test
+    fun paletteRestoreIsVgaOnly() {
+        val ds = SyntheticBoot.ds()
+        val dac = VgaDac.biosDefault()
+        ds.w16(0x9B26, 1)
+        PaletteCycle.restore(ds, dac)
+        assertEquals(Triple(0, 0, 0), dac.get(162))
+        ds.w16(0x9B26, 2)
+        PaletteCycle.restore(ds, dac)
+        assertEquals(rgb(0), dac.get(162))
     }
 
     @Test

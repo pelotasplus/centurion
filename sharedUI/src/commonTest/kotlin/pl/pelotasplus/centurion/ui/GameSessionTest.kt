@@ -74,10 +74,13 @@ class GameSessionTest {
         s.onFrame(10_014)
         assertEquals(2, s.machine.ticks)
         // Frames running while paused: the last paused frame's gap is not counted either.
+        // A gap above one tick (13.7 ms) would run a tick if the last paused frame were counted.
         s.setPaused(GameSession.Pause.UserPaused, true)
         s.onFrame(20_000)
         s.setPaused(GameSession.Pause.UserPaused, false)
-        s.onFrame(20_010); s.onFrame(20_024)
+        s.onFrame(20_020)
+        assertEquals(2, s.machine.ticks)
+        s.onFrame(20_034)
         assertEquals(3, s.machine.ticks)
     }
 
@@ -120,6 +123,38 @@ class GameSessionTest {
         p.update(0, inside = false).forEach(s::hostPointer)
         s.onFrame(0); s.onFrame(14)
         assertEquals(0, s.machine.keyboard.pending())
+    }
+
+    @Test
+    fun heldKeysReleaseOnePerTickAfterResume() {
+        val s = session()
+        s.hostKey(up)
+        s.hostKey(GameAction.Key(0x4B, 0, pressed = true))
+        s.onFrame(0); s.onFrame(14); s.onFrame(28)
+        assertEquals(0x0A, s.machine.ds.u8(0xA2))
+        s.setPaused(GameSession.Pause.FocusLost, true)
+        s.setPaused(GameSession.Pause.FocusLost, false)
+        s.onFrame(100); s.onFrame(114)
+        assertEquals(0x02, s.machine.ds.u8(0xA2))
+        s.onFrame(128)
+        assertEquals(0x00, s.machine.ds.u8(0xA2))
+    }
+
+    @Test
+    fun pointerButtonsMultiButtonTransitions() {
+        val p = PointerButtons()
+        assertEquals(listOf(GameAction.PointerButton(1, true), GameAction.PointerButton(2, true)), p.update(3, inside = true))
+        assertEquals(listOf(GameAction.PointerButton(2, false)), p.update(1, inside = true))
+        assertEquals(listOf(GameAction.PointerButton(1, false), GameAction.PointerButton(2, true)), p.update(2, inside = true))
+    }
+
+    @Test
+    fun biosAsciiForModifiedKeys() {
+        assertEquals(HostInput.Game(GameAction.Key(0x0F, 0, true, 0x02)), HostKeys.map(Key.Tab, 0, true, shift = true))
+        assertEquals(HostInput.Game(GameAction.Key(0x39, 0x20, true, 0x04)), HostKeys.map(Key.Spacebar, ' '.code, true, ctrl = true))
+        assertEquals(HostInput.Game(GameAction.Key(0x4F, 0, true, 0x28)), HostKeys.map(Key.NumPad1, '1'.code, true, alt = true))
+        assertEquals(HostInput.Game(GameAction.Key(0x4F, 0, true, 0x24)), HostKeys.map(Key.NumPad1, '1'.code, true, ctrl = true))
+        assertEquals(HostInput.Game(GameAction.Key(0x4E, 0, true, 0x08)), HostKeys.map(Key.NumPadAdd, '+'.code, true, alt = true))
     }
 
     @Test

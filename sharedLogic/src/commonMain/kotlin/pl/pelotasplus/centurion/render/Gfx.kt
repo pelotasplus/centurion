@@ -91,7 +91,7 @@ class Gfx(val ds: DsImage, val display: Display, val tables: PaletteTables) {
     /** 017f:925C upright: no DS clip in the original. */
     private fun vline(x: Int, y1: Int, y2: Int) {
         val c = ds.u16(0x9AFA) and 0xFF
-        for (y in minOf(y1, y2)..maxOf(y1, y2)) fb.set(x, y, c)
+        for (y in maxOf(minOf(y1, y2), 0)..minOf(maxOf(y1, y2), fb.height - 1)) fb.set(x, y, c)
     }
 
     companion object {

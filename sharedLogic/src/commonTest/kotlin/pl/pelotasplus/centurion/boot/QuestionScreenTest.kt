@@ -21,12 +21,11 @@ class QuestionScreenTest {
     }
 
     /** Synthetic font 0 (4x6 blocks, extra 1) selected as ov1:B18A does; [width] overrides every glyph. */
-    private fun run(width: Int? = null): Run {
+    private fun run(width: Int? = null, buf: StringBuilder = StringBuilder()): Run {
         val ds = SyntheticBoot.ds().also { MainStartup.apply(it, BootOptions(biosTicks = 4)) }
         ds.bytes.copyInto(ds.bytes, 0x9B56, SyntheticBoot.FONT0_DS, SyntheticBoot.FONT0_DS + 10)
         if (width != null) repeat(96) { ds.w8(0x2000 + it, width) }
         val m = GameMachine(ds, SyntheticBoot.assets())
-        val buf = StringBuilder()
         return Run(m, buf).also { r -> m.start { r.result = question(m, buf) } }
     }
 
@@ -146,6 +145,7 @@ class QuestionScreenTest {
         val r = run()
         r.post(GameAction.Char('x'.code), GameAction.Cancel)
         assertEquals(true, r.result)
+        assertNull(r.m.lineInput)
         assertTrue(r.m.scheduler.isFinished)
         assertRitualRan(r.m.ds)
     }
@@ -165,6 +165,45 @@ class QuestionScreenTest {
         r.post(GameAction.Char('a'.code), GameAction.Confirm)
         val expected = Rng(DsImage()).apply { seed(0, 4); next(66) }.state()
         assertEquals(expected, r.m.rng.state())
+    }
+
+    @Test
+    fun questionStartsWithEmptyField() {
+        val r = run(buf = StringBuilder("stale"))
+        assertEquals("", r.m.lineInput)
+        r.post(GameAction.Char('a'.code), GameAction.Confirm)
+        assertEquals("a", r.buf.toString())
+    }
+
+    private fun machine(): GameMachine {
+        val ds = SyntheticBoot.ds().also { MainStartup.apply(it, BootOptions(biosTicks = 4)) }
+        return GameMachine(ds, SyntheticBoot.assets())
+    }
+
+    @Test
+    fun readLineReturnsZeroOnEscapeAndMinusOneOnEnter() {
+        for ((action, expected) in listOf(GameAction.Cancel to 0, GameAction.Confirm to -1)) {
+            val m = machine()
+            var got: Int? = null
+            m.start { got = readLine(m, StringBuilder(), 97, 112, 20, 120) }
+            m.post(action); m.tick()
+            assertEquals(expected, got)
+        }
+    }
+
+    @Test
+    fun waitKeyIdlesPerTickAndSkipsExtendedAnd13() {
+        val m = machine()
+        var got: Int? = null
+        m.start { got = waitKey(m) }
+        repeat(3) { m.tick() }
+        assertNull(got)
+        assertFalse(m.scheduler.isFinished)
+        m.post(GameAction.Direction(0x08, true)); m.tick()
+        m.post(GameAction.Key(0x1F, 0x13, true)); m.tick()
+        assertNull(got)
+        m.post(GameAction.Char('q'.code)); m.tick()
+        assertEquals('q'.code, got)
     }
 
     private fun assertRitualRan(ds: DsImage) {

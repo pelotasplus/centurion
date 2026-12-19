@@ -39,6 +39,9 @@ rendering 64,000/64,000.
 | `years-over-title` | raw shot `captures/slice66/screens/08-after-restore-raw.png` | key during the title (port t0+2684), handoff | DAC |
 | `years-over-romulus` | Spice86 VGA dump, 2026-12-19 | `cn key Space` ~3 s after Enter (ROMULUS), bp `017f:07D0`; port key at t0+10, handoff | DAC |
 
+`question-typed` is a VGA dump converted through CMAP but compared through the BIOS DAC: the screen uses only
+indices 0/7/8/15, whose CMAP entries equal the BIOS DAC ones, so both conversions give the same pixels.
+
 `romulus` (above) is also checked as the attract's first frame at t0. The Spice86 dumps come from two headless
 runs of the unpacked EXE (`run.sh`, `AUDIO=none`) in a scratch copy of the RE tools; question record 53 in the first (DS:00C8 = 1B0F CBEA), 65 in
 the `years-over-romulus` run (1B0F E6F9). `title` equals `tools/cbm.py title` (WORLD.LZW + TITLE.CBM at (4,74), chani "TITLE.CBM placed").

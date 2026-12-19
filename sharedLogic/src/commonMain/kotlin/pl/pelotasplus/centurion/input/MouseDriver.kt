@@ -12,11 +12,13 @@ class MouseDriver(private val ds: DsImage) {
 
     /** Game pixels, clamped to the range in `DS:00BC..00C2` as the driver does. */
     fun hostMove(x: Int, y: Int) {
-        this.x = x.coerceIn(ds.s16(MIN_X), maxOf(ds.s16(MIN_X), ds.s16(MAX_X)))
-        this.y = y.coerceIn(ds.s16(MIN_Y), maxOf(ds.s16(MIN_Y), ds.s16(MAX_Y)))
+        this.x = clamp(x, MIN_X, MAX_X)
+        this.y = clamp(y, MIN_Y, MAX_Y)
     }
 
+    /** 0 left, 1 right, 2 middle; others ignored. */
     fun hostButton(button: Int, down: Boolean) {
+        if (button !in 0..2) return
         val bit = 1 shl button
         buttons = if (down) buttons or bit else buttons and bit.inv()
     }
@@ -42,13 +44,19 @@ class MouseDriver(private val ds: DsImage) {
     /** `06E4`. */
     fun setRangeX(min: Int, max: Int) {
         ds.w16(MIN_X, min); ds.w16(MAX_X, max)
-        if (present()) hostMove(x, y)
+        if (present()) x = clamp(x, MIN_X, MAX_X)
     }
 
     /** `0709`. */
     fun setRangeY(min: Int, max: Int) {
         ds.w16(MIN_Y, min); ds.w16(MAX_Y, max)
-        if (present()) hostMove(x, y)
+        if (present()) y = clamp(y, MIN_Y, MAX_Y)
+    }
+
+    /** INT 33h AX=7/8 exchange an inverted min/max. */
+    private fun clamp(v: Int, minAt: Int, maxAt: Int): Int {
+        val a = ds.s16(minAt); val b = ds.s16(maxAt)
+        return v.coerceIn(minOf(a, b), maxOf(a, b))
     }
 
     private fun present() = ds.u16(PRESENT) != 0

@@ -8,7 +8,7 @@ import pl.pelotasplus.centurion.state.DsImage
  * The game's own pointer (`017f:1BE6..1DFF`), drawn on the current target (`DS:C0D0`) like the original.
  * Save-under is 24x16 (`1C7F` on VGA: `DS:A696 = 0x18`, `A698 = 0x10`), positioned at the hot-spot corner
  * of the current sprite. The original clips only the restore (right/bottom); the port clips both to the screen.
- * Assign it to `gfx.cursor` so `copyBack` hides the pointer around the copy (`017f:6973`).
+ * GameMachine assigns it to `gfx.cursor` so `copyBack` hides the pointer around the copy (`017f:6973`).
  */
 class SoftwareCursor(private val ds: DsImage, private val gfx: Gfx) {
     private var sprite: Picture? = null

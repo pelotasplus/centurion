@@ -153,4 +153,58 @@ class PcKeyboardTest {
         assertEquals(0x35, ScanCodes.of('/'))
         assertEquals(null, ScanCodes.of('é'))
     }
+
+    @Test
+    fun scan9BReadsAs10() {
+        kb.press(0x9B, 0, 0)
+        assertEquals(0x10, kb.read())
+    }
+
+    @Test
+    fun readSkipsAscii13AndContinues() {
+        kb.press(ScanCodes.A, 0x13, 0)
+        kb.press(ScanCodes.of('b')!!, 'b'.code, 0)
+        assertEquals('b'.code, kb.read())
+    }
+
+    @Test
+    fun releasingUnheldKeypadKeyKeepsBitClear() {
+        kb.release(ScanCodes.KP8_UP, 0)
+        assertEquals(listOf(0x00, 0x08, 0xFF), held())
+    }
+
+    @Test
+    fun overlappingKeypadReleaseClearsSharedBits() {
+        kb.press(ScanCodes.KP7_HOME, 0, 0)
+        kb.press(ScanCodes.KP8_UP, 0, 0)
+        assertEquals(0x0A, ds.u8(0xA2))
+        kb.release(ScanCodes.KP8_UP, 0)
+        assertEquals(0x02, ds.u8(0xA2))
+    }
+
+    @Test
+    fun context6KeypadMinusAndRemappedReleases() {
+        ds.w16(0x9AB2, 6)
+        kb.press(ScanCodes.KP_MINUS, '-'.code, 0)
+        assertEquals(0x04, ds.u8(0xA2))
+        kb.press(ScanCodes.GRAVE, '`'.code, 0)
+        kb.press(ScanCodes.BACKSLASH, '\\'.code, 0)
+        kb.release(ScanCodes.GRAVE, 0)
+        kb.release(ScanCodes.BACKSLASH, 0)
+        kb.release(ScanCodes.KP_MINUS, 0)
+        assertEquals(0x00, ds.u8(0xA2))
+    }
+
+    @Test
+    fun keypadTypematicIncrementsCounter() {
+        repeat(3) { kb.press(ScanCodes.KP8_UP, 0, 0) }
+        assertEquals(listOf(0x08, 0x08, 0x03), held())
+    }
+
+    @Test
+    fun releaseMasksScanToSevenBits() {
+        kb.press(ScanCodes.KP8_UP, 0, 0)
+        kb.release(0x100 or ScanCodes.KP8_UP, 0)
+        assertEquals(0x00, ds.u8(0xA2))
+    }
 }

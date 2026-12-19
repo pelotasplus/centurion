@@ -19,13 +19,13 @@ class ActionInjector(private val keyboard: PcKeyboard, private val mouse: MouseD
             GameAction.ToggleSound -> tap(ScanCodes.S, 0x13, PcKeyboard.FLAG_CTRL)
             is GameAction.Hotkey -> {
                 val up = a.letter.uppercaseChar()
-                ScanCodes.of(up)?.let { tap(it, up.code) }
+                if (up in 'A'..'Z') ScanCodes.of(up)?.let { tap(it, up.code) }
             }
             is GameAction.Direction -> keyboard.keypadScanFor(a.bits)?.let {
                 if (a.pressed) keyboard.press(it, 0, 0) else keyboard.release(it, 0)
             }
             is GameAction.PointerMove -> mouse.hostMove(a.x, a.y)
-            is GameAction.PointerButton -> {
+            is GameAction.PointerButton -> if (a.button in 1..3) {
                 mouse.hostButton(a.button - 1, a.pressed)
                 if (a.pressed && context == InputContext.Attract) apply(GameAction.Skip)
             }

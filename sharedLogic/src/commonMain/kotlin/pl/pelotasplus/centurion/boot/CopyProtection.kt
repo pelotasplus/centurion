@@ -22,14 +22,22 @@ object CopyProtection {
     fun pick(rng: Rng): Int = rng.next(0x42)
 
     /** File 0x410..0x476. */
-    fun prompt(ds: DsImage, r: PlaceRecord): String =
-        ds.cstr(HEAD) + ds.ptrStr(DIRECTIONS, r.flags shr 4) + ds.ptrStr(KINDS, r.flags and 15) +
-            ds.cstr(MID) + ds.ptrStr(PROVINCES, r.province) + ds.cstr(TAIL)
+    fun prompt(ds: DsImage, r: PlaceRecord): String {
+        val flags = r.flags and 0xFF
+        return ds.cstr(HEAD) + ds.ptrStr(DIRECTIONS, flags shr 4) + ds.ptrStr(KINDS, flags and 15) +
+            ds.cstr(MID) + ds.ptrStr(PROVINCES, r.province and 0xFF) + ds.cstr(TAIL)
+    }
 
     /** File 0x51E..0x59B (Q-BOOT-03): decode key, XOR the seven archive names (no wrap), wipe key, set prefix. */
     fun ritual(ds: DsImage) {
+        // Original re-runs strlen per byte; a byte decoding to NUL ends it, same as this single pass.
         var i = 0
-        while (ds.cstr(KEY).length > i) { ds.w8(KEY + i, ds.u8(KEY + i) xor 0x47); i++ }
+        while (i < 0xFFFF && ds.u8(KEY + i) != 0) {
+            val v = ds.u8(KEY + i) xor 0x47
+            ds.w8(KEY + i, v)
+            i++
+            if (v == 0) break
+        }
         for (n in 0 until 7) {
             val p = ds.u16(NAMES + 2 * n)
             for (j in 0 until ds.u8(LENGTHS + n)) ds.w8(p + j, ds.u8(p + j) xor ds.u8(KEY + j))

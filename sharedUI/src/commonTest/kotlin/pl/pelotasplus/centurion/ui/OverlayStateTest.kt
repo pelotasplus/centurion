@@ -178,6 +178,12 @@ class OverlayStateTest {
         state.toggleHelp()
         s.syncOverlays(state)
         assertTrue(textEntryEnabled(s))
+        for (reason in listOf(GameSession.Pause.UserPaused, GameSession.Pause.FocusLost)) {
+            s.setPaused(reason, true)
+            assertFalse(textEntryEnabled(s), "$reason")
+            s.setPaused(reason, false)
+            assertTrue(textEntryEnabled(s))
+        }
     }
 
     @Test

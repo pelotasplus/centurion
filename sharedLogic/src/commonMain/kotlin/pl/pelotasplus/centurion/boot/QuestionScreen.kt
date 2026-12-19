@@ -18,6 +18,7 @@ suspend fun GameScheduler.question(m: GameMachine, answer: StringBuilder = Strin
     ds.w16(0x9B69, 0x0F)
     ds.w16(0x9AFA, 8)
     g.fill(95, 110, 215, ds.u8(0x9B5C) + 0x72)
+    answer.clear() // the original always reads into an empty field (retry at file 0x4A6)
     readLine(m, answer, 97, 112, 20, 120)
     CopyProtection.ritual(ds)
     return true

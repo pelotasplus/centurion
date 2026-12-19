@@ -43,19 +43,20 @@ object HostKeys {
             if (letter && cp != null && cp.toChar().isLetter() && cp.toChar().isUpperCase() != shift) flags = flags or FLAG_CAPSLOCK
             val ascii = when {
                 alt -> 0
-                ctrl -> if (letter) chars[0] - 'a' + 1 else 0
+                ctrl -> if (letter) chars[0] - 'a' + 1 else if (key == Key.Spacebar) 0x20 else 0
                 cp != null -> cp
                 else -> chars[if (shift) 1 else 0].code
             }
             return game(scan, ascii, pressed, flags)
         }
-        CONTROL[key]?.let { (scan, ascii) -> return game(scan, if (alt) 0 else ascii, pressed, flags) }
+        // BIOS: Shift+Tab is 0F00; Ctrl/Alt with keypad keys give ASCII 0.
+        CONTROL[key]?.let { (scan, ascii) -> return game(scan, if (alt || (shift && key == Key.Tab)) 0 else ascii, pressed, flags) }
         NUMPAD[key]?.let { scan ->
             val digit = cp?.takeIf { it.toChar() in "0123456789." }
             if (digit != null) flags = flags or FLAG_NUMLOCK
-            return game(scan, digit ?: 0, pressed, flags)
+            return game(scan, if (ctrl || alt) 0 else digit ?: 0, pressed, flags)
         }
-        NUMPAD_SIGN[key]?.let { (scan, ascii) -> return game(scan, ascii, pressed, flags) }
+        NUMPAD_SIGN[key]?.let { (scan, ascii) -> return game(scan, if (ctrl || alt) 0 else ascii, pressed, flags) }
         EXTENDED[key]?.let { return game(it, 0, pressed, flags) }
         return null
     }

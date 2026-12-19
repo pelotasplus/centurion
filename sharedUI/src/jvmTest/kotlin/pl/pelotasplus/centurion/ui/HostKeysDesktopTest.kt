@@ -37,4 +37,11 @@ class HostKeysDesktopTest {
         assertEquals(HostInput.Game(GameAction.Key(0x53, '.'.code, true, HostKeys.FLAG_NUMLOCK)), HostKeys.map(Key(KeyEvent.VK_DECIMAL, numpad), '.'.code, true))
         assertEquals(HostInput.Game(GameAction.Key(0x53, 0, true)), HostKeys.map(Key(KeyEvent.VK_DELETE, numpad), 0xFFFF, true))
     }
+
+    @Test
+    fun keypadOnlyCodesMatchAnyLocation() {
+        val std = KeyEvent.KEY_LOCATION_STANDARD
+        assertEquals(HostInput.Game(GameAction.Key(0x4C, 0, true)), HostKeys.map(Key(KeyEvent.VK_BEGIN, std), 0xFFFF, true))
+        assertEquals(HostInput.Game(GameAction.Key(0x48, 0, true)), HostKeys.map(Key(KeyEvent.VK_KP_UP, KeyEvent.KEY_LOCATION_UNKNOWN), 0xFFFF, true))
+    }
 }

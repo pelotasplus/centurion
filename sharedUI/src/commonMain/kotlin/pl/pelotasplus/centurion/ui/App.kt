@@ -104,7 +104,7 @@ private fun ErrorText(message: String) {
 private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerIcon) {
     val machine = session.machine
     val focused = LocalWindowInfo.current.isWindowFocused
-    val shellKeys = remember { KeyRepeatFilter() }
+    val shellKeys = remember(session) { KeyRepeatFilter() }
     LaunchedEffect(session, focused) {
         session.setPaused(GameSession.Pause.FocusLost, !focused)
         if (!focused) shellKeys.clear()
@@ -115,12 +115,12 @@ private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerI
     val frame = session.frameVersion
     val context = machine.context
     val showTextEntry = textEntryVisible(context, state.touchControls)
-    var textFocused by remember { mutableStateOf(false) }
+    var textFocused by remember(session) { mutableStateOf(false) }
     val textFocus = remember { FocusRequester() }
 
     val focus = remember { FocusRequester() }
     // Also on launch: with touch controls on, the first context already shows the field.
-    LaunchedEffect(showTextEntry) {
+    LaunchedEffect(session, showTextEntry) {
         if (!showTextEntry) textFocused = false
         focus.requestFocus()
     }

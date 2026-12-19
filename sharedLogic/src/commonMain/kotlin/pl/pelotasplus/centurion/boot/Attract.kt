@@ -65,7 +65,7 @@ suspend fun GameScheduler.attract(m: GameMachine) {
     g.textCentred(text, 0x9F, r[1])
     t.mark0()
     wait({ t.elapsed0() >= 0x2D0 }, ::poll)
-    if (ds.u16(0x9B26) == 2) PaletteCycle.restore(ds, m.display.dac)
+    PaletteCycle.restore(ds, m.display.dac)
     m.music.stop()
 }
 

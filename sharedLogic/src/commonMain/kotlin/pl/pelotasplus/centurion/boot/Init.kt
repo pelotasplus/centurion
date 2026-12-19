@@ -11,6 +11,7 @@ sealed interface BootOutcome {
 /**
  * `ov1:B18A` (OVL0 file 0xAA..0x275), VGA path, plus MAIN's check of its result (`017f:07C5`: 0 -> exit(1)).
  * Archives are always present (validated data); heap handles, the picture cache and MAP.CBM (Plan 3) are not modelled.
+ * Needs MainStartup's DS:9AB6..9AC7 -> DS:C0D0 copy (017f:7DAA); 017f:680F is `display.target = screen`.
  */
 suspend fun GameScheduler.bootInit(
     m: GameMachine,

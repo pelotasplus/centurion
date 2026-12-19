@@ -13,7 +13,7 @@ class PcKeyboard(private val ds: DsImage, val bufferCapacity: Int = 15) {
         }
     }
 
-    fun release(scan: Int, biosFlags: Int) = isr(scan or 0x80, biosFlags)
+    fun release(scan: Int, biosFlags: Int) = isr((scan and 0x7F) or 0x80, biosFlags)
 
     /** `017f:03AA`: 0 when empty; Insert -> 0x10; drops 0x13 and ASCII 0. */
     fun read(): Int {
@@ -30,7 +30,7 @@ class PcKeyboard(private val ds: DsImage, val bufferCapacity: Int = 15) {
     fun pending(): Int = buffer.size
 
     /** Keypad make code whose `DS:00A6` table bit is [bits] (KP-/KP+ excluded), or null. */
-    fun keypadScanFor(bits: Int): Int? = (ScanCodes.KP7_HOME..ScanCodes.KP3_PGDN).firstOrNull {
+    fun keypadScanFor(bits: Int): Int? = if (bits == 0) null else (ScanCodes.KP7_HOME..ScanCodes.KP3_PGDN).firstOrNull {
         it != ScanCodes.KP_MINUS && it != ScanCodes.KP_PLUS && ds.u8(TABLE + it - ScanCodes.KP7_HOME) == bits
     }
 

@@ -73,6 +73,34 @@ class PointerTest {
         assertEquals(listOf(0, 160, 100), listOf(n.u16(0xB2), n.u16(0xB6), n.u16(0xB8)))
     }
 
+    @Test
+    fun setRangeClampsOnlyItsAxis() {
+        val d = ds()
+        val m = mouse(d)
+        m.hostMove(319, 199)
+        d.w16(0xC2, 50)
+        m.setRangeX(0, 200)
+        assertEquals(200 to 199, m.x to m.y)
+    }
+
+    @Test
+    fun invertedRangeIsSwappedLikeInt33() {
+        val m = mouse()
+        m.setRangeX(311, 8)
+        m.hostMove(400, 0)
+        assertEquals(311, m.x)
+        m.hostMove(-5, 0)
+        assertEquals(8, m.x)
+    }
+
+    @Test
+    fun hostButtonIgnoresUnknownButtons() {
+        val m = mouse()
+        m.hostButton(2, true)
+        m.hostButton(3, true); m.hostButton(-1, true); m.hostButton(31, true)
+        assertEquals(4, m.buttons)
+    }
+
     // Cursor: 3x2 sprite, key nibble D at (1,1), table 0 = identity.
     private val tables = PaletteTables(List(33) { t -> IntArray(16) { (t * 16 + it) and 0xFF } })
     private val arrow = Picture(3, 2, 0, 0, 0xD, 0, byteArrayOf(1, 2, 3, 4, 0xD, 6), true)
@@ -198,5 +226,34 @@ class PointerTest {
         assertEquals(listOf(1, 2, 3, 4, bg, 6),
             listOf(screen.get(x, y), screen.get(x + 1, y), screen.get(x + 2, y),
                 screen.get(x, y + 1), screen.get(x + 1, y + 1), screen.get(x + 2, y + 1)))
+    }
+
+    @Test
+    fun hotSpotOffsetsAndClipsLeftTop() {
+        val r = rig(0, 0)
+        r.cursor.setSprite(Picture(3, 2, 1, 1, 0xD, 0, byteArrayOf(1, 2, 3, 4, 0xD, 6), true), 0)
+        r.cursor.show()
+        assertEquals(6, r.screen.get(1, 0))
+        assertEquals(r.background[0].toInt() and 0xFF, r.screen.get(0, 0))
+        r.cursor.hide()
+        assertContentEquals(r.background, r.screen.pixels)
+    }
+
+    @Test
+    fun moveToSamePositionIsNoOp() {
+        val r = rig()
+        r.cursor.show()
+        r.screen.set(60, 45, 0xEE)
+        r.cursor.move(50, 40)
+        assertEquals(0xEE, r.screen.get(60, 45))
+    }
+
+    @Test
+    fun copyBackWhileHiddenKeepsCursorHidden() {
+        val r = rig()
+        r.display.back.clear(7)
+        r.gfx.copyBack(0, 0, 319, 199)
+        assertEquals(0, r.ds.u16(0x686))
+        assertTrue(r.screen.pixels.all { it == 7.toByte() })
     }
 }

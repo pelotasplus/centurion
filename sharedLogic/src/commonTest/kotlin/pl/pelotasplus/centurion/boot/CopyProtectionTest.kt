@@ -56,5 +56,36 @@ class CopyProtectionTest {
         assertEquals(listOf("ealfa", "ebeta", "egamm", "edel", "eepsil", "ezeta", "omeg"), names(ds))
     }
 
+    @Test
+    fun parseKeepsLatin1HighBytes() {
+        val b = SyntheticBoot.placeRecords()
+        b.fill(0, 2, 20)
+        b[2] = 'R'.code.toByte(); b[3] = 0xE9.toByte(); b[4] = 0xFF.toByte()
+        assertEquals("R\u00E9\u00FF", Places.parse(b)[0].name)
+    }
+
+    @Test
+    fun promptDirectionIndex6IsEmptyAndFieldsAreMaskedToU8() {
+        val ds = SyntheticBoot.ds()
+        assertEquals("Name the Fort of\nland Terra0?", CopyProtection.prompt(ds, PlaceRecord(0, 0x60, "")))
+        assertEquals("Name the Sea Fort of\nland Terra1?", CopyProtection.prompt(ds, PlaceRecord(0x101, 0x150, "")))
+    }
+
+    @Test
+    fun qBoot03RitualKeyStopsWhereAByteDecodesToNul() {
+        val ds = SyntheticBoot.ds()
+        val k = SyntheticBoot.KEY_DS
+        ds.w8(k, 'q'.code xor 0x47); ds.w8(k + 1, 0x47); ds.w8(k + 2, 'e'.code xor 0x47); ds.w8(k + 3, 0)
+        CopyProtection.ritual(ds)
+        assertEquals(listOf(0xEA, 0, 'e'.code xor 0x47), (0..2).map { ds.u8(k + it) })
+    }
+
+    @Test
+    fun ritualOnNulLessDsTerminates() {
+        val ds = DsImage(ByteArray(DsImage.SIZE) { 1 })
+        CopyProtection.ritual(ds)
+        assertEquals(0xEA, ds.u8(SyntheticBoot.KEY_DS))
+    }
+
     private fun names(ds: DsImage) = (0 until 7).map { ds.cstr(ds.u16(SyntheticBoot.NAMES_DS + 2 * it)) }
 }

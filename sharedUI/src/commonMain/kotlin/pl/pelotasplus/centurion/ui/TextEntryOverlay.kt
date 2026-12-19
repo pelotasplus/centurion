@@ -73,7 +73,7 @@ fun TextEntryOverlay(
     modifier: Modifier = Modifier,
 ) {
     val m = session.machine
-    var field by remember { mutableStateOf(reconcileField(TextFieldValue(), m.lineInput, idle = true)) }
+    var field by remember(session) { mutableStateOf(reconcileField(TextFieldValue(), m.lineInput, idle = true)) }
     LaunchedEffect(frame) { field = reconcileField(field, m.lineInput, m.inputIdle) }
     TextField(
         value = field,

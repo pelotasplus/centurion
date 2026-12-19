@@ -91,4 +91,28 @@ class PcTimerTest {
         setNow(0x00010000)
         assertEquals(0xFFFF, timer.elapsed(5))
     }
+
+    @Test
+    fun elapsedLowWordUnderflowsAcrossMark() {
+        setNow(0x0001FFF0)
+        timer.mark(1)
+        setNow(0x00010000)
+        assertEquals(0x0010, timer.elapsed(1))
+    }
+
+    @Test
+    fun elapsedMasksSlotToFourBits() {
+        setNow(0x00020010)
+        timer.mark(1)
+        setNow(0x00020015)
+        assertEquals(5, timer.elapsed(17))
+    }
+
+    @Test
+    fun elapsedIsFfffWhenHighWordWrappedBelowSlot() {
+        setNow(0xFFFFFFFFL)
+        timer.mark(4)
+        timer.tick()
+        assertEquals(0xFFFF, timer.elapsed(4))
+    }
 }

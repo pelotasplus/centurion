@@ -20,7 +20,10 @@ class VgaDac private constructor(private val rgb: IntArray) {
 
     fun get(index: Int): Triple<Int, Int, Int> = (index * 3).let { Triple(rgb[it], rgb[it + 1], rgb[it + 2]) }
 
-    /** `017f:9772` (`INT 10h AX=1012h BX=0 CX=256`): 0..249 from CMAP; 250..255 = 0 (Q-BOOT-09). */
+    /**
+     * `017f:9772` (`INT 10h AX=1012h BX=0 CX=256`): 0..249 from CMAP; 250..255 = 0 (Q-BOOT-09).
+     * Masks to 6 bits like the hardware DAC; [Palette.parseCmap] rejects out-of-range bytes instead.
+     */
     fun loadCmap(raw: ByteArray) {
         if (raw.size != Palette.SIZE * 3) throw ArchiveFormatException("CMAP is ${raw.size} bytes, expected ${Palette.SIZE * 3}")
         rgb.fill(0)

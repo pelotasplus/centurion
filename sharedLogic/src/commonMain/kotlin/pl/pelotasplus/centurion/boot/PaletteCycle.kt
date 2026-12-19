@@ -23,8 +23,9 @@ object PaletteCycle {
         ds.w16(LAST + 2, ds.u16(0x44))
     }
 
-    /** `ov1:B8CF`. */
+    /** `ov1:B8CF`: VGA only (`DS:9B26 == 2`). */
     fun restore(ds: DsImage, dac: VgaDac) {
+        if (ds.u16(0x9B26) != 2) return
         for (i in 0..4) set(ds, dac, ds.u16(INDICES + 2 * i), i)
     }
 

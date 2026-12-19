@@ -16,6 +16,8 @@ sealed interface GameAction {
 
     /** Ctrl+S. */
     data object ToggleSound : GameAction
+
+    /** Letter `A..Z` (case-insensitive), else ignored. */
     data class Hotkey(val letter: kotlin.Char) : GameAction
 
     /** Held `DS:00A2` bits (8 up, 4 down, 2 left, 1 right, 0x80 centre; diagonals combined). */
@@ -24,6 +26,6 @@ sealed interface GameAction {
     /** Game pixels. */
     data class PointerMove(val x: Int, val y: Int) : GameAction
 
-    /** 1 left, 2 right. */
+    /** 1 left, 2 right, 3 middle; others ignored. */
     data class PointerButton(val button: Int, val pressed: Boolean) : GameAction
 }

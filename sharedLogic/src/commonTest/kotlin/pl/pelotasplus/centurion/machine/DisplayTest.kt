@@ -1,6 +1,8 @@
 package pl.pelotasplus.centurion.machine
 
 import pl.pelotasplus.centurion.archive.ArchiveFormatException
+import pl.pelotasplus.centurion.render.Framebuffer
+import pl.pelotasplus.centurion.render.toArgb
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -79,5 +81,29 @@ class DisplayTest {
         assertNotEquals(d.screen, d.back)
         assertEquals(64_000, d.back.pixels.size)
         assertEquals(0xFFAAAAAA.toInt(), d.dac.toPalette().argb(7))
+    }
+
+    @Test
+    fun setWrapsIndexTo8Bits() {
+        val dac = VgaDac.biosDefault()
+        dac.set(256, 1, 2, 3)
+        assertEquals(Triple(1, 2, 3), dac.get(0))
+    }
+
+    @Test
+    fun toPaletteHas256Entries() {
+        val p = VgaDac.biosDefault().toPalette()
+        p.rgb(255)
+        assertFailsWith<IndexOutOfBoundsException> { p.rgb(256) }
+    }
+
+    @Test
+    fun framebufferRendersThroughDacPalette() {
+        val dac = VgaDac.biosDefault()
+        dac.set(200, 63, 0, 0)
+        val fb = Framebuffer(2, 1)
+        fb.set(0, 0, 200)
+        fb.set(1, 0, 15)
+        assertEquals(listOf(0xFFFF0000.toInt(), 0xFFFFFFFF.toInt()), fb.toArgb(dac.toPalette()).toList())
     }
 }

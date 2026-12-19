@@ -73,6 +73,51 @@ class ActionInjectorTest {
     }
 
     @Test
+    fun everyDirectionMapsToItsKeypadKey() {
+        for (bits in listOf(0x0A, 0x08, 0x09, 0x04, 0x02, 0x80, 0x01, 0x06, 0x05)) {
+            inj.apply(GameAction.Direction(bits, true))
+            assertEquals(bits, ds.u8(0xA2), "bits $bits")
+            inj.apply(GameAction.Direction(bits, false))
+            assertEquals(0, ds.u8(0xA2))
+        }
+    }
+
+    @Test
+    fun unknownDirectionIsIgnored() {
+        val zeroTable = PcKeyboard(DsImage())
+        assertEquals(null, zeroTable.keypadScanFor(0))
+        inj.apply(GameAction.Direction(0x40, true))
+        assertEquals(0 to 0, ds.u8(0xA2) to ds.u8(0xA5))
+    }
+
+    @Test
+    fun tapsLeaveA4Clear() {
+        inj.apply(GameAction.ToggleSound)
+        assertEquals(0, ds.u8(0xA4))
+        inj.apply(GameAction.Char('A'.code))
+        assertEquals(0, ds.u8(0xA4))
+        assertEquals(listOf('A'.code), reads())
+    }
+
+    @Test
+    fun hotkeyIsLettersOnly() {
+        listOf('1', '!', ' ', 'z').forEach { inj.apply(GameAction.Hotkey(it)) }
+        assertEquals(listOf('Z'.code), reads())
+    }
+
+    @Test
+    fun rightButtonIsBit1AndUnknownButtonsAreIgnored() {
+        inj.context = InputContext.Attract
+        inj.apply(GameAction.PointerButton(0, true))
+        inj.apply(GameAction.PointerButton(4, true))
+        assertEquals(0, kb.pending())
+        inj.context = InputContext.CopyProtection
+        inj.apply(GameAction.PointerButton(2, true))
+        mouse.poll()
+        assertEquals(2, ds.u16(0xB2))
+    }
+
+    @Test
     fun pointerReachesDriver() {
         inj.apply(GameAction.PointerMove(10, 20))
         inj.apply(GameAction.PointerButton(1, true))

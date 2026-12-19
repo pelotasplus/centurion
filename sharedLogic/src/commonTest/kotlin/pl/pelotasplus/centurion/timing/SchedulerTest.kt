@@ -1,5 +1,8 @@
+@file:Suppress("DEPRECATION")
+
 package pl.pelotasplus.centurion.timing
 
+import pl.pelotasplus.centurion.input.GameAction
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
@@ -89,6 +92,16 @@ class SchedulerTest {
     }
 
     // --- GameScheduler ---
+
+    @Test
+    fun actionInputRoundTrips() {
+        val s = GameScheduler()
+        var got: GameInput? = null
+        s.start { got = awaitInput() }
+        s.submit(GameInput.Action(GameAction.Confirm))
+        assertEquals(GameInput.Action(GameAction.Confirm), got)
+        assertTrue(s.isFinished)
+    }
 
     @Test
     fun scriptRunsWaitsAndConsumesInput() {
