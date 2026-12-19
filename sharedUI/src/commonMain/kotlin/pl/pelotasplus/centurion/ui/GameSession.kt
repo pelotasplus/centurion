@@ -3,9 +3,10 @@ package pl.pelotasplus.centurion.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import pl.pelotasplus.centurion.boot.BootOutcome
 import pl.pelotasplus.centurion.boot.GameAssets
 import pl.pelotasplus.centurion.boot.StrategicEntry
-import pl.pelotasplus.centurion.boot.StrategicEntryStub
+import pl.pelotasplus.centurion.boot.StrategicMapEntry
 import pl.pelotasplus.centurion.boot.play
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
@@ -13,24 +14,29 @@ import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.MainStartup
 import pl.pelotasplus.centurion.state.OvlDgroup
+import pl.pelotasplus.centurion.strategic.strategic
 import pl.pelotasplus.centurion.timing.GameScheduler
 import pl.pelotasplus.centurion.timing.VirtualClock
 
 /**
- * One running game: frame clock -> virtual ticks, host input -> [GameMachine.post]; boot, then [entry] (Plan 3).
- * [entry] is used only by the default [script].
+ * One running game: frame clock -> virtual ticks, host input -> [GameMachine.post]; boot, then [entry].
+ * [entry] is used only by the default [script]; its result is [outcome], after which ticks stop (Q-EXIT-01).
  */
 class GameSession(
     ready: LoadResult.Ready,
     options: BootOptions,
     private val clock: VirtualClock = VirtualClock(),
     machineFactory: (LoadResult.Ready, BootOptions) -> GameMachine = ::bootMachine,
-    entry: StrategicEntry = StrategicEntryStub,
-    script: suspend GameScheduler.(GameMachine) -> Unit = { play(it, entry) },
+    entry: StrategicEntry = StrategicMapEntry(),
+    script: suspend GameScheduler.(GameMachine) -> BootOutcome = { play(it, entry) },
 ) {
     enum class Pause { FocusLost, HelpOpen, DebugOpen, SettingsOpen, UserPaused }
 
-    val machine: GameMachine = machineFactory(ready, options).also { m -> m.start { script(m) } }
+    /** The script's result; declared before [machine], whose start may finish the script at once. */
+    var outcome by mutableStateOf<BootOutcome?>(null)
+        private set
+
+    val machine: GameMachine = machineFactory(ready, options).also { m -> m.start { outcome = script(m) } }
 
     /** Canvas re-upload key; equals [GameMachine.ticks] after each frame. */
     var frameVersion by mutableStateOf(machine.ticks)
@@ -46,6 +52,7 @@ class GameSession(
 
     /** [totalMillis]: integer frame time from any fixed origin; only deltas are used. */
     fun onFrame(totalMillis: Long) {
+        if (outcome != null) return
         val delta = totalMillis - (lastMillis ?: totalMillis)
         lastMillis = totalMillis
         repeat(clock.advanceMillis(delta)) { machine.tick() }
@@ -96,7 +103,7 @@ class GameSession(
         fun bootMachine(ready: LoadResult.Ready, options: BootOptions): GameMachine {
             val ds = OvlDgroup.load(ready.files.getValue("OVL0.OVL"))
             MainStartup.apply(ds, options)
-            return GameMachine(ds, GameAssets.boot(ready))
+            return GameMachine(ds, GameAssets.boot(ready), strategic = GameAssets.strategic(ready))
         }
     }
 }

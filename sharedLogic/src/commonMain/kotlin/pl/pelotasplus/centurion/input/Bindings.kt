@@ -24,7 +24,18 @@ object Bindings {
             Binding("arrows, F-keys", "do not skip"),
         )
         InputContext.StrategicMap -> listOf(
-            Binding("(none)", "strategic map arrives in Plan 3"),
+            Binding("left click", "open / name"),
+            Binding("right click (touch: long-press)", "local legions"),
+            Binding("E", "End Turn"),
+            Binding("F", "Fleets"),
+            Binding("L", "Legions"),
+            Binding("P", "Provinces"),
+            Binding("M", "Redraw"),
+            Binding("Esc", "Game Control Menu"),
+            Binding("Q", "Quit"),
+            Binding("no mouse: arrows", "move the pointer"),
+            Binding("no mouse: Space, Insert", "left click"),
+            Binding("no mouse: Enter, +", "right click"),
         )
     }
 }

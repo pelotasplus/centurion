@@ -7,6 +7,7 @@ import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.nextTick
 import pl.pelotasplus.centurion.picture.Picture
 import pl.pelotasplus.centurion.state.DsImage
+import pl.pelotasplus.centurion.timing.GameScheduler
 
 /** Data-free [GameSession]s for shell tests. */
 object TestSessions {
@@ -33,6 +34,10 @@ object TestSessions {
         LoadResult.Ready(emptyMap()),
         BootOptions(biosTicks = 4),
         machineFactory = { _, _ -> GameMachine(ds(), assets) },
-        script = { while (true) nextTick() },
+        script = { idle() },
     )
+
+    private suspend fun GameScheduler.idle(): Nothing {
+        while (true) nextTick()
+    }
 }

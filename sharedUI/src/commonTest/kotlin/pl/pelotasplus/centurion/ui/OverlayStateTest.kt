@@ -3,11 +3,14 @@ package pl.pelotasplus.centurion.ui
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import pl.pelotasplus.centurion.boot.BootOutcome
 import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.Binding
+import pl.pelotasplus.centurion.input.Bindings
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
+import pl.pelotasplus.centurion.strategic.MapOutcome
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -30,7 +33,8 @@ class OverlayStateTest {
         assertTrue("Type answer" in overlayActions(InputContext.CopyProtection, touch = true))
         assertTrue("OK" in overlayActions(InputContext.CopyProtection, touch = true))
         assertEquals(emptyList(), overlayActions(InputContext.CopyProtection, touch = false))
-        assertEquals(emptyList(), overlayActions(InputContext.StrategicMap, touch = true))
+        assertEquals(listOf("Right click", "Menu"), overlayActions(InputContext.StrategicMap, touch = true))
+        assertEquals(emptyList(), overlayActions(InputContext.StrategicMap, touch = false))
     }
 
     @Test
@@ -190,5 +194,20 @@ class OverlayStateTest {
     fun helpTitleIsReadable() {
         assertEquals("Copy protection", contextLabel(InputContext.CopyProtection))
         assertEquals("Strategic map", contextLabel(InputContext.StrategicMap))
+    }
+
+    @Test
+    fun strategicMapBindings() {
+        val actions = Bindings.forContext(InputContext.StrategicMap).map { it.action }
+        assertTrue("End Turn" in actions)
+        assertTrue("Game Control Menu" in actions)
+    }
+
+    @Test
+    fun gameOverTitles() {
+        assertEquals("Quit", gameOverTitle(BootOutcome.GameOver(MapOutcome.Quit)))
+        assertEquals("The Roman Empire Has Fallen", gameOverTitle(BootOutcome.GameOver(MapOutcome.Fallen)))
+        assertEquals("Victory", gameOverTitle(BootOutcome.GameOver(MapOutcome.Victory)))
+        assertEquals("Quit", gameOverTitle(BootOutcome.Exit(1)))
     }
 }

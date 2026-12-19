@@ -1,8 +1,13 @@
 package pl.pelotasplus.centurion.ui
 
 import androidx.compose.ui.input.key.Key
+import pl.pelotasplus.centurion.boot.BootOutcome
+import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
+import pl.pelotasplus.centurion.machine.BootOptions
+import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.strategic.MapOutcome
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -265,5 +270,77 @@ class GameSessionTest {
         assertEquals(HostInput.Shell(ShellAction.Settings), HostKeys.map(Key.F2, 0, true))
         assertEquals(HostInput.Shell(ShellAction.Debug), HostKeys.map(Key.F12, 0, true))
         assertNull(HostKeys.map(Key.F1, 0, false))
+    }
+
+    @Test
+    fun Q_EXIT_01_gameOverStopsTicks() {
+        val fresh = session()
+        assertNull(fresh.outcome)
+        assertEquals(0, fresh.machine.ticks)
+        val s = GameSession(
+            LoadResult.Ready(emptyMap()),
+            BootOptions(biosTicks = 4),
+            machineFactory = { _, _ -> GameMachine(TestSessions.keypadDs(), TestSessions.assets) },
+            script = { BootOutcome.GameOver(MapOutcome.Quit) },
+        )
+        assertEquals(BootOutcome.GameOver(MapOutcome.Quit), s.outcome)
+        s.onFrame(0); s.onFrame(1000)
+        assertEquals(0, s.machine.ticks)
+    }
+
+    @Test
+    fun Q_INPUT_03_longPressRightClick() {
+        val t = TouchPress()
+        assertEquals(emptyList(), t.press(1000, inside = true))
+        assertEquals(1500L, t.dueAt)
+        assertEquals(emptyList(), t.poll(1499))
+        assertEquals(listOf(GameAction.PointerButton(2, true), GameAction.PointerButton(2, false)), t.poll(1500))
+        assertNull(t.dueAt)
+        assertEquals(emptyList(), t.release(2000))
+        // A 100 ms tap.
+        t.press(3000, inside = true)
+        assertEquals(listOf(GameAction.PointerButton(1, true), GameAction.PointerButton(1, false)), t.release(3100))
+        // Held past 500 ms with no event in between: the release fires the right click.
+        t.press(4000, inside = true)
+        assertEquals(listOf(GameAction.PointerButton(2, true), GameAction.PointerButton(2, false)), t.release(4600))
+    }
+
+    @Test
+    fun touchPressOutsideTheImageIsDropped() {
+        val t = TouchPress()
+        assertEquals(emptyList(), t.press(0, inside = false))
+        assertNull(t.dueAt)
+        assertEquals(emptyList(), t.release(100))
+        assertEquals(emptyList(), t.release(900))
+    }
+
+    @Test
+    fun rightClickToggleResetsAfterOneTap() {
+        val t = TouchPress()
+        t.rightNext = true
+        t.press(0, inside = true)
+        assertEquals(listOf(GameAction.PointerButton(2, true), GameAction.PointerButton(2, false)), t.release(100))
+        assertFalse(t.rightNext)
+        t.press(200, inside = true)
+        assertEquals(listOf(GameAction.PointerButton(1, true), GameAction.PointerButton(1, false)), t.release(300))
+    }
+
+    @Test
+    fun touchPressClearedOnPauseFiresNothing() {
+        val t = TouchPress()
+        t.press(0, inside = true)
+        t.clear()
+        assertNull(t.dueAt)
+        assertEquals(emptyList(), t.poll(600))
+        assertEquals(emptyList(), t.release(700))
+    }
+
+    @Test
+    fun pointerMovesOnlyWhenTheGamePixelChanges() {
+        val f = PointerMoves()
+        assertEquals(GameAction.PointerMove(10, 20), f.update(10 to 20))
+        assertNull(f.update(10 to 20))
+        assertNull(f.update(null))
+        assertEquals(GameAction.PointerMove(11, 20), f.update(11 to 20))
     }
 }

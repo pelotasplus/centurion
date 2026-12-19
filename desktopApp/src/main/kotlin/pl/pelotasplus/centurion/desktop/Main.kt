@@ -3,8 +3,9 @@ package pl.pelotasplus.centurion.desktop
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.WindowState
-import androidx.compose.ui.window.singleWindowApplication
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.MainStartup
 import pl.pelotasplus.centurion.ui.CenturionApp
@@ -16,13 +17,17 @@ import java.time.LocalTime
 
 fun main(args: Array<String>) {
     val path = dataDirArg(args)
-    val options = bootOptionsArg(args) { LocalTime.now().toNanoOfDay() / 1_000_000 }
+    val clock = { LocalTime.now().toNanoOfDay() / 1_000_000 }
+    val options = bootOptionsArg(args, clock)
     val dir = LocalDataDirectory(File(path))
     val blank = PointerIcon(
         Toolkit.getDefaultToolkit().createCustomCursor(BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB), Point(0, 0), "blank"),
     )
-    singleWindowApplication(title = "Centurion", state = WindowState(size = DpSize(960.dp, 760.dp))) {
-        CenturionApp(dir, path, options, blank)
+    application {
+        Window(::exitApplication, rememberWindowState(size = DpSize(960.dp, 760.dp)), title = "Centurion") {
+            // Restart: same seed if pinned, else the clock again (Q-EXIT-01).
+            CenturionApp(dir, path, options, blank, newOptions = { bootOptionsArg(args, clock) }, onClose = ::exitApplication)
+        }
     }
 }
 

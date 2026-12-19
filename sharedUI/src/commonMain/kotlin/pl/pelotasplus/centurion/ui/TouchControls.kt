@@ -9,25 +9,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
+import pl.pelotasplus.centurion.input.ScanCodes
 
 const val SKIP = "Skip"
 const val TYPE_ANSWER = "Type answer"
 const val OK = "OK"
+const val RIGHT_CLICK = "Right click"
+const val MENU = "Menu"
 
 /** Touch buttons for [context]; none unless the touch-controls setting is on. */
 fun overlayActions(context: InputContext, touch: Boolean): List<String> = if (!touch) emptyList() else when (context) {
     InputContext.Attract -> listOf(SKIP)
     InputContext.CopyProtection -> listOf(TYPE_ANSWER, OK)
-    InputContext.StrategicMap -> emptyList()
+    InputContext.StrategicMap -> listOf(RIGHT_CLICK, MENU)
 }
 
-/** [onTypeAnswer] focuses the text field (shows the soft keyboard). */
+/** [onTypeAnswer] focuses the text field (shows the soft keyboard); "Right click" arms [touchPress]'s next tap. */
 @Composable
 fun TouchControls(
     context: InputContext,
     touch: Boolean,
     post: (GameAction) -> Unit,
     onTypeAnswer: () -> Unit,
+    touchPress: TouchPress,
     modifier: Modifier = Modifier,
 ) {
     val actions = overlayActions(context, touch)
@@ -39,8 +43,13 @@ fun TouchControls(
                     SKIP -> post(GameAction.Skip)
                     TYPE_ANSWER -> onTypeAnswer()
                     OK -> post(GameAction.Confirm)
+                    RIGHT_CLICK -> touchPress.rightNext = !touchPress.rightNext
+                    MENU -> {
+                        post(GameAction.Key(ScanCodes.ESC, 0x1B, pressed = true))
+                        post(GameAction.Key(ScanCodes.ESC, 0x1B, pressed = false))
+                    }
                 }
-            }) { Text(a) }
+            }) { Text(if (a == RIGHT_CLICK && touchPress.rightNext) "$a (next tap)" else a) }
         }
     }
 }

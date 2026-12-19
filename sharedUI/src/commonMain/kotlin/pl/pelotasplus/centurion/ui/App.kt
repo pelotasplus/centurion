@@ -48,7 +48,6 @@ import pl.pelotasplus.centurion.archive.ArchiveFormatException
 import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
-import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.BootOptions
 
 /** Placeholder for targets without a data source yet (web, Android). */
@@ -61,7 +60,10 @@ fun App() {
     }
 }
 
-/** [canvasPointerIcon]: shown over the canvas (desktop passes a blank one). [touchControls]: initial setting. */
+/**
+ * [canvasPointerIcon]: shown over the canvas (desktop passes a blank one). [touchControls]: initial setting.
+ * Q-EXIT-01: Restart boots a new [GameSession] with [newOptions]; [onClose] null hides Close.
+ */
 @Composable
 fun CenturionApp(
     dataSource: DataSource,
@@ -69,22 +71,25 @@ fun CenturionApp(
     options: BootOptions = BootOptions(biosTicks = 0),
     canvasPointerIcon: PointerIcon = PointerIcon.Default,
     touchControls: Boolean = false,
+    newOptions: () -> BootOptions = { options },
+    onClose: (() -> Unit)? = null,
 ) {
     val state = remember(dataSource, dataLocationLabel) { ShellState(dataSource, dataLocationLabel, touchControls) }
+    var generation by remember { mutableStateOf(0) }
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
             when (val load = state.load) {
                 is LoadResult.Invalid -> SetupScreen(load, dataLocationLabel)
                 is LoadResult.Ready -> {
-                    val session = remember(load, options) {
+                    val session = remember(load, options, generation) {
                         try {
-                            Result.success(GameSession(load, options))
+                            Result.success(GameSession(load, if (generation == 0) options else newOptions()))
                         } catch (e: ArchiveFormatException) {
                             Result.failure(e)
                         }
                     }
                     session.fold(
-                        onSuccess = { Shell(state, it, canvasPointerIcon) },
+                        onSuccess = { Shell(state, it, canvasPointerIcon, onRestart = { generation++ }, onClose) },
                         onFailure = { ErrorText("Could not load game data: ${it.message}") },
                     )
                 }
@@ -101,7 +106,13 @@ private fun ErrorText(message: String) {
 }
 
 @Composable
-private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerIcon) {
+private fun Shell(
+    state: ShellState,
+    session: GameSession,
+    pointerIcon: PointerIcon,
+    onRestart: () -> Unit,
+    onClose: (() -> Unit)?,
+) {
     val machine = session.machine
     val focused = LocalWindowInfo.current.isWindowFocused
     val shellKeys = remember(session) { KeyRepeatFilter() }
@@ -125,11 +136,13 @@ private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerI
         focus.requestFocus()
     }
     val buttons = remember(session) { PointerButtons() }
+    val touch = remember(session) { TouchPress() }
     // Paused sessions release held buttons; releases missed meanwhile must not swallow the next press.
     // Pausing disables the field, which drops focus entirely: hand it back to the shell so Pause/F-keys still work.
     LaunchedEffect(session, session.paused) {
         if (session.paused) {
             buttons.clear()
+            touch.clear()
             textFocused = false
             focus.requestFocus()
         }
@@ -165,7 +178,7 @@ private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerI
         GameCanvas(
             machine.display.screen,
             palette,
-            Modifier.fillMaxSize().pointerHoverIcon(pointerIcon).gamePointer(session, buttons),
+            Modifier.fillMaxSize().pointerHoverIcon(pointerIcon).gamePointer(session, buttons, touch),
             frameVersion = frame,
         )
         Column(
@@ -188,30 +201,49 @@ private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerI
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (context == InputContext.StrategicMap) Panel("Strategic map: Plan 3", "Boot complete.")
             if (showTextEntry) TextEntryOverlay(session, frame, textFocus, onFocused = { textFocused = it })
-            TouchControls(context, state.touchControls, session::post, onTypeAnswer = { textFocus.requestFocus() })
+            TouchControls(context, state.touchControls, session::post, onTypeAnswer = { textFocus.requestFocus() }, touch)
         }
+        session.outcome?.let { GameOverOverlay(it, onRestart, onClose, Modifier.align(Alignment.Center)) }
     }
 }
 
-/** Canvas pointer -> game pixels and buttons; a touch counts as the left button. */
-private fun Modifier.gamePointer(session: GameSession, buttons: PointerButtons): Modifier = pointerInput(session, buttons) {
-    awaitPointerEventScope {
-        while (true) {
-            val e = awaitPointerEvent()
-            val c = e.changes.firstOrNull() ?: continue
-            val at = CanvasMapping.toGame(c.position.x, c.position.y, size.width.toFloat(), size.height.toFloat())
-            at?.let { (x, y) -> session.hostPointer(GameAction.PointerMove(x, y)) }
-            val now = if (c.type == PointerType.Mouse) {
-                (if (e.buttons.isPrimaryPressed) 1 else 0) or (if (e.buttons.isSecondaryPressed) 2 else 0)
-            } else {
-                if (c.pressed) 1 else 0
+/** Canvas pointer -> game pixels and buttons; non-mouse presses go through [TouchPress] (Q-INPUT-03). */
+private fun Modifier.gamePointer(session: GameSession, buttons: PointerButtons, touch: TouchPress): Modifier =
+    pointerInput(session, buttons, touch) {
+        val moves = PointerMoves()
+        var lastUptime = 0L
+        awaitPointerEventScope {
+            while (true) {
+                val due = touch.dueAt
+                val e = if (due == null) {
+                    awaitPointerEvent()
+                } else {
+                    withTimeoutOrNull((due - lastUptime).coerceAtLeast(1)) { awaitPointerEvent() }
+                }
+                if (e == null) {
+                    // Held without events until the long-press deadline.
+                    lastUptime = due!!
+                    touch.poll(due).forEach(session::hostPointer)
+                    continue
+                }
+                val c = e.changes.firstOrNull() ?: continue
+                lastUptime = c.uptimeMillis
+                val at = CanvasMapping.toGame(c.position.x, c.position.y, size.width.toFloat(), size.height.toFloat())
+                moves.update(at)?.let(session::hostPointer)
+                val edges = when {
+                    c.type == PointerType.Mouse -> buttons.update(
+                        (if (e.buttons.isPrimaryPressed) 1 else 0) or (if (e.buttons.isSecondaryPressed) 2 else 0),
+                        inside = at != null,
+                    )
+                    c.pressed && !c.previousPressed -> touch.press(c.uptimeMillis, inside = at != null)
+                    !c.pressed && c.previousPressed -> touch.release(c.uptimeMillis)
+                    else -> touch.poll(c.uptimeMillis)
+                }
+                edges.forEach(session::hostPointer)
             }
-            buttons.update(now, inside = at != null).forEach(session::hostPointer)
         }
     }
-}
 
 @Composable
 private fun SettingsPanel(state: ShellState) {
