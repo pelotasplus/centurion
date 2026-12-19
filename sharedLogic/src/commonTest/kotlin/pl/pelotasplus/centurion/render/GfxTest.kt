@@ -209,4 +209,94 @@ class GfxTest {
         g.bevel(310, 190, 400, 300, 0xFFFF)
         assertEquals(0x0F, g.display.screen.get(315, 190))
     }
+    private fun clip(g: Gfx, x1: Int, y1: Int, x2: Int, y2: Int) {
+        g.ds.w16(0xC0DA, x1); g.ds.w16(0xC0DC, y1); g.ds.w16(0xC0DE, x2); g.ds.w16(0xC0E0, y2)
+    }
+
+    @Test
+    fun spriteClipsToDsRect() {
+        val g = gfx()
+        clip(g, 0, 0, 5, 5)
+        g.sprite(Picture(10, 10, 0, 0, key = 0, tableIndex = 0, pixels = ByteArray(100) { 1 }, usesPaletteTable = false), -3, -3)
+        assertEquals(rect(0, 0, 5, 5, 1), inked(g.display.screen))
+    }
+
+    @Test
+    fun clipRectIsNullWhen9B24Clear() {
+        val g = gfx()
+        assertEquals(IntRect(0, 0, 319, 199), g.clipRect())
+        g.ds.w16(0x9B24, 0)
+        assertEquals(null, g.clipRect())
+    }
+
+    @Test
+    fun textClipsAtX2() {
+        val g = gfx()
+        clip(g, 0, 0, 10, 199)
+        g.ds.w8(0x9B69, 0x01); g.ds.w8(0x9B6A, 0)
+        // 'A' advances 5: ink columns 3, 8, 13; 13 is past x2 = 10
+        g.text("AAA", 3, 4)
+        assertEquals(rect(3, 4, 3, 11, 1) + rect(8, 4, 8, 11, 1), inked(g.display.screen))
+    }
+
+    @Test
+    fun getPixelRowMinusOneReadsRowZero_Q_MAP_01() {
+        val g = gfx()
+        g.display.screen.set(5, 0, 0x2A)
+        assertEquals(0x2A, g.getPixel(5, -1))
+        assertEquals(g.getPixel(5, 0), g.getPixel(5, -1))
+    }
+
+    @Test
+    fun getPixelOutsideRowsOrBufferReadsZero() {
+        val g = gfx()
+        g.display.screen.clear(7)
+        assertEquals(0, g.getPixel(0, 200))
+        assertEquals(0, g.getPixel(0, -2))
+        assertEquals(0, g.getPixel(-1, 0))
+        assertEquals(0, g.getPixel(320, 199))
+        // offset rowTable(y) + x is linear: x = 320 on row 0 reads row 1, column 0
+        g.display.screen.set(0, 1, 3)
+        assertEquals(3, g.getPixel(320, 0))
+    }
+
+    @Test
+    fun putPixelUsesColourAndClip() {
+        val g = gfx()
+        clip(g, 2, 2, 5, 5)
+        g.ds.w16(0x9AFA, 0x4009) // low byte only
+        g.putPixel(1, 3)
+        g.putPixel(3, 6)
+        g.putPixel(3, 3)
+        assertEquals(mapOf((3 to 3) to 9), inked(g.display.screen))
+    }
+
+    @Test
+    fun saveToBackThenCopyBackRestoresScreen() {
+        val g = gfx()
+        for (i in g.display.screen.pixels.indices) g.display.screen.pixels[i] = (i * 7).toByte()
+        val before = g.display.screen.pixels.copyOf()
+        g.saveToBack(10, 20, 30, 40)
+        g.ds.w16(0x9AFA, 0x55)
+        g.fill(0, 0, 319, 199)
+        g.copyBack(10, 20, 30, 40)
+        for (y in 0 until 200) for (x in 0 until 320) {
+            val inside = x in 10..30 && y in 20..40
+            assertEquals(if (inside) before[y * 320 + x].toInt() and 0xFF else 0x55, g.display.screen.get(x, y))
+        }
+        assertEquals(0, g.display.back.get(9, 20))
+    }
+
+    @Test
+    fun targetBackRoutesFillToBack() {
+        val g = gfx()
+        g.ds.w16(0x9AFA, 6)
+        g.targetBack()
+        g.fill(0, 0, 1, 1)
+        assertEquals(rect(0, 0, 1, 1, 6), inked(g.display.back))
+        assertEquals(emptyMap(), inked(g.display.screen))
+        g.targetScreen()
+        g.fill(2, 2, 2, 2)
+        assertEquals(rect(2, 2, 2, 2, 6), inked(g.display.screen))
+    }
 }

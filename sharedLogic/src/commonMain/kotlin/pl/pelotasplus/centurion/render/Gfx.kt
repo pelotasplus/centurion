@@ -40,24 +40,61 @@ class Gfx(val ds: DsImage, val display: Display, val tables: PaletteTables) {
     }
 
     /** 017f:899C, nibble DS:9B69 & 0x0F, table DS:9B6A & 0x3F. */
-    fun text(s: String, x: Int, y: Int): Int = TextRenderer.draw(fb, font(), s, x, y, nibble(), tables, table())
+    fun text(s: String, x: Int, y: Int): Int = TextRenderer.draw(fb, font(), s, x, y, nibble(), tables, table(), clipRect())
 
     /** 017f:8BE4. */
-    fun textCentred(s: String, xc: Int, y: Int) = TextLayout.drawCentred(fb, font(), s, xc, y, nibble(), tables, table())
+    fun textCentred(s: String, xc: Int, y: Int) =
+        TextLayout.drawCentred(fb, font(), s, xc, y, nibble(), tables, table(), clipRect())
 
     /** 017f:8E62. */
-    fun sprite(p: Picture, x: Int, y: Int) = Blitter.draw(fb, p, x, y, tables)
+    fun sprite(p: Picture, x: Int, y: Int) = Blitter.draw(fb, p, x, y, tables, clip = clipRect())
+
+    /** DS:C0DA..C0E0 while DS:9B24 != 0, else unclipped. */
+    fun clipRect(): IntRect? =
+        if (ds.u16(0x9B24) == 0) null else IntRect(ds.s16(0xC0DA), ds.s16(0xC0DC), ds.s16(0xC0DE), ds.s16(0xC0E0))
+
+    /**
+     * 017f:83BD: offset = row table DS:AAD0[y] + x. DS:AACE (row -1) is 0, so y = -1 reads row 0 (Q-MAP-01);
+     * other rows outside 0..199 and offsets outside the buffer read 0.
+     */
+    fun getPixel(x: Int, y: Int): Int {
+        val row = when (y) { -1 -> 0; in 0 until fb.height -> y * fb.width; else -> return 0 }
+        val off = row + x
+        return if (off in fb.pixels.indices) fb.pixels[off].toInt() and 0xFF else 0
+    }
+
+    /** 017f:82DE: colour DS:9AFA low byte, clipped by [clipRect]. */
+    fun putPixel(x: Int, y: Int) {
+        val c = clipRect()
+        if (c != null && (x !in c.x1..c.x2 || y !in c.y1..c.y2)) return
+        fb.set(x, y, ds.u16(0x9AFA) and 0xFF)
+    }
+
+    /** 017f:67E4. */
+    fun targetBack() { display.target = display.back }
+
+    /** 017f:680F. */
+    fun targetScreen() { display.target = display.screen }
+
+    /** 017f:691B: inclusive screen -> back rectangle, pointer hidden around it. */
+    fun saveToBack(x1: Int, y1: Int, x2: Int, y2: Int) {
+        cursor?.push(false)
+        copyRect(display.screen, display.back, x1, y1, x2, y2)
+        cursor?.pop()
+    }
 
     /** 017f:6973: inclusive back -> screen rectangle, pointer hidden around it (1D55(0) / 1D8A). */
     fun copyBack(x1: Int, y1: Int, x2: Int, y2: Int) {
         cursor?.push(false)
-        val src = display.back
-        val dst = display.screen
+        copyRect(display.back, display.screen, x1, y1, x2, y2)
+        cursor?.pop()
+    }
+
+    private fun copyRect(src: Framebuffer, dst: Framebuffer, x1: Int, y1: Int, x2: Int, y2: Int) {
         val l = maxOf(x1, 0); val r = minOf(x2, dst.width - 1)
         if (l <= r) for (y in maxOf(y1, 0)..minOf(y2, dst.height - 1)) {
             src.pixels.copyInto(dst.pixels, y * dst.width + l, y * src.width + l, y * src.width + r + 1)
         }
-        cursor?.pop()
     }
 
     /** 017f:3134; [fill] 0xFFFF = no fill. Leaves DS:9AFA = 0x0F. */

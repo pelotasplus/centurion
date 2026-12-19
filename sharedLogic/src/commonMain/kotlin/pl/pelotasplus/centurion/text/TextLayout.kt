@@ -2,6 +2,7 @@ package pl.pelotasplus.centurion.text
 
 import pl.pelotasplus.centurion.picture.PaletteTables
 import pl.pelotasplus.centurion.render.Framebuffer
+import pl.pelotasplus.centurion.render.IntRect
 
 object TextLayout {
     /** 017f:8C58: sum of `width + extra`, stops at NUL or `\n`, skips bytes < 0x20 (and >= 0x80, signed compare). */
@@ -35,11 +36,11 @@ object TextLayout {
     /** 017f:8BE4: each line centred on [xCentre], y steps by height + leading. */
     fun drawCentred(
         fb: Framebuffer, font: Font, s: String, xCentre: Int, y: Int,
-        colorNibble: Int, tables: PaletteTables, tableIndex: Int,
+        colorNibble: Int, tables: PaletteTables, tableIndex: Int, clip: IntRect? = null,
     ) {
         var ly = y
         for (line in s.split('\n')) {
-            TextRenderer.draw(fb, font, line, xCentre - (measure(font, line) shr 1), ly, colorNibble, tables, tableIndex)
+            TextRenderer.draw(fb, font, line, xCentre - (measure(font, line) shr 1), ly, colorNibble, tables, tableIndex, clip)
             ly += font.height + font.leading
         }
     }
