@@ -89,7 +89,7 @@ class GameMachineTest {
         m.start { repeat(4) { nextTick(); m.keyboard.read().takeIf { it != 0 }?.let { seen += m.ticks to it } } }
         m.post(GameAction.Confirm); m.post(GameAction.Cancel)
         repeat(4) { m.tick() }
-        assertEquals(listOf(0L to 0x0D, 1L to 0x1B), seen)
+        assertEquals(listOf(1L to 0x0D, 2L to 0x1B), seen)
     }
 
     @Test

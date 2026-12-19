@@ -49,8 +49,8 @@ class GameMachine(val ds: DsImage, val assets: BootAssets, val music: MusicSink 
         move = null
         events.removeFirstOrNull()?.let(injector::apply)
         timer.tick()
-        scheduler.tick(1)
         ticks++
+        scheduler.tick(1)
     }
 
     fun start(script: suspend GameScheduler.() -> Unit) = scheduler.start(script)

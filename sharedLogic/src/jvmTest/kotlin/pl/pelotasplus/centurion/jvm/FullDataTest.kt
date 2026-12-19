@@ -2,6 +2,7 @@ package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.archive.Archive
 import pl.pelotasplus.centurion.archive.BlockCodec
+import pl.pelotasplus.centurion.boot.GameAssets
 import pl.pelotasplus.centurion.data.GameDataLoader
 import pl.pelotasplus.centurion.data.GameDataManifest
 import pl.pelotasplus.centurion.data.LoadResult
@@ -146,6 +147,18 @@ class FullDataTest {
         val result = GameDataLoader.validate(TestData.source(dir))
         val ready = assertIs<LoadResult.Ready>(result, (result as? LoadResult.Invalid)?.message)
         assertEquals(GameDataManifest.required.map { it.name }.toSet(), ready.files.keys)
+    }
+
+    @Test
+    fun bootAssetsLoad() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val a = GameAssets.boot(assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir))))
+        assertEquals(750, a.cmap.size)
+        assertEquals(1320, a.places.size)
+        assertEquals(320 to 200, a.romulus.width to a.romulus.height)
+        assertEquals(313 to 51, a.title.width to a.title.height)
+        assertEquals(64000, a.world.pixels.size)
+        assertEquals(listOf(4, 14, 4), listOf(a.mmenu.size, a.init.size, a.init2.size))
     }
 
     @Test
