@@ -53,7 +53,7 @@ tasks.withType<Test>().configureEach {
     }
     inputs.property("centurionReDir", centurionReDir)
     centurionReDir.get().takeIf { it.isNotBlank() }?.let {
-        inputs.files("$it/captures/slice67").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("centurionCaptures")
+        inputs.files("$it/captures/slice66", "$it/captures/slice67").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("centurionCaptures")
     }
     inputs.dir(goldenDir).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("golden")
     systemProperty("centurion.golden.dir", goldenDir.absolutePath)
