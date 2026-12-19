@@ -157,6 +157,18 @@ class OverlayStateTest {
     }
 
     @Test
+    fun fieldEditsAreClampedToPrintableAsciiAndLineLength() {
+        // Dead key / non-ASCII: dropped by ActionInjector, so it must never reach the field (would turn into a Backspace later).
+        assertEquals(TextFieldValue("Rom", TextRange(3)), sanitizeFieldEdit(TextFieldValue("Rom\u00B4", TextRange(4), composition = TextRange(3, 4))))
+        assertEquals(emptyList(), textEntryActions("Rom", sanitizeFieldEdit(TextFieldValue("Rom\u00B4", TextRange(4))).text))
+        // Paste is bounded to readLine's 20 chars: no multi-second queue stall.
+        assertEquals("a".repeat(MAX_FIELD_CHARS), sanitizeFieldEdit(TextFieldValue("a".repeat(1000))).text)
+        // Clean edits pass through untouched (selection/composition kept).
+        val ok = TextFieldValue("ab", TextRange(1), composition = TextRange(0, 2))
+        assertEquals(ok, sanitizeFieldEdit(ok))
+    }
+
+    @Test
     fun fieldEditsWhilePausedAreDropped() {
         val state = shell(touch = true)
         val s = session()

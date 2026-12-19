@@ -125,7 +125,14 @@ private fun Shell(state: ShellState, session: GameSession, pointerIcon: PointerI
     }
     val buttons = remember(session) { PointerButtons() }
     // Paused sessions release held buttons; releases missed meanwhile must not swallow the next press.
-    LaunchedEffect(session, session.paused) { if (session.paused) buttons.clear() }
+    // Pausing disables the field, which drops focus entirely: hand it back to the shell so Pause/F-keys still work.
+    LaunchedEffect(session, session.paused) {
+        if (session.paused) {
+            buttons.clear()
+            textFocused = false
+            focus.requestFocus()
+        }
+    }
 
     fun onKey(e: KeyEvent): Boolean {
         val pressed = when (e.type) {

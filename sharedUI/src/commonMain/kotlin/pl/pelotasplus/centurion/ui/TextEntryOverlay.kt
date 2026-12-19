@@ -36,6 +36,15 @@ fun textEntryActions(old: String, new: String): List<GameAction> {
     return List(old.length - common) { GameAction.Backspace } + new.drop(common).map { GameAction.Char(it.code) }
 }
 
+/** readLine's maxChars on the copy-protection question (QuestionScreen). */
+const val MAX_FIELD_CHARS = 20
+
+/** Only what the game can take: printable ASCII (others are dropped by ActionInjector and would desync) and a bounded paste. */
+fun sanitizeFieldEdit(v: TextFieldValue): TextFieldValue {
+    val clean = v.text.filter { it.code in 0x20..0x7E }.take(MAX_FIELD_CHARS)
+    return if (clean == v.text) v else TextFieldValue(clean, TextRange(clean.length))
+}
+
 /** The game's line is the truth: once queued input has drained, snap to it (caret at end); never mid-IME-composition. */
 fun reconcileField(field: TextFieldValue, game: String?, idle: Boolean): TextFieldValue =
     if (!idle || game == null || field.composition != null || field.text == game) field
@@ -68,7 +77,8 @@ fun TextEntryOverlay(
     LaunchedEffect(frame) { field = reconcileField(field, m.lineInput, m.inputIdle) }
     TextField(
         value = field,
-        onValueChange = { v ->
+        onValueChange = { raw ->
+            val v = sanitizeFieldEdit(raw)
             textEntryActions(field.text, v.text).forEach(session::post)
             field = v
         },
