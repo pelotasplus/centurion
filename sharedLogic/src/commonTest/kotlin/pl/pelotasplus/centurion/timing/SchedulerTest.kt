@@ -1,8 +1,5 @@
-@file:Suppress("DEPRECATION")
-
 package pl.pelotasplus.centurion.timing
 
-import pl.pelotasplus.centurion.input.GameAction
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
@@ -94,43 +91,6 @@ class SchedulerTest {
     // --- GameScheduler ---
 
     @Test
-    fun actionInputRoundTrips() {
-        val s = GameScheduler()
-        var got: GameInput? = null
-        s.start { got = awaitInput() }
-        s.submit(GameInput.Action(GameAction.Confirm))
-        assertEquals(GameInput.Action(GameAction.Confirm), got)
-        assertTrue(s.isFinished)
-    }
-
-    @Test
-    fun scriptRunsWaitsAndConsumesInput() {
-        val log = mutableListOf<String>()
-        val s = GameScheduler()
-        var got: GameInput? = null
-        s.start {
-            log += "A"
-            waitTicks(2)
-            log += "B"
-            got = awaitInput()
-            log += "C"
-        }
-        assertEquals(listOf("A"), log)
-        s.tick(1)
-        assertEquals(listOf("A"), log)
-        s.tick(1)
-        assertEquals(listOf("A", "B"), log)
-        assertTrue(s.isWaitingForInput())
-        assertFalse(s.isFinished)
-        s.submit(GameInput.Key(1))
-        assertEquals(listOf("A", "B", "C"), log)
-        assertEquals(GameInput.Key(1), got)
-        assertTrue(s.isFinished)
-        assertFalse(s.isWaitingForInput())
-        assertEquals(2L, s.currentTick)
-    }
-
-    @Test
     fun waitTicksZeroDoesNotSuspend() {
         val log = mutableListOf<String>()
         val s = GameScheduler()
@@ -195,43 +155,6 @@ class SchedulerTest {
     }
 
     @Test
-    fun inputSubmittedBeforeAwaitIsQueuedFifo() {
-        val got = mutableListOf<GameInput>()
-        val s = GameScheduler()
-        s.submit(GameInput.Key(1)) // before start
-        s.start {
-            waitTicks(1)
-            repeat(3) { got += awaitInput() }
-        }
-        s.submit(GameInput.Key(2)) // while waiting on ticks
-        assertTrue(got.isEmpty())
-        s.tick()
-        assertEquals(listOf<GameInput>(GameInput.Key(1), GameInput.Key(2)), got)
-        assertTrue(s.isWaitingForInput())
-        s.submit(GameInput.Key(3))
-        assertEquals(listOf<GameInput>(GameInput.Key(1), GameInput.Key(2), GameInput.Key(3)), got)
-        assertTrue(s.isFinished)
-    }
-
-    @Test
-    fun ticksDoNotResumeInputWaiter() {
-        val s = GameScheduler()
-        s.start { awaitInput() }
-        s.tick(10)
-        assertTrue(s.isWaitingForInput())
-        assertFalse(s.isFinished)
-    }
-
-    @Test
-    fun submitAfterFinishedIsIgnored() {
-        val s = GameScheduler()
-        s.start { }
-        assertTrue(s.isFinished)
-        s.submit(GameInput.Key(9))
-        assertTrue(s.isFinished)
-    }
-
-    @Test
     fun startTwiceThrows() {
         val s = GameScheduler()
         s.start { waitTicks(1) }
@@ -252,14 +175,14 @@ class SchedulerTest {
     }
 
     @Test
-    fun throwingScriptRethrowsFromStartAndSubmit() {
+    fun throwingScriptRethrowsFromStartAndTick() {
         val s1 = GameScheduler()
         assertFailsWith<IllegalArgumentException> { s1.start { throw IllegalArgumentException("x") } }
         assertTrue(s1.isFinished)
 
         val s2 = GameScheduler()
-        s2.start { awaitInput(); throw IllegalArgumentException("y") }
-        assertFailsWith<IllegalArgumentException> { s2.submit(GameInput.Key(0)) }
+        s2.start { waitTicks(1); throw IllegalArgumentException("y") }
+        assertFailsWith<IllegalArgumentException> { s2.tick() }
         assertTrue(s2.isFinished)
     }
 
@@ -269,7 +192,7 @@ class SchedulerTest {
         val caught = mutableListOf<Throwable>()
         s.start {
             runCatching { tick() }.exceptionOrNull()?.let { caught += it }
-            runCatching { submit(GameInput.Key(1)) }.exceptionOrNull()?.let { caught += it }
+            runCatching { start { } }.exceptionOrNull()?.let { caught += it }
             waitTicks(1)
         }
         assertEquals(2, caught.size)

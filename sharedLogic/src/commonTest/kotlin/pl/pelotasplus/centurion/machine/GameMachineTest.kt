@@ -5,10 +5,12 @@ import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.Rng
+import pl.pelotasplus.centurion.timing.GameScheduler
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -124,35 +126,27 @@ class GameMachineTest {
         assertEquals(1, m.ds.u16(0xB2))
     }
 
-    private fun replay(posts: Map<Long, List<GameAction>>): GameMachine = machine().apply {
-        context = InputContext.Attract
-        start {
+    @Test
+    fun replayIsDeterministic() {
+        val make = { machine().apply { context = InputContext.Attract } }
+        val script: suspend GameScheduler.(GameMachine) -> Unit = { m ->
             while (true) {
                 nextTick()
-                val k = keyboard.read()
+                val k = m.keyboard.read()
                 if (k != 0) {
-                    gfx.ds.w16(0x9AFA, rng.next(250))
-                    gfx.fill(k, k, k + rng.next(40), k + 20)
+                    m.gfx.ds.w16(0x9AFA, m.rng.next(250))
+                    m.gfx.fill(k, k, k + m.rng.next(40), k + 20)
                 }
             }
         }
-        repeat(40) { t -> posts[t.toLong()]?.forEach(::post); tick() }
-    }
-
-    @Test
-    fun replayIsDeterministic() {
-        val posts = mapOf(
-            2L to listOf(GameAction.Char('a'.code), GameAction.Confirm),
-            7L to listOf(GameAction.PointerMove(100, 50), GameAction.PointerButton(1, true)),
-            9L to listOf(GameAction.PointerButton(1, false), GameAction.Char('z'.code)),
+        val log = listOf(
+            3L to GameAction.Char('a'.code), 3L to GameAction.Confirm,
+            8L to GameAction.PointerMove(100, 50), 8L to GameAction.PointerButton(1, true),
+            10L to GameAction.PointerButton(1, false), 10L to GameAction.Char('z'.code),
         )
-        val a = replay(posts)
-        val b = replay(posts)
-        assertTrue(a.ds.bytes.contentEquals(b.ds.bytes))
-        assertContentEquals(a.display.screen.pixels, b.display.screen.pixels)
-        assertEquals(a.rng.state(), b.rng.state())
-        val c = replay(posts + (3L to listOf(GameAction.Confirm)))
-        assertFalse(a.ds.bytes.contentEquals(c.ds.bytes))
+        val a = runReplay(make, script, log, 40).snapshot()
+        assertEquals(a, runReplay(make, script, log, 40).snapshot())
+        assertNotEquals(a, runReplay(make, script, log + (4L to GameAction.Confirm), 40).snapshot())
     }
 
     @Test

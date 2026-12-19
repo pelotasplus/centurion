@@ -15,8 +15,9 @@ import pl.pelotasplus.centurion.state.Rng
 import pl.pelotasplus.centurion.timing.GameScheduler
 
 /**
- * Composition root. Input reaches the DS-backed PC models only in [tick]: at most one queued
- * key/button action per tick, the latest pointer move always; a replay is `(tick, GameAction)` pairs.
+ * Composition root. Input reaches the DS-backed PC models only in [tick], in this order: the last
+ * posted `PointerMove`, then one queued key/button action, then `timer.tick`, then the scheduler.
+ * A press and release are separate actions, so a tap is never dropped. A replay is `(tick, GameAction)` pairs.
  */
 class GameMachine(val ds: DsImage, val assets: BootAssets, val music: MusicSink = MusicSink.None) {
     val rng = Rng(ds)
