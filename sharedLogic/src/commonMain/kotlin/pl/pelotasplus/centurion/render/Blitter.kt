@@ -4,7 +4,9 @@ import pl.pelotasplus.centurion.picture.PaletteTables
 import pl.pelotasplus.centurion.picture.Picture
 
 /** Inclusive clip rectangle (DS:C0DA..C0E0 layout). */
-data class IntRect(val x1: Int, val y1: Int, val x2: Int, val y2: Int)
+data class IntRect(val x1: Int, val y1: Int, val x2: Int, val y2: Int) {
+    fun contains(x: Int, y: Int) = x in x1..x2 && y in y1..y2
+}
 
 object Blitter {
     /**
@@ -15,8 +17,10 @@ object Blitter {
         if (picture.width <= 0 || picture.height <= 0) return
         val left = xDraw.toLong() - picture.hotX
         val top = yDraw.toLong() - picture.hotY
-        val xl = maxOf(0, clip?.x1 ?: 0).toLong(); val xr = minOf(fb.width - 1, clip?.x2 ?: Int.MAX_VALUE).toLong()
-        val yt = maxOf(0, clip?.y1 ?: 0).toLong(); val yb = minOf(fb.height - 1, clip?.y2 ?: Int.MAX_VALUE).toLong()
+        val xl = maxOf(0, clip?.x1 ?: 0).toLong()
+        val xr = minOf(fb.width - 1, clip?.x2 ?: Int.MAX_VALUE).toLong()
+        val yt = maxOf(0, clip?.y1 ?: 0).toLong()
+        val yb = minOf(fb.height - 1, clip?.y2 ?: Int.MAX_VALUE).toLong()
         val c0 = (xl - left).coerceIn(0L, picture.width.toLong()).toInt()
         val c1 = (xr + 1 - left).coerceIn(0L, picture.width.toLong()).toInt()
         val r0 = (yt - top).coerceIn(0L, picture.height.toLong()).toInt()

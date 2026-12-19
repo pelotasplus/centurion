@@ -63,11 +63,11 @@ class Gfx(val ds: DsImage, val display: Display, val tables: PaletteTables) {
         return if (off in fb.pixels.indices) fb.pixels[off].toInt() and 0xFF else 0
     }
 
-    /** 017f:82DE: colour DS:9AFA low byte, clipped by [clipRect]. */
+    /** 017f:82DE, clipped by [clipRect]; VGA path exe_code:832A: DS:9AFA high byte 0x40 XORs the low byte, else stores it. */
     fun putPixel(x: Int, y: Int) {
-        val c = clipRect()
-        if (c != null && (x !in c.x1..c.x2 || y !in c.y1..c.y2)) return
-        fb.set(x, y, ds.u16(0x9AFA) and 0xFF)
+        if (clipRect()?.contains(x, y) == false) return
+        val c = ds.u16(0x9AFA)
+        fb.set(x, y, if (c shr 8 == 0x40) fb.get(x, y) xor (c and 0xFF) else c and 0xFF)
     }
 
     /** 017f:67E4. */

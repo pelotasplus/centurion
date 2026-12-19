@@ -30,7 +30,7 @@ object TextRenderer {
                 for (c in 0 until minOf(w, font.rowBits)) {
                     if (bits and (1 shl (font.rowBits - 1 - c)) == 0) continue
                     val px = cx + c; val py = top + r
-                    if (clip == null || (px in clip.x1..clip.x2 && py in clip.y1..clip.y2)) fb.set(px, py, color)
+                    if (clip == null || clip.contains(px, py)) fb.set(px, py, color)
                 }
             }
             cx += w + font.extra

@@ -264,11 +264,15 @@ class GfxTest {
     fun putPixelUsesColourAndClip() {
         val g = gfx()
         clip(g, 2, 2, 5, 5)
-        g.ds.w16(0x9AFA, 0x4009) // low byte only
+        g.display.screen.set(3, 3, 0x0F)
+        g.display.screen.set(4, 4, 0x0F)
+        g.ds.w16(0x9AFA, 0x4009) // 832A: high byte 0x40 -> xor es:[di], al
         g.putPixel(1, 3)
         g.putPixel(3, 6)
         g.putPixel(3, 3)
-        assertEquals(mapOf((3 to 3) to 9), inked(g.display.screen))
+        g.ds.w16(0x9AFA, 0x2009) // other high byte -> mov es:[di], al
+        g.putPixel(4, 4)
+        assertEquals(mapOf((3 to 3) to 0x06, (4 to 4) to 9), inked(g.display.screen))
     }
 
     @Test
