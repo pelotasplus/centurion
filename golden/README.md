@@ -85,11 +85,12 @@ Fine Tuning's area menu `DS:05DC` has no capture; `ControlMenuGoldenTest.fineTun
 
 ## City screen, lists, money (Plan 3b)
 
-Tests: filled in by the tasks that add the goldens. Run with `CENTURION_DATA_DIR=<game dir>`; DS cross-checks also need
+Tests: `PanelGoldenTest` (helpers in `PanelTestKit.kt`). Run with `CENTURION_DATA_DIR=<game dir>`; DS cross-checks also need
 `CENTURION_RE_DIR=<RE repo>`.
 
 | golden | source | stop / seed | compared through |
 |---|---|---|---|
+| `legions-L` | raw shot `captures/slice15/screens/05-legions-L-raw.png` (copied byte for byte, RGBA, alpha 255); DS `slice15/panels/legions-L.bin` (`A6AE` 1, `A6AF` 1, `A6A2[0]` 0) | as `map-new`, pointer moved to (155,92), 'L' (`359B`), `4280`: box (2,76)-(317,123), pointer hidden (`1D55(0)`). `tools/panel.py legions` 15,168/15,168 in (2,76)-(317,123); outside the box 05 differs from `02-map-new` only in the pointer box (125,114) (32 px, all in (125,124)-(135,129)) | DAC |
 
 Rows are added by Plan 3b Tasks 4–7, 9, 12 and 13.
 
