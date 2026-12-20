@@ -32,7 +32,7 @@ suspend fun GameScheduler.italiaPanel(m: GameMachine, hooks: StrategicHooks) {
                 MENU_ESC, 6 -> exit = true
                 0 -> exit = legionCommand(m)
                 1 -> tribute(m, 0)
-                2 -> if (italiaGames(m)) italiaScreen(m)
+                2 -> if (italiaGames(m, hooks)) italiaScreen(m)
                 3 -> buildFleet(m, 0)
                 4 -> tributePolicy(m)
                 5 -> showProvinceList(m)
@@ -131,9 +131,3 @@ suspend fun GameScheduler.plunder(m: GameMachine, p: Int, legionSeen: Boolean): 
     m.gfx.unlightItem(d, PLUNDER_ITEM)
     return seen
 }
-
-// Stub until Task 12 lands.
-
-/** `3457` (T12): true when the screen must be redrawn. */
-@Suppress("UNUSED_PARAMETER", "RedundantSuspendModifier")
-private suspend fun GameScheduler.italiaGames(m: GameMachine): Boolean = false

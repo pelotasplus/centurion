@@ -395,6 +395,25 @@ class PanelGoldenTest {
         m.checkGolden("city-italia")
     }
 
+    /**
+     * slice15 10-hold-games: Italia, 'h' -> `3457`: `1D55(0)`, `5614(15C2, 1)`, waiting in `54C8(15C2, 0)` with the
+     * pointer at (145,117), push depth 3 (`7366`, `3457`, `54C8`).
+     */
+    @Test
+    fun gamesItalia() {
+        val r = mapLoop() ?: return
+        val m = r.m
+        m.click(145, 117)
+        m.char('h')
+        assertTrue(m.cursor.visible)
+        assertEquals(listOf(0xFFFF, 3), listOf(m.ds.u16(0x686), m.ds.u8(0x68A)))
+        m.checkGolden("games-italia")
+        capture("slice15/panels/hold-games.bin")?.let { cap ->
+            assertEquals(cap.u16(0xB6) to cap.u16(0xB8), m.ds.u16(0xB6) to m.ds.u16(0xB8))
+            assertEquals(listOf(cap.u16(0x686), cap.u8(0x68A)), listOf(m.ds.u16(0x686), m.ds.u8(0x68A)))
+        }
+    }
+
     /** Kit check: [assertBox] accepts the `59D4` box on screen and rejects another text's. */
     @Test
     fun assertBoxMatchesMessageBox() {

@@ -58,3 +58,14 @@ fun GameState.spectacle(p: Int, kind: Int) {
         ds.w8(DEMAND_PROVINCE, 0)
     }
 }
+
+/** The amphitheatre (u16, 0 = none) and `DS:15D2` (u16), both set to FFFF when it is bought. */
+internal const val AMPHITHEATRE = 0x154A
+private const val AMPHITHEATRE_15D2 = 0x15D2
+
+/** `017f:34CB..34D6`, "Spend 50 Talents?" yes: word treasury -= 0x32, `15D2` = `154A` = FFFF. */
+fun GameState.buyAmphitheatre() {
+    treasury = (treasury - 0x32) and 0xFFFF
+    ds.w16(AMPHITHEATRE_15D2, 0xFFFF)
+    ds.w16(AMPHITHEATRE, 0xFFFF)
+}

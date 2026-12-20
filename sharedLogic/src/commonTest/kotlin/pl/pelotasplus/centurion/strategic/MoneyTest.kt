@@ -118,4 +118,14 @@ class MoneyTest {
         val miss = games(40, ed6 = p + 1).also { it.spectacle(p, 0) }
         assertEquals(0x1234 to p + 1, miss.ds.u16(0x0EDA) to miss.ds.u8(0x0ED6))
     }
+
+    /** `34CB..34D6`: word treasury - 0x32, then `15D2` = `154A` = 0xFFFF; neighbours untouched. */
+    @Test
+    fun buyAmphitheatre() {
+        val s = GameState(DsImage(ByteArray(0x10000)))
+        s.treasury = 60
+        s.ds.w16(0x154C, 0x1234)
+        s.buyAmphitheatre()
+        assertEquals(listOf(10, 0xFFFF, 0xFFFF, 0x1234), listOf(s.treasury, s.ds.u16(0x154A), s.ds.u16(0x15D2), s.ds.u16(0x154C)))
+    }
 }

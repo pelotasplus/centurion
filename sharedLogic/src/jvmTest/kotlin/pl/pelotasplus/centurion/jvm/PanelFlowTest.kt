@@ -2,6 +2,7 @@ package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.render.toArgb
+import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.cstr
@@ -28,9 +29,10 @@ import kotlin.test.assertTrue
 class PanelFlowTest {
     private class Flow(val r: MapRun, val hooks: RecordingHooks, val done: () -> Boolean)
 
-    private fun italia(hooks: RecordingHooks = RecordingHooks()): Flow? {
+    private fun italia(hooks: RecordingHooks = RecordingHooks(), setup: (MapRun) -> Unit = {}): Flow? {
         var done = false
         val r = mapHandoff { run ->
+            setup(run)
             waitInput(run.m)
             italiaPanel(run.m, hooks)
             done = true
@@ -401,5 +403,226 @@ class PanelFlowTest {
         m.click(75, 75)
         assertEquals(listOf(135, 41, 10, 0, 0x10, eda), listOf(s.treasury, s.unrest(4), m.ds.u8(0x0ED5), m.ds.u8(0x0ED6), m.ds.u16(0xC100), m.ds.u16(0x0EDA)))
         f.assertBackInPanel()
+    }
+
+    /** map-new: turn `634C` 0, `154A` 0, `154C` = `154E` = FFFF; [treasury] and [poke] on top. */
+    private fun games(treasury: Int, poke: (GameMachine) -> Unit = {}): Flow? = italia { run ->
+        capture("slice15/panels/map-new.bin")?.let { cap ->
+            assertEquals(listOf(0, 0, 0xFFFF, 0xFFFF), listOf(cap.u16(0x634C), cap.u16(0x154A), cap.u16(0x154C), cap.u16(0x154E)))
+        }
+        assertEquals(listOf(0, 0, 0xFFFF, 0xFFFF), listOf(run.m.ds.u16(0x634C), run.m.ds.u16(0x154A), run.m.ds.u16(0x154C), run.m.ds.u16(0x154E)))
+        GameState(run.m.ds).treasury = treasury
+        poke(run.m)
+    }
+
+    /** Back in `7366`'s `54C8(5A30)`: 'b' is Build Fleet (`73E5`). */
+    private fun Flow.assertBackInItalia(before: List<String> = emptyList()) {
+        r.m.char('b')
+        assertEquals(before + "buildFleet(0)", hooks.calls)
+        assertFalse(done())
+    }
+
+    /**
+     * A refusal: 'h', [keys], the `59D4([box])` box (depth 3: `7366`, `3457`, `59D4` `1D55(0)`) with nothing written; a
+     * click -> `585B(15C2, di, 0)`, back in Italia.
+     */
+    private fun Flow.refused(box: Int, vararg keys: Char) {
+        val m = r.m
+        val saved = SaveChunks.gather(m.ds)
+        m.char('h')
+        keys.forEach { m.char(it) }
+        m.assertBox(m.ds.cstr(box))
+        assertEquals(3, m.ds.u8(0x68A))
+        m.click(75, 75)
+        assertContentEquals(saved, SaveChunks.gather(m.ds))
+        assertEquals(emptyList(), hooks.calls)
+        assertBackInItalia()
+    }
+
+    /**
+     * A show or race ran: the hook, then `7380` redraws `7411` + `5A30`: the screen as before 'h', no `15C2` left. With
+     * [paid] the talents differ, so only `15C2`'s rect is compared.
+     */
+    private fun Flow.ran(hook: String, vararg keys: Char, paid: Boolean = false) {
+        val m = r.m
+        val screen = m.display.screen.pixels.copyOf()
+        m.char('h')
+        keys.forEach { m.char(it) }
+        assertEquals(listOf(hook), hooks.calls)
+        if (!paid) {
+            assertContentEquals(screen, m.display.screen.pixels)
+        } else {
+            val d = MenuDesc(m.ds, 0x15C2)
+            for (y in d.y1..d.y2) for (x in d.x1..d.x2) assertEquals(screen[y * 320 + x], m.display.screen.pixels[y * 320 + x], "$x,$y")
+        }
+        assertEquals(2, m.ds.u8(0x68A))
+        assertBackInItalia(listOf(hook))
+    }
+
+    /** `3493 cmp [634A], 5` / `jb`: treasury 4 -> `59D4(15F3)`. */
+    @Test
+    fun italiaRaceTooPoor() {
+        val f = games(4) ?: return
+        assertEquals("You cannot afford to\nenter a chariot race.", f.r.m.ds.cstr(0x15F3))
+        f.refused(0x15F3, 'r')
+    }
+
+    /** `3481..348A`: `154E` == turn is tested first: treasury 4 still gets `15DC`. */
+    @Test
+    fun italiaRaceOncePerTurn() {
+        val f = games(4) { it.ds.w16(0x154E, 0) } ?: return
+        assertEquals("Only One Race Per Turn", f.r.m.ds.cstr(0x15DC))
+        f.refused(0x15DC, 'r')
+    }
+
+    /** Treasury 5 is not below 5 (`jb`): `349A 1E21` + `B0AA` (the race hook), `34F8` si = FFFF. */
+    @Test
+    fun italiaRace() {
+        val f = games(5) ?: return
+        f.ran("race", 'r')
+        assertEquals(5, GameState(f.r.m.ds).treasury)
+    }
+
+    /** `34AD cmp [634A], 32h` / `jnb`: no amphitheatre, treasury 49 -> `59D4(161E)`. */
+    @Test
+    fun italiaShowCannotAfford() {
+        val f = games(49) ?: return
+        assertEquals("You need an amphitheatre\nand cannot afford one.", f.r.m.ds.cstr(0x161E))
+        f.refused(0x161E, 'g')
+    }
+
+    /**
+     * `34B9..34E2`: treasury 50, `55FF(15C2)`, `5C20(164E)` (depth 4: `7366`, `3457`, `5C20`, `54C8`), 'n' -> `55EA(15C2)`
+     * (active FFFF again), nothing written.
+     */
+    @Test
+    fun italiaShowNo() {
+        val f = games(50) ?: return
+        val m = f.r.m
+        val d = MenuDesc(m.ds, 0x15C2)
+        assertEquals("You need an amphitheatre.\nSpend 50 Talents?", m.ds.cstr(0x164E))
+        val saved = SaveChunks.gather(m.ds)
+        m.char('h')
+        m.char('g')
+        assertEquals(0, d.active)
+        assertEquals(4, m.ds.u8(0x68A))
+        m.char('n')
+        assertEquals(0xFFFF, d.active)
+        assertContentEquals(saved, SaveChunks.gather(m.ds))
+        assertEquals(emptyList(), f.hooks.calls)
+        f.assertBackInItalia()
+    }
+
+    /** 'y': `34CB..34D6` treasury 50 - 50, `15D2` = `154A` = FFFF (15D2 poked 0 to see it), then the show hook. */
+    @Test
+    fun italiaShowBuy() {
+        val f = games(50) { it.ds.w16(0x15D2, 0) } ?: return
+        val m = f.r.m
+        f.ran("gladiatorShow", 'g', 'y', paid = true)
+        assertEquals(listOf(0, 0xFFFF, 0xFFFF), listOf(GameState(m.ds).treasury, m.ds.u16(0x154A), m.ds.u16(0x15D2)))
+    }
+
+    /** `34E4..34ED`: amphitheatre, `154C` == turn -> `59D4(167A)`, treasury 4 not looked at. */
+    @Test
+    fun italiaShowOncePerTurn() {
+        val f = games(4) { it.ds.w16(0x154A, 0xFFFF); it.ds.w16(0x154C, 0) } ?: return
+        assertEquals("Only One Show Per Turn", f.r.m.ds.cstr(0x167A))
+        f.refused(0x167A, 'g')
+    }
+
+    /** `34EB jnz 34F2`: amphitheatre, `154C` != turn -> the show, treasury 4 kept. */
+    @Test
+    fun italiaShow() {
+        val f = games(4) { it.ds.w16(0x154A, 0xFFFF) } ?: return
+        f.ran("gladiatorShow", 'g')
+        assertEquals(4, GameState(f.r.m.ds).treasury)
+    }
+
+    /** `347F` Esc (di 0xFF) -> `34FB`: `585B(15C2, FF, 0)` draws nothing; back in `54C8(5A30)`, nothing written. */
+    @Test
+    fun italiaGamesEsc() {
+        val f = games(20) ?: return
+        val m = f.r.m
+        val saved = SaveChunks.gather(m.ds)
+        m.char('h')
+        m.esc()
+        assertContentEquals(saved, SaveChunks.gather(m.ds))
+        assertEquals(emptyList(), f.hooks.calls)
+        f.assertBackInItalia()
+    }
+
+    /** `ENTER_BYTES` of `tools/arena.py` (`154A..154D`, `15D2/3`, `634A/B`). */
+    private val enterBytes = listOf(0x154A, 0x154B, 0x154C, 0x154D, 0x15D2, 0x15D3, 0x634A, 0x634B)
+
+    /**
+     * A slice19/amph vector (`tools/proofs.py` arena-enter-*): map-new, then `154A..154F`, `15D2/3`, `634A..634D`
+     * from [before]; Italia (click (145,117)), 'h', [keys]. [shows] collects the bytes at the show hook.
+     */
+    private fun amph(before: DsImage, shows: MutableList<List<Int>>, vararg keys: Char): GameMachine? {
+        val hooks = object : GameHooks() {
+            override suspend fun GameScheduler.gladiatorShow(m: GameMachine) {
+                shows += enterBytes.map { m.ds.u8(it) }
+            }
+        }
+        val r = mapLoop(hooks = hooks) { run ->
+            for (a in (0x154A..0x154F) + (0x15D2..0x15D3) + (0x634A..0x634D)) run.m.ds.w8(a, before.u8(a))
+        } ?: return null
+        r.m.click(145, 117)
+        r.m.char('h')
+        keys.forEach { r.m.char(it) }
+        return r.m
+    }
+
+    private fun GameMachine.assertEnter(after: DsImage) =
+        assertEquals(enterBytes.map { after.u8(it) }, enterBytes.map { ds.u8(it) })
+
+    /** before-poor (`154A` 0, treasury 40) -> the `161E` box as cannot-afford-raw; after-poor. */
+    @Test
+    fun amphCannotAfford() {
+        val before = capture("slice19/amph/before-poor.bin") ?: return
+        val shows = mutableListOf<List<Int>>()
+        val m = amph(before, shows, 'g') ?: return
+        assertEquals(0 to 40, before.u16(0x154A) to before.u16(0x634A))
+        m.assertBox(m.ds.cstr(0x161E))
+        m.checkGoldenRect("amph-cannot-afford", 94, 76, 224, 122)
+        m.click(75, 75)
+        m.assertEnter(capture("slice19/amph/after-poor.bin")!!)
+        assertEquals(emptyList(), shows)
+    }
+
+    /** before-buy (`154A` 0, treasury 60), 'n' -> after-no. */
+    @Test
+    fun amphNo() {
+        val before = capture("slice19/amph/before-buy.bin") ?: return
+        val shows = mutableListOf<List<Int>>()
+        val m = amph(before, shows, 'g', 'n') ?: return
+        assertEquals(0 to 60, before.u16(0x154A) to before.u16(0x634A))
+        m.assertEnter(capture("slice19/amph/after-no.bin")!!)
+        assertEquals(emptyList(), shows)
+    }
+
+    /** before-yes (`154A` 0, treasury 60), 'y' -> at the show (ov3:B0E0) the bytes are entry.bin's. */
+    @Test
+    fun amphBuy() {
+        val before = capture("slice19/amph/before-yes.bin") ?: return
+        val entry = capture("slice19/amph/entry.bin")!!
+        val shows = mutableListOf<List<Int>>()
+        amph(before, shows, 'g', 'y') ?: return
+        assertEquals(10, entry.u16(0x634A))
+        assertEquals(listOf(enterBytes.map { entry.u8(it) }), shows)
+    }
+
+    /** before-once (`154A` FFFF, `154C` = turn 79) -> the `167A` box as one-show-raw; after-once. */
+    @Test
+    fun amphOnce() {
+        val before = capture("slice19/amph/before-once.bin") ?: return
+        val shows = mutableListOf<List<Int>>()
+        val m = amph(before, shows, 'g') ?: return
+        assertEquals(listOf(0xFFFF, 79, 79), listOf(before.u16(0x154A), before.u16(0x154C), before.u16(0x634C)))
+        m.assertBox(m.ds.cstr(0x167A))
+        m.checkGoldenRect("amph-one-show", 99, 81, 219, 117)
+        m.click(75, 75)
+        m.assertEnter(capture("slice19/amph/after-once.bin")!!)
+        assertEquals(emptyList(), shows)
     }
 }
