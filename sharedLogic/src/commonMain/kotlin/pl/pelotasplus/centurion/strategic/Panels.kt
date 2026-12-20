@@ -95,15 +95,7 @@ suspend fun GameScheduler.provincePanel(m: GameMachine, p: Int, hooks: Strategic
     m.cursor.pop()
 }
 
-// Stubs until Tasks 9-12 land.
-
-/** `7CE0(p)` (T9). */
-@Suppress("UNUSED_PARAMETER", "RedundantSuspendModifier")
-private suspend fun GameScheduler.tribute(m: GameMachine, p: Int) {}
-
-/** `7D42` (T9). */
-@Suppress("UNUSED_PARAMETER", "RedundantSuspendModifier")
-private suspend fun GameScheduler.tributePolicy(m: GameMachine) {}
+// Stubs until Tasks 10-12 land.
 
 /** `6DB2..6EC1` (T10): returns the new `[bp-8]`. */
 @Suppress("UNUSED_PARAMETER", "RedundantSuspendModifier")

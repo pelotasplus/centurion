@@ -348,6 +348,53 @@ class PanelGoldenTest {
         m.checkGolden("city-italia")
     }
 
+    /**
+     * slice15 11-tribute: Italia (click (145,117)), 't' -> `7CE0(0)`: `5614(6054, 1)`, `585B(6054, 1, FFFF)` (rate 1),
+     * waiting in `54C8(6054, 1)` with the pointer at (145,117), push depth 3.
+     */
+    @Test
+    fun tribute() {
+        val r = mapLoop() ?: return
+        val m = r.m
+        m.click(145, 117)
+        assertEquals(1, GameState(m.ds).tributeRate(0))
+        m.char('t')
+        assertTrue(m.cursor.visible)
+        assertEquals(145 to 117, m.ds.u16(0xB6) to m.ds.u16(0xB8))
+        assertEquals(listOf(0xFFFF, 3), listOf(m.ds.u16(0x686), m.ds.u8(0x68A)))
+        m.checkGolden("tribute")
+        capture("slice15/panels/tribute.bin")?.let { cap ->
+            assertEquals(1, cap.u8(GameState.PROVINCES + 0x16))
+            assertEquals(cap.u16(0xB6) to cap.u16(0xB8), m.ds.u16(0xB6) to m.ds.u16(0xB8))
+            assertEquals(listOf(cap.u16(0x686), cap.u8(0x68A)), listOf(m.ds.u16(0x686), m.ds.u8(0x68A)))
+        }
+    }
+
+    /**
+     * slice15 12-tribute-policy: Italia, 'p' -> `7D42`: `5614(60AE, 1)`, `585B(60AE, [5FC0] = 1, FFFF)`, waiting in
+     * `54C8`. 'e' (item 0) -> `5FC0` = 0 and Italia's (status 4) +0x16 = 0; `7366` redraws its menu (`7380`).
+     */
+    @Test
+    fun tributePolicy() {
+        val r = mapLoop() ?: return
+        val m = r.m
+        m.click(145, 117)
+        m.char('p')
+        assertTrue(m.cursor.visible)
+        assertEquals(listOf(0xFFFF, 3), listOf(m.ds.u16(0x686), m.ds.u8(0x68A)))
+        m.checkGolden("tribute-policy")
+        capture("slice15/panels/tribute-policy.bin")?.let { cap ->
+            assertEquals(1 to 4, cap.u8(GameState.TRIBUTE_POLICY) to cap.u8(GameState.PROVINCES + 0x19))
+            assertEquals(cap.u8(GameState.TRIBUTE_POLICY), m.ds.u8(GameState.TRIBUTE_POLICY))
+            assertEquals(listOf(cap.u16(0x686), cap.u8(0x68A)), listOf(m.ds.u16(0x686), m.ds.u8(0x68A)))
+        }
+        m.char('e')
+        assertEquals(0, m.ds.u8(GameState.TRIBUTE_POLICY))
+        assertEquals(0, GameState(m.ds).tributeRate(0))
+        assertEquals(2, m.ds.u8(0x68A))
+        m.checkGolden("city-italia")
+    }
+
     /** Kit check: [assertBox] accepts the `59D4` box on screen and rejects another text's. */
     @Test
     fun assertBoxMatchesMessageBox() {

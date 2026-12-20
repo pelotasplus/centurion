@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.jvm
 
+import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.strategic.RecordingHooks
 import pl.pelotasplus.centurion.strategic.anchor
 import pl.pelotasplus.centurion.strategic.italiaPanel
@@ -99,6 +100,55 @@ class PanelFlowTest {
         m.char('c')
         assertTrue(f.done())
         assertEquals(anchor(m.ds, 4), m.ds.u16(0xB6) to m.ds.u16(0xB8))
+        assertEquals(emptyList(), f.hooks.calls)
+    }
+
+    /**
+     * `7CE0(0)` from Italia (`73D7`): `7D2E` items 0..4 write +0x16, Esc (0xFF) and Continue (5) do not. Back in
+     * `7366`'s `54C8` each time: push depth 2 as italia.bin (`068A`), no hook called.
+     */
+    @Test
+    fun tribute() {
+        val f = italia() ?: return
+        val m = f.r.m
+        val s = GameState(m.ds)
+        assertEquals(1, s.tributeRate(0))
+        capture("slice15/panels/tribute.bin")?.let { assertEquals(it.u8(GameState.PROVINCES + 0x16), s.tributeRate(0)) }
+        m.char('t')
+        assertEquals(3, m.ds.u8(0x68A))
+        m.char('i')
+        assertEquals(2, s.tributeRate(0))
+        assertEquals(2, m.ds.u8(0x68A))
+        m.char('t')
+        m.esc()
+        assertEquals(2, s.tributeRate(0))
+        assertEquals(2, m.ds.u8(0x68A))
+        m.char('t')
+        m.char('c')
+        assertEquals(2, s.tributeRate(0))
+        assertEquals(2, m.ds.u8(0x68A))
+        assertEquals(1, m.ds.u8(GameState.TRIBUTE_POLICY))
+        assertFalse(f.done())
+        assertEquals(emptyList(), f.hooks.calls)
+    }
+
+    /** `7D42` from Italia (`73ED`): Esc and Continue leave `5FC0` and the rates; 'b' (4) sets both. */
+    @Test
+    fun tributePolicyEscAndContinue() {
+        val f = italia() ?: return
+        val m = f.r.m
+        val s = GameState(m.ds)
+        assertEquals(1 to 1, m.ds.u8(GameState.TRIBUTE_POLICY) to s.tributeRate(0))
+        m.char('p')
+        m.esc()
+        m.char('p')
+        m.char('c')
+        assertEquals(1 to 1, m.ds.u8(GameState.TRIBUTE_POLICY) to s.tributeRate(0))
+        m.char('p')
+        m.char('b')
+        assertEquals(4 to 4, m.ds.u8(GameState.TRIBUTE_POLICY) to s.tributeRate(0))
+        assertEquals(2, m.ds.u8(0x68A))
+        assertFalse(f.done())
         assertEquals(emptyList(), f.hooks.calls)
     }
 
