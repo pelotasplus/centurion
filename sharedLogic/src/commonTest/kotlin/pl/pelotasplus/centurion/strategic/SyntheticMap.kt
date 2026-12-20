@@ -13,7 +13,7 @@ import pl.pelotasplus.centurion.timing.GameScheduler
  * Data-free strategic map on top of [SyntheticBoot]: the shipped End Turn / date rects (`DS:3C42`, `3C4A`,
  * map-new.bin), the shipped "Really Quit?" (`DS:0172`) and loss (`DS:017F`) strings (map-new.bin), a yes/no
  * descriptor at `DS:3E5A`, every location row the same [ROW], every province Rome's but [UNOWNED], no fleet,
- * no legion, and a 2x1 MAP.CBM.
+ * no legion, and a 2x1 MAP.CBM and MNEGO picture.
  */
 object SyntheticMap {
     const val REALLY_QUIT = "Really Quit?"
@@ -56,6 +56,7 @@ object SyntheticMap {
     val assets: StrategicAssets = object : StrategicAssets {
         override val mapCbm = PictureCacheTest.CBM_2X1
         override val newGame: ByteArray get() = error("unused")
+        override fun mnego(name: String) = PictureCacheTest.CBM_2X1
     }
 
     fun ds(): DsImage = SyntheticBoot.ds().also { MainStartup.apply(it, BootOptions(biosTicks = 4)); apply(it) }

@@ -11,6 +11,9 @@ interface StrategicAssets {
     /** CENT/NEWGAME.LZW decoded, 1780 bytes. */
     val newGame: ByteArray
 
+    /** MNEGO stored block [name] (CBM, case-insensitive). */
+    fun mnego(name: String): ByteArray = error("no MNEGO")
+
     /** No strategic data (boot-only machines); any access throws. */
     object Missing : StrategicAssets {
         override val mapCbm: ByteArray get() = error("no strategic assets")
@@ -22,8 +25,10 @@ fun GameAssets.strategic(ready: LoadResult.Ready): StrategicAssets {
     fun archive(name: String) = Archive.parse(ready.files.getValue("$name.DIR"), ready.files.getValue("$name.DAT"))
     val map = archive("MMAP").stored("MAP.CBM")
     val newGame = BlockCodec.decodePacked(archive("CENT").stored("NEWGAME.LZW"))
+    val mnego = archive("MNEGO")
     return object : StrategicAssets {
         override val mapCbm = map
         override val newGame = newGame
+        override fun mnego(name: String) = mnego.stored(name)
     }
 }

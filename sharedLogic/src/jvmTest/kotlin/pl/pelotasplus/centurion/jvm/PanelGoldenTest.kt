@@ -5,6 +5,7 @@ import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.strategic.anchor
+import pl.pelotasplus.centurion.strategic.banner
 import pl.pelotasplus.centurion.strategic.messageBox
 import pl.pelotasplus.centurion.strategic.provinceRow
 import pl.pelotasplus.centurion.strategic.redrawMap
@@ -176,6 +177,41 @@ class PanelGoldenTest {
         m.click(125, 114)
         assertTrue(m.cursor.visible)
         m.checkGolden("map-0csv")
+    }
+
+    /** Q-PANEL-01: `70E6` r = rand(100), then `7124` rand(4) for Gaul (r >= `58A6[4]` 40); names as gaul.bin. */
+    @Test
+    fun Q_PANEL_01_gaulBannerRng() {
+        val r = mapHandoff { run -> run.loadSave("0.CSV") } ?: return
+        val m = r.m
+        m.rng.seed(0x1B0F, 0xE6F9)
+        banner(m, 4)
+        assertEquals(0xF729 to 0x75A9, m.rng.state())
+        assertEquals(listOf("sky2.cbm", "negbgB.cbm", "negfgD.cbm"), listOf(0x58DA, 0x58CE, 0x58C2).map { m.ds.cstr(it) })
+        capture("slice15/panels/0csv-map.bin")?.let { cap ->
+            assertEquals(cap.u16(0xC8) to cap.u16(0xCA), 0x1B0F to 0xE6F9)
+        }
+        capture("slice15/panels/gaul.bin")?.let { cap ->
+            assertEquals(cap.u16(0xC8) to cap.u16(0xCA), m.rng.state())
+            assertEquals(listOf(0x58DA, 0x58CE, 0x58C2).map { cap.cstr(it) }, listOf(0x58DA, 0x58CE, 0x58C2).map { m.ds.cstr(it) })
+        }
+    }
+
+    /** slice15 03-italia-panel: `708A(0)` -> ROME.CBM and `71BB`, rows 0..0x40 of the back buffer. */
+    @Test
+    fun bannerItalia() {
+        val r = mapHandoff() ?: return
+        banner(r.m, 0)
+        r.m.checkGoldenRect("city-italia", 0, 0, 319, 0x40, fb = r.m.display.back)
+    }
+
+    /** slice15 16-gaul-panel: 0.CSV, RNG as 0csv-map.bin, `708A(4)`, rows 0..0x40 of the back buffer. */
+    @Test
+    fun bannerGaul() {
+        val r = mapHandoff { run -> run.loadSave("0.CSV") } ?: return
+        r.m.rng.seed(0x1B0F, 0xE6F9)
+        banner(r.m, 4)
+        r.m.checkGoldenRect("city-gaul", 0, 0, 319, 0x40, fb = r.m.display.back)
     }
 
     /** Kit check: [assertBox] accepts the `59D4` box on screen and rejects another text's. */
