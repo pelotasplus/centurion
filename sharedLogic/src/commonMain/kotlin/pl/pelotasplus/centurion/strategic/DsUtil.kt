@@ -58,6 +58,22 @@ internal const val COURAGE_NAMES = 0x7486
 internal const val LEVELS = 0x048E
 internal const val LEVEL_NAMES = 0x0484
 
+/** Legion tables by type: raise cost (u8), infantry and cavalry caps (u16). */
+internal const val RAISE_COST = 0x1EC8
+internal const val INFANTRY_CAP = 0x1AAC
+internal const val CAVALRY_CAP = 0x1AB2
+
+/** Short province names (" Ital"), legion names copy them. */
+internal const val SHORT_NAMES = 0x1C2E
+
+/** Men per ship by kind (u8). */
+internal const val SHIP_MEN = 0x8EDE
+
+/** Box texts: "There are not enough recruits…", "You do not have enough talents…", "Legion is already at full strength". */
+internal const val NO_RECRUITS = 0x1E98
+internal const val NO_TALENTS = 0x1D6A
+internal const val FULL_STRENGTH = 0x1E74
+
 internal const val LEGION_SLOTS = 12
 internal const val ROME_FLEETS = 3
 
