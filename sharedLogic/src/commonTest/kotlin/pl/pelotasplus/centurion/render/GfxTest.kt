@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.render
 
+import pl.pelotasplus.centurion.boot.SyntheticBoot
 import pl.pelotasplus.centurion.machine.Display
 import pl.pelotasplus.centurion.picture.PaletteTables
 import pl.pelotasplus.centurion.picture.Picture
@@ -11,6 +12,7 @@ import pl.pelotasplus.centurion.text.TextLayout
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class GfxTest {
     private val tables = PaletteTables(List(33) { t -> IntArray(16) { (t * 16 + it) and 0xFF } })
@@ -302,5 +304,35 @@ class GfxTest {
         g.targetScreen()
         g.fill(2, 2, 2, 2)
         assertEquals(rect(2, 2, 2, 2, 6), inked(g.display.screen))
+    }
+
+    /** Fresh [SyntheticBoot] DS with font 0 copied to `9B56` as Init does, ink nibble 15, full-screen clip. */
+    private fun bootGfx(): Gfx {
+        val d = SyntheticBoot.ds()
+        d.bytes.copyInto(d.bytes, Gfx.FONT_DS, SyntheticBoot.FONT0_DS, SyntheticBoot.FONT0_DS + 10)
+        d.w8(0x9B69, 0x0F); d.w16(0xC0DE, 319); d.w16(0xC0E0, 199)
+        return Gfx(d, Display(), PaletteTables.fromDs(d))
+    }
+
+    private fun assertSamePixels(a: (Gfx) -> Unit, b: (Gfx) -> Unit) {
+        val ga = bootGfx().also(a)
+        val gb = bootGfx().also(b)
+        assertTrue(inked(ga.display.screen).isNotEmpty())
+        assertContentEquals(gb.display.screen.pixels, ga.display.screen.pixels)
+    }
+
+    /** 017f:8C3A: x_right - measure (8C58), then 899C. */
+    @Test
+    fun textRightAnchorsRightEdge() {
+        val w = TextLayout.measure(bootGfx().font(), "Ab")
+        assertEquals(10, w)
+        assertSamePixels({ it.textRight("Ab", 100, 10) }, { it.text("Ab", 100 - w, 10) })
+    }
+
+    /** 017f:8AC8 / 8A9E: A022 ltoa base 10 (signed, '-'), then 8C3A / 899C. */
+    @Test
+    fun numberRightAndLeftUseDecimal() {
+        assertSamePixels({ it.numberRight(1234, 100, 10) }, { it.textRight("1234", 100, 10) })
+        assertSamePixels({ it.numberLeft(-5, 40, 20) }, { it.text("-5", 40, 20) })
     }
 }

@@ -123,7 +123,7 @@ class Gfx(val ds: DsImage, val display: Display, val tables: PaletteTables) {
     private fun table() = ds.u8(0x9B6A) and 0x3F
 
     /** 017f:7ECA: one row, clipped like 7E74. */
-    private fun hline(x1: Int, y: Int, x2: Int) = fill(x1, y, x2, y)
+    fun hline(x1: Int, y: Int, x2: Int) = fill(x1, y, x2, y)
 
     /** 017f:925C upright: no DS clip in the original. */
     private fun vline(x: Int, y1: Int, y2: Int) {
@@ -135,3 +135,12 @@ class Gfx(val ds: DsImage, val display: Display, val tables: PaletteTables) {
         const val FONT_DS = 0x9B56
     }
 }
+
+/** 017f:8C3A: right edge at [x] (x - 8C58 width), then 899C. */
+fun Gfx.textRight(s: String, x: Int, y: Int) = text(s, x - TextLayout.measure(font(), s), y)
+
+/** 017f:8A9E: A022 signed 32-bit ltoa base 10, then 899C. */
+fun Gfx.numberLeft(n: Long, x: Int, y: Int) = text(n.toInt().toString(), x, y)
+
+/** 017f:8AC8: A022 ltoa base 10, then 8C3A. */
+fun Gfx.numberRight(n: Long, x: Int, y: Int) = textRight(n.toInt().toString(), x, y)

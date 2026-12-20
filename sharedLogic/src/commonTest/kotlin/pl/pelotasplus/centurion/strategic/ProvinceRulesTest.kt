@@ -2,6 +2,7 @@ package pl.pelotasplus.centurion.strategic
 
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
+import pl.pelotasplus.centurion.state.cstr
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -64,5 +65,22 @@ class ProvinceRulesTest {
         assertEquals(0, s.countLegions(4))
         assertEquals(12, s.ds.u8(0xA6AE))
         assertEquals(0, s.ds.u8(0xA6AF))
+    }
+
+    /** `6738`: strcpy `4F82[n/100]`, strcat `4F6E[n/10%10]`, `4F5A[n%10]` into `C072`; above 999 "OOPS" (`4F54`). */
+    @Test
+    fun romanNumeralDigitTables() {
+        val ds = DsImage(ByteArray(0x10000))
+        var pool = 0x3000
+        fun put(s: String) = pool.also { ds.strcpy(it, s); pool += s.length + 1 }
+        listOf("", "C").forEachIndexed { i, s -> ds.w16(0x4F82 + 2 * i, put(s)) }
+        listOf("", "X").forEachIndexed { i, s -> ds.w16(0x4F6E + 2 * i, put(s)) }
+        listOf("", "I", "II", "III", "IV").forEachIndexed { i, s -> ds.w16(0x4F5A + 2 * i, put(s)) }
+        ds.strcpy(0x4F54, "OOPS")
+        assertEquals("XIV", romanNumeral(ds, 14))
+        assertEquals("XIV", ds.cstr(0xC072))
+        assertEquals("CX", romanNumeral(ds, 110))
+        assertEquals("OOPS", romanNumeral(ds, 1000))
+        assertEquals("OOPS", ds.cstr(0xC072))
     }
 }

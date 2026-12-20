@@ -20,10 +20,12 @@ import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.OvlDgroup
 import pl.pelotasplus.centurion.state.SaveChunks
+import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.strategic.PictureCache
 import pl.pelotasplus.centurion.strategic.coast
 import pl.pelotasplus.centurion.strategic.floodFill
 import pl.pelotasplus.centurion.strategic.mood
+import pl.pelotasplus.centurion.strategic.romanNumeral
 import pl.pelotasplus.centurion.strategic.strategic
 import java.io.File
 import kotlin.test.Test
@@ -209,5 +211,17 @@ class StrategicDataTest {
         assertEquals(listOf(32, 30, 27, 28, 35), (0..4).map { map.coast(it) })
         assertEquals(0, map.mood(0))
         assertEquals(3, panel("gaul").mood(4))
+    }
+
+    /** `6738` on the OVL tables `DS:4F82` / `4F6E` / `4F5A`, "OOPS" at `4F54` (listing "numerals, 017f:6738"). */
+    @Test
+    fun romanNumeralsFromOvl() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val ds = ovlDs(ready(dir))
+        val expected = mapOf(1 to "I", 4 to "IV", 9 to "IX", 14 to "XIV", 999 to "CMXCIX", 1000 to "OOPS", 0 to "")
+        for ((n, roman) in expected) {
+            assertEquals(roman, romanNumeral(ds, n), "n=$n")
+            assertEquals(roman, ds.cstr(0xC072), "C072 n=$n")
+        }
     }
 }
