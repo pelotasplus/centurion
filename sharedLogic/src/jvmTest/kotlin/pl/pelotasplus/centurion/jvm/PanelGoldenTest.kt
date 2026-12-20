@@ -1,9 +1,15 @@
 package pl.pelotasplus.centurion.jvm
 
+import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.cstr
+import pl.pelotasplus.centurion.strategic.anchor
 import pl.pelotasplus.centurion.strategic.messageBox
+import pl.pelotasplus.centurion.strategic.provinceRow
+import pl.pelotasplus.centurion.strategic.redrawMap
 import pl.pelotasplus.centurion.strategic.showLegionList
+import pl.pelotasplus.centurion.strategic.showProvinceList
 import pl.pelotasplus.centurion.strategic.waitInput
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -62,6 +68,114 @@ class PanelGoldenTest {
         m.click(125, 114)
         assertTrue(m.cursor.visible)
         m.checkGolden("map-new")
+    }
+
+    /** `69F5..6A0C`: no province with status >= 1 -> return before `1D55`, no box, no tick. */
+    @Test
+    fun provinceListNone() {
+        var before: ByteArray? = null
+        var after: ByteArray? = null
+        var ticks = -1L
+        var visible = false
+        mapHandoff { run ->
+            val m = run.m
+            for (p in 0 until GameState.PROVINCE_COUNT) m.ds.w8(GameState.PROVINCES + 32 * p + 0x19, 0)
+            before = m.display.screen.pixels.copyOf()
+            val t0 = m.ticks
+            showProvinceList(m)
+            ticks = m.ticks - t0
+            visible = m.cursor.visible
+            after = m.display.screen.pixels.copyOf()
+        } ?: return
+        assertEquals(0L, ticks)
+        assertTrue(visible)
+        assertContentEquals(assertNotNull(before), after)
+    }
+
+    /** `6A15..6A1D`: 14 owned (0.CSV, Thracia 7 poked to 0) -> no second page; one click closes it (`6B2E` jz). */
+    @Test
+    fun provinceListExactly14() {
+        var done = false
+        val r = mapHandoff { run ->
+            run.loadSave("0.CSV")
+            redrawMap(run.m, 0xFF)
+            run.m.ds.w8(GameState.PROVINCES + 32 * 7 + 0x19, 0)
+            waitInput(run.m)
+            showProvinceList(run.m)
+            done = true
+            waitInput(run.m)
+        } ?: return
+        val m = r.m
+        m.char('p')
+        assertEquals(14, (0 until GameState.PROVINCE_COUNT).count { GameState(m.ds).provinceStatus(it) >= 1 })
+        assertFalse(done)
+        m.click(125, 114)
+        assertTrue(done)
+        m.checkGolden("map-0csv")
+    }
+
+    /** slice15 06-provinces-P: map-new, pointer at (155,92), 'P'. Box (24,64)-(295,117), Italia only, pointer hidden. */
+    @Test
+    fun provincesP() {
+        val r = mapHandoff { run ->
+            waitInput(run.m)
+            showProvinceList(run.m)
+            waitInput(run.m)
+        } ?: return
+        val m = r.m
+        m.moveTo(155, 92)
+        m.char('p')
+        assertFalse(m.cursor.visible)
+        m.checkGolden("provinces-P")
+        m.click(125, 114)
+        assertTrue(m.cursor.visible)
+        m.checkGolden("map-new")
+    }
+
+    /**
+     * slice15 17-provinces-0csv: 0.CSV, pointer at `anchor(4)`, 'P'. 15 owned: page 1 holds 14 in `DS:5718` order,
+     * box (24,12)-(295,169). Page 2 (`6B34..6B7F`) is checked structurally until owner capture C-8.
+     */
+    @Test
+    fun provinces0csv() {
+        val r = mapHandoff { run ->
+            run.loadSave("0.CSV")
+            redrawMap(run.m, 0xFF)
+            waitInput(run.m)
+            showProvinceList(run.m)
+            waitInput(run.m)
+        } ?: return
+        val m = r.m
+        val (ax, ay) = anchor(m.ds, 4)
+        assertEquals(66 to 96, ax to ay)
+        capture("slice15/panels/provinces-0csv.bin")?.let { cap ->
+            assertEquals(ax to ay, cap.u16(0xB6) to cap.u16(0xB8))
+        }
+        m.moveTo(ax, ay)
+        m.char('p')
+        assertFalse(m.cursor.visible)
+        m.checkGolden("provinces-0csv")
+        val s = GameState(m.ds)
+        val owned = (0 until GameState.PROVINCE_COUNT).map { m.ds.u8(0x5718 + it) }.filter { s.provinceStatus(it) >= 1 }
+        assertEquals(listOf(11, 9, 10, 14, 13, 4, 12, 15, 0, 3, 24, 8, 26, 21, 7), owned)
+
+        m.click(125, 114)
+        assertFalse(m.cursor.visible)
+        assertEquals(26, m.ds.u16(0x6346))
+        // First band: H + L = 11 rows (glyphs reach y + 9); everything below it is the fill.
+        for (y in 51..156) for (x in 30..289) assertEquals(26, m.display.screen.get(x, y), "page 2 at $x,$y")
+        val fresh = GameMachine(DsImage(m.ds.bytes.copyOf()), m.assets, strategic = m.strategic)
+        m.display.screen.pixels.copyInto(fresh.display.screen.pixels)
+        fresh.ds.w16(0x9AFA, 26)
+        fresh.gfx.fill(30, 40, 289, 156)
+        provinceRow(fresh, 7, 40)
+        for (y in 40..156) for (x in 30..289) {
+            assertEquals(fresh.display.screen.get(x, y), m.display.screen.get(x, y), "Thracia row at $x,$y")
+        }
+
+        m.click(125, 114)
+        assertTrue(m.cursor.visible)
+        m.checkGolden("map-0csv")
     }
 
     /** Kit check: [assertBox] accepts the `59D4` box on screen and rejects another text's. */

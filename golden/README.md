@@ -91,6 +91,8 @@ Tests: `PanelGoldenTest` (helpers in `PanelTestKit.kt`). Run with `CENTURION_DAT
 | golden | source | stop / seed | compared through |
 |---|---|---|---|
 | `legions-L` | raw shot `captures/slice15/screens/05-legions-L-raw.png` (copied byte for byte, RGBA, alpha 255); DS `slice15/panels/legions-L.bin` (`A6AE` 1, `A6AF` 1, `A6A2[0]` 0) | as `map-new`, pointer moved to (155,92), 'L' (`359B`), `4280`: box (2,76)-(317,123), pointer hidden (`1D55(0)`). `tools/panel.py legions` 15,168/15,168 in (2,76)-(317,123); outside the box 05 differs from `02-map-new` only in the pointer box (125,114) (32 px, all in (125,124)-(135,129)) | DAC |
+| `provinces-P` | raw shot `captures/slice15/screens/06-provinces-P-raw.png` (copied byte for byte, RGBA, alpha 255); DS `slice15/panels/provinces-P.bin` | as `map-new`, pointer moved to (155,92), 'P' (`359B`), `69CC`: Italia only, box (24,64)-(295,117), pointer hidden (`1D55(0)`). `tools/panel.py provinces` 14,688/14,688 in (24,64)-(295,117); outside the box 06 differs from `02-map-new` only in the pointer box (125,114) (75 px, all in (125,118)-(135,129)) | DAC |
+| `provinces-0csv` | raw shot `captures/slice15/screens/17-provinces-0csv-raw.png` (copied byte for byte, RGBA, alpha 255); DS `slice15/panels/provinces-0csv.bin` (`B6/B8` = (66,96) = `anchor(4)`) | as `map-0csv`, pointer moved to (66,96), 'P', `69CC`: page 1 of 15 owned (14 rows), box (24,12)-(295,169), pointer hidden. `tools/panel.py provinces` 42,976/42,976 in (24,12)-(295,169); 17 vs `15-0csv-map`: 0 px differ outside the box | DAC |
 
 Rows are added by Plan 3b Tasks 4–7, 9, 12 and 13.
 
