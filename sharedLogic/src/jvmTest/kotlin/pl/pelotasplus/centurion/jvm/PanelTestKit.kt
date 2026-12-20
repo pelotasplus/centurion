@@ -22,6 +22,32 @@ import kotlin.test.assertTrue
 
 /** Shared helpers for the Plan 3b panel tests (goldens, input, captures, `59D4` boxes). */
 
+/**
+ * The real 3a–3c flows with `landBattle` / `seaDuel` / `parley` recorded in [calls] as "landBattle(p,k,e)" /
+ * "seaDuel(f,a)" / "parley(p,k)" and answered by [land] / [duel] / [talk] (defaults = the interface defaults).
+ */
+internal open class ScriptedHooks(
+    val calls: MutableList<String> = mutableListOf(),
+    val land: (p: Int, k: Int, e: Int) -> Boolean = { _, _, _ -> false },
+    val duel: (f: Int, a: Int) -> Int = { _, _ -> 0 },
+    val talk: (p: Int, k: Int) -> Int = { _, _ -> 0 },
+) : GameHooks() {
+    override suspend fun GameScheduler.landBattle(m: GameMachine, p: Int, legion: Int, enemy: Int): Boolean {
+        calls += "landBattle($p,$legion,$enemy)"
+        return land(p, legion, enemy)
+    }
+
+    override suspend fun GameScheduler.seaDuel(m: GameMachine, player: Int, ai: Int): Int {
+        calls += "seaDuel($player,$ai)"
+        return duel(player, ai)
+    }
+
+    override suspend fun GameScheduler.parley(m: GameMachine, p: Int, legion: Int): Int {
+        calls += "parley($p,$legion)"
+        return talk(p, legion)
+    }
+}
+
 private val goldenDir = File(System.getProperty("centurion.golden.dir") ?: "golden")
 
 /** [mapHandoff], then [before] and MAIN's loop with [hooks]. */

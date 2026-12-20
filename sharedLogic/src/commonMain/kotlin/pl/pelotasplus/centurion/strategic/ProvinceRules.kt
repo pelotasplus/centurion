@@ -5,12 +5,11 @@ import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.state.ptrStr
 
-/** `6738` digit string tables, "OOPS" and the output buffer. */
+/** `6738` digit string tables and "OOPS"; the buffer is [ROMAN_BUF]. */
 private const val ROMAN_UNITS = 0x4F5A
 private const val ROMAN_TENS = 0x4F6E
 private const val ROMAN_HUNDREDS = 0x4F82
 private const val ROMAN_OOPS = 0x4F54
-private const val ROMAN_BUF = 0xC072
 
 /** `6C26`: clamp((loyalty - unrest + awe) idiv 25, 0, 3). */
 fun GameState.mood(p: Int): Int = ((loyalty(p) - unrest(p) + awe(p)) / 25).coerceIn(0, 3)

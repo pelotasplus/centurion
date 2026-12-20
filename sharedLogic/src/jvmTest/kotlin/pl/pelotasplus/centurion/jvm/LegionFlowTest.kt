@@ -7,6 +7,7 @@ import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.strategic.GameHooks
+import pl.pelotasplus.centurion.strategic.armyBox
 import pl.pelotasplus.centurion.strategic.anchor
 import pl.pelotasplus.centurion.strategic.localLegionMove
 import pl.pelotasplus.centurion.strategic.locationAt
@@ -30,7 +31,7 @@ import kotlin.test.assertTrue
 
 /**
  * Local legion lists, the picker `3BAF`, Move Legion's box and `8AF2` (Task 5); the command menu `4065` (Task 6);
- * moving a legion `382A` and the right-click chain `08EF` (Task 7).
+ * moving a legion `382A` and the right-click chain `08EF` (Task 7); armies `4B3F`, revolts and parleys `5F82` (Task 8).
  */
 class LegionFlowTest {
     private class Pick(val r: MapRun, val result: () -> Int?)
@@ -454,12 +455,14 @@ class LegionFlowTest {
         }
     }
 
-    /** 0.CSV, legion 0 (Pontus) status 0, the map redrawn; MAIN's loop with [hooks]. */
-    private fun pontusMap(noMouse: Boolean = false, hooks: GameHooks = GameHooks()) = mapLoop(noMouse, hooks) { run ->
-        run.loadSave("0.CSV")
-        run.m.state().setLegionStatus(0, 0)
-        redrawMap(run.m, 0xFF)
-    }
+    /** 0.CSV, legion 0 (Pontus) status 0, [poke], the map redrawn; MAIN's loop with [hooks]. */
+    private fun pontusMap(noMouse: Boolean = false, hooks: GameHooks = GameHooks(), poke: (GameMachine) -> Unit = {}) =
+        mapLoop(noMouse, hooks) { run ->
+            run.loadSave("0.CSV")
+            run.m.state().setLegionStatus(0, 0)
+            poke(run.m)
+            redrawMap(run.m, 0xFF)
+        }
 
     /** A point of [loc] off its anchor, so a warp to the anchor is visible. */
     private fun GameMachine.offAnchor(loc: Int): Pair<Int, Int> {
@@ -586,5 +589,136 @@ class LegionFlowTest {
         m.steer(9)
         m.key(GameAction.Char(' '.code))
         assertEquals(listOf(9, 1), listOf(m.state().legionLoc(0), m.state().legionStatus(0)))
+    }
+
+    /** Army 0 of 0.CSV poked: Carthago (`5222[1]` = 0x4FA7, formation.bin), at [loc], active (`+08` FFFF). */
+    private fun GameMachine.army0(loc: Int) {
+        ds.w8(0xC112 + 1, loc)
+        ds.w16(0xC112 + 2, 1)
+        ds.w16(0xC112 + 8, 0xFFFF)
+    }
+
+    /** [pontusMap] with [hooks] and [poke], then the Pontus panel, 'l', 'm': `382A(0)` waits for a target. */
+    private fun moveFromPontus(hooks: ScriptedHooks, poke: (GameMachine) -> Unit = {}): GameMachine? {
+        val m = (pontusMap(hooks = hooks, poke = poke) ?: return null).m
+        m.click(234, 90)
+        m.char('l')
+        m.char('m')
+        return m
+    }
+
+    private fun GameMachine.clickAnchor(loc: Int) = anchor(ds, loc).let { (x, y) -> click(x, y) }
+
+    private fun GameMachine.armyActive0() = ds.u16(0xC112 + 8)
+
+    private val formation = "An army from Carthago\ninvades Asia\nI Ital meets the enemy on\nthe field of battle."
+
+    /**
+     * `4BAC(0, 9, 1, 1918)` on formation.bin with `3D7C`, `3D80`, `3D86`, `3D8A` zeroed: `3D7C = 5222[+02 = 1]`,
+     * `3D80 = 5222[9]`, `6738(1)` -> `C072`, `3D86 = 1918`, `3D8A = [3D8C]` (9 < 0x1B); `AC60` = the 9 pointers.
+     */
+    @Test
+    fun armyBoxText() {
+        val cap = capture("slice15/panels/formation.bin") ?: return
+        var text: String? = null
+        val r = mapHandoff { run ->
+            cap.bytes.copyInto(run.m.ds.bytes)
+            for (a in listOf(0x3D7C, 0x3D80, 0x3D86, 0x3D8A)) run.m.ds.w16(a, 0)
+            text = armyBox(run.m, 0, 9, 1, GameState.LEGIONS)
+            waitInput(run.m)
+        } ?: return
+        val ds = r.m.ds
+        assertEquals(formation, text)
+        assertEquals(formation, ds.cstr(0xAC60))
+        assertEquals(listOf(0x4FA7, 0x4FE5, 0x1918, 0x3D03), listOf(0x3D7C, 0x3D80, 0x3D86, 0x3D8A).map { ds.u16(it) })
+        assertEquals("I", ds.cstr(0xC072))
+    }
+
+    /**
+     * docs/quirks.md Q-MOVE-01 with the hook defaults: army 0 in Asia (9). `3987` `+0E` = 1, `4B3F` box, `landBattle`
+     * false -> `[bp-4]` = own (8): legion stays, army stays, `494A(8)`.
+     */
+    @Test
+    fun Q_MOVE_01_movedBeforeFight() {
+        val hooks = ScriptedHooks()
+        val m = moveFromPontus(hooks) { it.army0(9) } ?: return
+        val s = m.state()
+        m.clickAnchor(9)
+        m.assertBox(formation)
+        assertEquals(emptyList(), hooks.calls)
+        m.click(160, 100)
+        assertEquals(listOf("landBattle(9,0,0)"), hooks.calls)
+        assertEquals(listOf(8, 1), listOf(s.legionLoc(0), s.legionStatus(0)))
+        assertEquals(0xFFFF, m.armyActive0())
+        assertEquals(anchor(m.ds, 8), m.pointer())
+    }
+
+    /** `4B8C`: a won battle ends army 0 (`+08` = 0); Asia is Rome's, so the legion enters (si = FFFF). */
+    @Test
+    fun armyBeaten() {
+        val hooks = ScriptedHooks(land = { _, _, _ -> true })
+        val m = moveFromPontus(hooks) { it.army0(9) } ?: return
+        val s = m.state()
+        val prestige = s.prestige
+        m.clickAnchor(9)
+        m.click(160, 100)
+        assertEquals(listOf("landBattle(9,0,0)"), hooks.calls)
+        assertEquals(0, m.armyActive0())
+        assertEquals(listOf(9, 1), listOf(s.legionLoc(0), s.legionStatus(0)))
+        assertEquals(prestige, s.prestige)
+    }
+
+    /** Armenia (20) not Rome's, no revolt: `5F82` -> `parley(20, 0)` 0 -> stays in Pontus, moved; prestige as 0.CSV. */
+    @Test
+    fun parleyRefused() {
+        val hooks = ScriptedHooks()
+        val m = moveFromPontus(hooks) ?: return
+        val s = m.state()
+        assertEquals(listOf(0, 0, 121), listOf(s.provinceStatus(20), s.revolt(20), s.prestige))
+        m.clickAnchor(20)
+        assertEquals(listOf("parley(20,0)"), hooks.calls)
+        assertEquals(listOf(8, 1, 121), listOf(s.legionLoc(0), s.legionStatus(0), s.prestige))
+    }
+
+    /** `parley` 1 -> `39C3`: 20 > 5 -> `7330(5)` (not 30 or 15); `+0C` = 20. */
+    @Test
+    fun parleyAccepted() {
+        val hooks = ScriptedHooks(talk = { _, _ -> 1 })
+        val m = moveFromPontus(hooks) ?: return
+        val s = m.state()
+        m.clickAnchor(20)
+        assertEquals(listOf("parley(20,0)"), hooks.calls)
+        assertEquals(listOf(20, 1, 126), listOf(s.legionLoc(0), s.legionStatus(0), s.prestige))
+        assertEquals(0, s.provinceStatus(20))
+    }
+
+    /**
+     * `5F9C` Armenia `+1B` 1: box numeral + name + `3FD5` + "Armenia" + `3FE2`, `landBattle(20, 0, FF)` true ->
+     * `+19` 1, `+1D` 0, `+16` = `[5FC0]`, `53F8(20)`: navy 4 (poked home 20) dies, navy 3 (home 1) lives; then
+     * prestige +5 and the legion enters.
+     */
+    @Test
+    fun revoltPutDown() {
+        val hooks = ScriptedHooks(land = { _, _, _ -> true })
+        val m = moveFromPontus(hooks) {
+            val s = it.state()
+            s.setRevolt(20, 1)
+            s.setFleetHome(4, 20)
+            s.setTurnsInStatus(20, 7)
+            s.setTributeRate(20, 3)
+        } ?: return
+        val s = m.state()
+        val ds = m.ds
+        assertEquals(listOf(1, 1), listOf(s.fleetHome(3), ds.u8(0x5FC0)))
+        assertTrue(s.fleetActive(3) && s.fleetActive(4))
+        m.clickAnchor(20)
+        m.assertBox("I Ital" + ds.cstr(0x3FD5) + "Armenia" + ds.cstr(0x3FE2))
+        assertEquals("\nto quell the rebellion, and meets\nthe rebel army on the battlefield.", ds.cstr(0x3FE2))
+        m.click(160, 100)
+        assertEquals(listOf("landBattle(20,0,255)"), hooks.calls)
+        assertEquals(listOf(1, 0, 1), listOf(s.provinceStatus(20), ds.u8(0x526C + 32 * 20 + 0x1D), s.tributeRate(20)))
+        assertEquals(0xFF, s.fleetStatus(4))
+        assertTrue(s.fleetActive(3))
+        assertEquals(listOf(20, 126), listOf(s.legionLoc(0), s.prestige))
     }
 }

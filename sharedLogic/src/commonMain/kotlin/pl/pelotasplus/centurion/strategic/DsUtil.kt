@@ -30,6 +30,9 @@ internal const val GROUND_COLOUR = 0x6344
 /** Shared `sprintf` buffer. */
 internal const val MESSAGE = 0xAC60
 
+/** `6738`'s Roman numeral buffer. */
+internal const val ROMAN_BUF = 0xC072
+
 /** `DS:3E40`: "Click to continue" (`3E2E`), or "Hit any key to continue" (`3E16`) without a mouse. */
 internal const val FOOTER = 0x3E40
 
@@ -82,6 +85,9 @@ internal const val CAVALRY_RANK = 0x1D9E
 internal const val CONSULAR_RANK = 0x1DD0
 
 internal const val LEGION_SLOTS = 12
+
+/** Foreign armies `DS:C112` 0..10 (`4B3F` stops at `C1B4`). */
+internal const val ARMY_SLOTS = 11
 internal const val ROME_FLEETS = 3
 internal const val SHIP_KINDS = 3
 

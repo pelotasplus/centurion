@@ -92,4 +92,16 @@ class RecordingHooks(
     override suspend fun GameScheduler.buildFleet(m: GameMachine, loc: Int) { calls += "buildFleet($loc)" }
     override suspend fun GameScheduler.race(m: GameMachine) { calls += "race" }
     override suspend fun GameScheduler.gladiatorShow(m: GameMachine) { calls += "gladiatorShow" }
+    override suspend fun GameScheduler.landBattle(m: GameMachine, p: Int, legion: Int, enemy: Int): Boolean {
+        calls += "landBattle($p,$legion,$enemy)"
+        return false
+    }
+    override suspend fun GameScheduler.seaDuel(m: GameMachine, player: Int, ai: Int): Int {
+        calls += "seaDuel($player,$ai)"
+        return 0
+    }
+    override suspend fun GameScheduler.parley(m: GameMachine, p: Int, legion: Int): Int {
+        calls += "parley($p,$legion)"
+        return 0
+    }
 }

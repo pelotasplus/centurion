@@ -205,6 +205,21 @@ class StrategicLoopTest {
         assertEquals(MapOutcome.Victory, r.outcome)
     }
 
+    /** Plan 4 / 3e hook defaults: no battle won, no duel won, no parley entered; [RecordingHooks] records all three. */
+    @Test
+    fun recordingHooksDefaults() {
+        val m = SyntheticMap.machine()
+        val rec = RecordingHooks()
+        val got = mutableListOf<Any>()
+        m.start {
+            with(NoHooks) { got += landBattle(m, 9, 0, 0); got += seaDuel(m, 0, 3); got += parley(m, 20, 0) }
+            with(rec) { landBattle(m, 9, 0, 0xFF); seaDuel(m, 0, 3); parley(m, 20, 1) }
+        }
+        m.tick()
+        assertEquals(listOf<Any>(false, 0, 0), got)
+        assertEquals(listOf("landBattle(9,0,255)", "seaDuel(0,3)", "parley(20,1)"), rec.calls)
+    }
+
     @Test
     fun seaRightWithFleetShowsLocalLegions() {
         val r = run { m -> SyntheticMap.fleet(m.ds, 1, SyntheticMap.SEA) }

@@ -49,6 +49,15 @@ interface StrategicHooks {
 
     /** Gladiator show `017f:1E21` + `B0B6` [Plan 4]. */
     suspend fun GameScheduler.gladiatorShow(m: GameMachine) {}
+
+    /** Land battle `017f:1E21` + `B06E(p, legion, enemy)` [Plan 4]; enemy 0xFF = rebels. */
+    suspend fun GameScheduler.landBattle(m: GameMachine, p: Int, legion: Int, enemy: Int): Boolean = false
+
+    /** Sea duel `B0C2` / `ov5:B12A` [Plan 4]; returns al (bit 1 = player won). */
+    suspend fun GameScheduler.seaDuel(m: GameMachine, player: Int, ai: Int): Int = 0
+
+    /** Parley `017f:5F82` from `602E` [3e]; non-zero = province entered. */
+    suspend fun GameScheduler.parley(m: GameMachine, p: Int, legion: Int): Int = 0
 }
 
 object NoHooks : StrategicHooks
