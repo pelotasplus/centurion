@@ -70,7 +70,10 @@ object SyntheticMap {
 }
 
 /** Every hook call as "name(args)". */
-class RecordingHooks(val calls: MutableList<String> = mutableListOf()) : StrategicHooks {
+class RecordingHooks(
+    val calls: MutableList<String> = mutableListOf(),
+    private val legionCommandResult: Boolean = false,
+) : StrategicHooks {
     override suspend fun GameScheduler.italia(m: GameMachine) { calls += "italia" }
     override suspend fun GameScheduler.province(m: GameMachine, loc: Int) { calls += "province($loc)" }
     override suspend fun GameScheduler.localLegions(m: GameMachine, loc: Int) { calls += "localLegions($loc)" }
@@ -82,4 +85,11 @@ class RecordingHooks(val calls: MutableList<String> = mutableListOf()) : Strateg
     override suspend fun GameScheduler.save(m: GameMachine) { calls += "save" }
     override suspend fun GameScheduler.load(m: GameMachine) { calls += "load" }
     override suspend fun GameScheduler.victory(m: GameMachine) { calls += "victory" }
+    override suspend fun GameScheduler.legionCommand(m: GameMachine): Boolean {
+        calls += "legionCommand"
+        return legionCommandResult
+    }
+    override suspend fun GameScheduler.buildFleet(m: GameMachine, loc: Int) { calls += "buildFleet($loc)" }
+    override suspend fun GameScheduler.race(m: GameMachine) { calls += "race" }
+    override suspend fun GameScheduler.gladiatorShow(m: GameMachine) { calls += "gladiatorShow" }
 }

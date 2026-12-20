@@ -4,6 +4,7 @@ import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.cstr
+import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.anchor
 import pl.pelotasplus.centurion.strategic.MenuDesc
 import pl.pelotasplus.centurion.strategic.banner
@@ -19,6 +20,7 @@ import pl.pelotasplus.centurion.strategic.showLegionList
 import pl.pelotasplus.centurion.strategic.showProvinceList
 import pl.pelotasplus.centurion.strategic.waitInput
 import pl.pelotasplus.centurion.strategic.waitRelease
+import pl.pelotasplus.centurion.timing.GameScheduler
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -51,16 +53,12 @@ class PanelGoldenTest {
     }
 
     /**
-     * slice15 05-legions-L: map-new, pointer at (155,92), 'L'. Box (2,76)-(317,123). The next `359B` read draws the
-     * pointer where the click left it.
+     * slice15 05-legions-L: map-new, pointer at (155,92), 'l' through MAIN's dispatch (`091B`). Box (2,76)-(317,123).
+     * The next `359B` read draws the pointer where the click left it.
      */
     @Test
     fun legionsL() {
-        val r = mapHandoff { run ->
-            waitInput(run.m)
-            showLegionList(run.m)
-            waitInput(run.m)
-        } ?: return
+        val r = mapLoop() ?: return
         val m = r.m
         m.moveTo(155, 92)
         m.char('l')
@@ -281,6 +279,73 @@ class PanelGoldenTest {
             assertEquals(cap.u8(0x576F), m.ds.u8(0x576F))
             assertEquals(cap.cstr(0xAC60), m.ds.cstr(0xAC60))
         }
+    }
+
+    /** Q-MENU-01: Alpes (11) has no coast, so `6D45` writes 0xFF to `DS:576F`; 'b' still runs `2458(11)` (`6ED7`). */
+    @Test
+    fun Q_MENU_01_buildFleetAlpes() {
+        val fleets = mutableListOf<Int>()
+        val hooks = object : GameHooks() {
+            override suspend fun GameScheduler.buildFleet(m: GameMachine, loc: Int) { fleets += loc }
+        }
+        val r = mapLoop(hooks = hooks) { run ->
+            run.loadSave("0.CSV")
+            redrawMap(run.m, 0xFF)
+        } ?: return
+        val m = r.m
+        assertEquals(101 to 81, anchor(m.ds, 11))
+        m.click(101, 81)
+        assertEquals(11, m.ds.u8(0xC080))
+        assertEquals(0xFF, GameState(m.ds).coast(11))
+        assertEquals(0xFF, m.ds.u8(0x576F))
+        m.char('b')
+        assertEquals(listOf(11), fleets)
+    }
+
+    /** slice15 03-italia-panel through MAIN: click (145,117) -> `7366`; 'c' -> `494A(0)` and the map. */
+    @Test
+    fun italiaContinue() {
+        val r = mapLoop() ?: return
+        val m = r.m
+        m.click(145, 117)
+        m.checkGolden("city-italia")
+        r.songs.clear()
+        m.char('c')
+        assertEquals(listOf(1), r.songs)
+        assertEquals(anchor(m.ds, 0), m.ds.u16(0xB6) to m.ds.u16(0xB8))
+        m.moveTo(125, 114)
+        assertTrue(m.cursor.visible)
+        m.checkGolden("map-new")
+    }
+
+    /** slice15 16-gaul-panel through MAIN: click (75,75) -> `6CB8(4)`; Esc -> `494A(4)`, pointer at `anchor(4)`. */
+    @Test
+    fun gaulPanel() {
+        val r = mapLoop { run ->
+            run.loadSave("0.CSV")
+            redrawMap(run.m, 0xFF)
+            run.m.rng.seed(0x1B0F, 0xE6F9)
+        } ?: return
+        val m = r.m
+        m.click(75, 75)
+        m.checkGolden("city-gaul")
+        m.esc()
+        assertEquals(66 to 96, m.ds.u16(0xB6) to m.ds.u16(0xB8))
+        assertEquals(anchor(m.ds, 4), m.ds.u16(0xB6) to m.ds.u16(0xB8))
+        m.moveTo(125, 114)
+        m.checkGolden("map-0csv")
+    }
+
+    /** Italia 's' (`73F2` -> `69CC`): the provinces-P box; a click closes it, `5614` redraws the menu (item 5 unlit). */
+    @Test
+    fun provinceListFromPanel() {
+        val r = mapLoop() ?: return
+        val m = r.m
+        m.click(145, 117)
+        m.char('s')
+        m.checkGoldenRect("provinces-P", 24, 64, 295, 117)
+        m.click(145, 117)
+        m.checkGolden("city-italia")
     }
 
     /** Kit check: [assertBox] accepts the `59D4` box on screen and rejects another text's. */

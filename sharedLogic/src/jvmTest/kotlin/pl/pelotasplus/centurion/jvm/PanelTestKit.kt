@@ -7,8 +7,12 @@ import pl.pelotasplus.centurion.render.toArgb
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.cstr
+import pl.pelotasplus.centurion.strategic.GameHooks
+import pl.pelotasplus.centurion.strategic.StrategicHooks
 import pl.pelotasplus.centurion.strategic.messageBox
+import pl.pelotasplus.centurion.strategic.strategicLoop
 import pl.pelotasplus.centurion.text.TextLayout
+import pl.pelotasplus.centurion.timing.GameScheduler
 import java.io.File
 import java.util.Locale
 import javax.imageio.ImageIO
@@ -18,6 +22,13 @@ import kotlin.test.assertNull
 /** Shared helpers for the Plan 3b panel tests (goldens, input, captures, `59D4` boxes). */
 
 private val goldenDir = File(System.getProperty("centurion.golden.dir") ?: "golden")
+
+/** [mapHandoff], then [before] and MAIN's loop with [hooks]. */
+internal fun mapLoop(
+    noMouse: Boolean = false,
+    hooks: StrategicHooks = GameHooks(),
+    before: suspend GameScheduler.(MapRun) -> Unit = {},
+): MapRun? = mapHandoff(noMouse) { before(it); strategicLoop(it.m, hooks) }
 
 /** Full screen against `golden/[name].png`. */
 internal fun GameMachine.checkGolden(name: String, fb: Framebuffer = display.screen) {

@@ -1,0 +1,15 @@
+package pl.pelotasplus.centurion.strategic
+
+import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.timing.GameScheduler
+
+/** The hooks implemented so far; later sub-plans subclass or extend it. */
+open class GameHooks : StrategicHooks {
+    override suspend fun GameScheduler.italia(m: GameMachine) = italiaPanel(m, this@GameHooks)
+
+    override suspend fun GameScheduler.province(m: GameMachine, loc: Int) = provincePanel(m, loc, this@GameHooks)
+
+    override suspend fun GameScheduler.legionList(m: GameMachine) = showLegionList(m)
+
+    override suspend fun GameScheduler.provinceList(m: GameMachine) = showProvinceList(m)
+}

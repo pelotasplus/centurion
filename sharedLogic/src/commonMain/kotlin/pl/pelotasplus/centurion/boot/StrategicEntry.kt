@@ -3,7 +3,7 @@ package pl.pelotasplus.centurion.boot
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.nextTick
-import pl.pelotasplus.centurion.strategic.NoHooks
+import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.StrategicHooks
 import pl.pelotasplus.centurion.strategic.showMap
 import pl.pelotasplus.centurion.strategic.strategicLoop
@@ -34,7 +34,7 @@ object StrategicEntryStub : StrategicEntry {
 }
 
 /** MAIN `07D0..09AE`: [showMap], then [strategicLoop] until it ends; the outcome goes to [GameMachine.gameOver]. */
-class StrategicMapEntry(private val hooks: StrategicHooks = NoHooks) : StrategicEntry {
+class StrategicMapEntry(private val hooks: StrategicHooks = GameHooks()) : StrategicEntry {
     override suspend fun GameScheduler.run(m: GameMachine) {
         m.context = InputContext.StrategicMap
         showMap(m)

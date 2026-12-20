@@ -37,6 +37,18 @@ interface StrategicHooks {
 
     /** Victory `017f:1E21` + `B092` [3d]. */
     suspend fun GameScheduler.victory(m: GameMachine) {}
+
+    /** Legion command `017f:4065` for `DS:C080` [3c]; true leaves the panel. */
+    suspend fun GameScheduler.legionCommand(m: GameMachine): Boolean = false
+
+    /** Build Fleet `017f:2458(loc)` [3c]. */
+    suspend fun GameScheduler.buildFleet(m: GameMachine, loc: Int) {}
+
+    /** Chariot race `017f:1E21` + `B0AA` [Plan 4]. */
+    suspend fun GameScheduler.race(m: GameMachine) {}
+
+    /** Gladiator show `017f:1E21` + `B0B6` [Plan 4]. */
+    suspend fun GameScheduler.gladiatorShow(m: GameMachine) {}
 }
 
 object NoHooks : StrategicHooks
