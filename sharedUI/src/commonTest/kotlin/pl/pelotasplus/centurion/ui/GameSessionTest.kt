@@ -7,6 +7,7 @@ import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.machine.nextTick
 import pl.pelotasplus.centurion.strategic.MapOutcome
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -286,6 +287,42 @@ class GameSessionTest {
         assertEquals(BootOutcome.GameOver(MapOutcome.Quit), s.outcome)
         s.onFrame(0); s.onFrame(1000)
         assertEquals(0, s.machine.ticks)
+    }
+
+    private fun endingSession(ticks: Int) = GameSession(
+        LoadResult.Ready(emptyMap()),
+        BootOptions(biosTicks = 4),
+        machineFactory = { _, _ -> GameMachine(TestSessions.keypadDs(), TestSessions.assets) },
+        script = {
+            repeat(ticks) { nextTick() }
+            BootOutcome.GameOver(MapOutcome.Quit)
+        },
+    )
+
+    @Test
+    fun Q_EXIT_01_ticksStopMidFrameWhenTheScriptEnds() {
+        val s = endingSession(2)
+        s.hostKey(up)
+        s.hostKey(up.copy(pressed = false))
+        s.hostPointer(GameAction.PointerButton(1, true))
+        // One frame worth 5 ticks; the script ends on the 2nd.
+        s.onFrame(0); s.onFrame(1000)
+        assertEquals(BootOutcome.GameOver(MapOutcome.Quit), s.outcome)
+        assertEquals(2, s.machine.ticks)
+        assertEquals(2, s.frameVersion)
+        // The third queued event was never applied.
+        assertEquals(0, s.machine.mouse.buttons)
+    }
+
+    @Test
+    fun Q_EXIT_01_hostInputDroppedAfterGameOver() {
+        val s = endingSession(0)
+        assertEquals(BootOutcome.GameOver(MapOutcome.Quit), s.outcome)
+        s.hostKey(a)
+        s.hostPointer(GameAction.PointerButton(1, true))
+        s.post(GameAction.Key(0x1C, 0x0D, pressed = true))
+        s.setPaused(GameSession.Pause.FocusLost, true)
+        assertTrue(s.machine.inputIdle)
     }
 
     @Test

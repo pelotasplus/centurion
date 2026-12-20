@@ -156,7 +156,7 @@ class MapBoxesTest {
 
     /**
      * Expected box pixels: `tools/panel.py`'s `yesno` (5C20) on `captures/slice15/panels/map-new.bin`, text `DS:0172`;
-     * with a mouse then `cursor` (pointer at (125,114), DS:0686 = 1 as 54C8 shows it); without (DS:00BA = 0) then
+     * with a mouse then `cursor` (pointer at (125,114); map-new.bin's DS:0686 = 0xFFFF, shown, and 54C8 shows it); without (DS:00BA = 0) then
      * `draw_item(3E5A, 1, lit)` (No, the start item). Points: frame top 0x0F / side 8, fill 0x1A, text 0x0F on row
      * y1 + 8, Yes and No labels (0x0F when lit).
      */

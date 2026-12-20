@@ -15,8 +15,9 @@ is gitignored and must never be committed.
     ./gradlew :desktopApp:run
 
 Options (`--args="..."`): `--data-dir DIR`, `--seed N` (BIOS ticks, pins the
-copy-protection question), `--no-mouse`. The game currently boots through the
-copy-protection question and attract to a strategic-map stub.
+copy-protection question), `--no-mouse`. The game boots through the
+copy-protection question and attract to the strategic map (map loop and Game Control Menu; turn
+actions are not implemented yet).
 
 ## Fidelity
 

@@ -8,11 +8,7 @@ import pl.pelotasplus.centurion.timing.GameScheduler
 /** `359B` result: 1 = [Left], 2 = [Right], 0 = [Key] (key in `DS:C07F`, 0 after a middle-only press). */
 enum class MapEvent { Key, Left, Right }
 
-private const val KEY = 0xC07F
-private const val HELD = 0xA2
-private const val LAST = 0xA3
 private const val FLAGS = 0xA4
-private const val COUNTER = 0xA5
 
 /**
  * `017f:359B`. The original busy-loops; the port yields one tick per iteration. `B2` is tested before the

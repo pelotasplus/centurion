@@ -10,13 +10,13 @@ import pl.pelotasplus.centurion.strategic.strategicLoop
 import pl.pelotasplus.centurion.timing.GameScheduler
 
 /**
- * MAIN after `B07A` (`017f:07D0`); Plan 3 replaces [StrategicEntryStub]. Contract at entry: DS as BootStateTest,
+ * MAIN after `B07A` (`017f:07D0`), implemented by [StrategicMapEntry]. Contract at entry: DS as BootStateTest,
  * RNG one draw past the seed, screen = last attract frame with the DAC restored, cursor hidden with the INIT sprite
  * set and the mouse at (160,100) (INFERRED: Spice86 reported y 99), no song playing; `DS:9AFA` = 0x1A;
  * context `StrategicMap`; back buffer = WORLD.LZW; the BIOS ring may still hold keys (Q-BOOT-06) that
- * Plan 3's first read will see. Sprite pointers in DS (`6350` table, `C0F6`, `C28A`) are OVL values, not
+ * the map's first read will see. Sprite pointers in DS (`6350` table, `C0F6`, `C28A`) are OVL values, not
  * handles: take sprites from `BootAssets`.
- * Plan 3 starts with MAIN's `DS:9AFA = DI` (0, from `07A6`; listing `exe_code:07d0`), `fill(0,0,319,199)`,
+ * [StrategicMapEntry] starts with MAIN's `DS:9AFA = DI` (0, from `07A6`; listing `exe_code:07d0`), `fill(0,0,319,199)`,
  * the `494A(0)` map draw and `1CCE` show pointer (chani L4081–4093, L4168).
  */
 fun interface StrategicEntry {

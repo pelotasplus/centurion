@@ -1,7 +1,6 @@
 package pl.pelotasplus.centurion.strategic
 
 import pl.pelotasplus.centurion.machine.GameMachine
-import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.timing.GameScheduler
@@ -56,11 +55,6 @@ suspend fun GameScheduler.nameBox(m: GameMachine, loc: Int) {
         }
     }
     s.append(ds.cstr(ds.u16(NAMES + 2 * l)))
-    ds.wcstr(NAME_TEXT, s)
+    ds.strcpy(NAME_TEXT, s)
     messageBox(m, ds.cstr(NAME_TEXT))
-}
-
-private fun DsImage.wcstr(off: Int, s: CharSequence) {
-    s.forEachIndexed { i, c -> w8(off + i, c.code) }
-    w8(off + s.length, 0)
 }

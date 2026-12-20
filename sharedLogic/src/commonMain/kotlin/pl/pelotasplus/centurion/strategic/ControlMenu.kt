@@ -2,7 +2,6 @@ package pl.pelotasplus.centurion.strategic
 
 import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.machine.GameMachine
-import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.timing.GameScheduler
@@ -37,7 +36,7 @@ suspend fun GameScheduler.controlMenu(m: GameMachine, hooks: StrategicHooks): Bo
         3 -> {
             gfx.copyBack(d.x1, d.y1, d.x2, d.y2)
             val text = ds.cstr(0x05EE) + ds.cstr(0x046E)
-            putString(ds, BUFFER, text)
+            ds.strcpy(BUFFER, text)
             messageBox(m, text)
         }
         4 -> difficultyMenu(m)
@@ -100,7 +99,7 @@ private suspend fun GameScheduler.fineTuning(m: GameMachine) {
         levels(m)
         di = runMenu(m, d, di)
         if (di == 4 || di == MENU_ESC) return
-        putString(ds, AREA_TITLE, d.label(di) + ds.cstr(0x0426))
+        ds.strcpy(AREA_TITLE, d.label(di) + ds.cstr(0x0426))
         gfx.drawMenu(area, 2, m.assets)
         val si = ds.u8(LEVELS + di)
         gfx.lightItem(area, si)
@@ -114,10 +113,4 @@ private fun levels(m: GameMachine) {
     val ds = m.ds
     ds.w16(0x9B69, 0x0F)
     for (k in 0 until 4) m.gfx.text(ds.cstr(ds.u16(LEVEL_NAMES + 2 * ds.u8(LEVELS + k))), 0xC3, 0x66 + 10 * k)
-}
-
-/** C strcpy into `DS:at`. */
-private fun putString(ds: DsImage, at: Int, s: String) {
-    s.forEachIndexed { i, c -> ds.w8(at + i, c.code) }
-    ds.w8(at + s.length, 0)
 }

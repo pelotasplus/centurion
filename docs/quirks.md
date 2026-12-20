@@ -160,7 +160,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: visible in the original map; pixel parity with captures
 - Owner discussion: 2026-12-19, faithful
-- Tests: `Q_GFX_01_mapLastPixel` (Task 5)
+- Tests: `StrategicDataTest.Q_GFX_01_mapLastPixel`
 - Status: decided
 
 ### Q-MAP-01 Province outline flood `22EA` edges
@@ -171,7 +171,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: outline pixels match the original; any linear offset ≥ 64,000 reads 0 (unreachable on MAP.CBM; deterministic default)
 - Owner discussion: 2026-12-19, faithful
-- Tests: `Q_MAP_01_counts` (Task 6)
+- Tests: `StrategicDataTest.Q_MAP_01_counts`
 - Status: decided
 
 ### Q-MAP-02 Channel easter egg
@@ -182,7 +182,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: original content
 - Owner discussion: 2026-12-19, faithful
-- Tests: `Q_MAP_02_easterEgg` (Task 9)
+- Tests: `MapBoxesTest.Q_MAP_02_easterEgg`
 - Status: decided
 
 ### Q-MAP-03 Song 1 restarts on every map redraw
@@ -193,7 +193,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: original behaviour; audio itself is Plan 5
 - Owner discussion: 2026-12-19, faithful
-- Tests: `Q_MAP_03_songPerRedraw` (Task 7)
+- Tests: `MapGoldenTest.Q_MAP_03_songPerRedraw`
 - Status: decided
 
 ### Q-MAP-04 Outlines skipped if `22CC` malloc (500×4) fails
@@ -215,7 +215,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: visible original text
 - Owner discussion: 2026-12-19, faithful
-- Tests: `Q_TURN_05_zeroAd` (Task 7)
+- Tests: `MapGoldenTest.Q_TURN_05_zeroAd`
 - Status: decided
 
 ### Q-MENU-01 Disabled items are pickable
@@ -226,7 +226,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: original gameplay; callers guard where it matters
 - Owner discussion: 2026-12-19, faithful
-- Tests: `Q_MENU_01_disabledPickable` (Task 10)
+- Tests: `MenuTest.Q_MENU_01_disabledPickable`
 - Status: decided
 
 ### Q-INPUT-01 `066A` warps the pointer to a location anchor
@@ -237,7 +237,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: fixed
 - Rationale: warp the game pointer only; the next host move wins; never warp the OS cursor
 - Owner discussion: 2026-12-19, warp the game pointer only
-- Tests: `Q_INPUT_01_anchorWarp` (Task 7)
+- Tests: `MapGoldenTest.Q_INPUT_01_anchorWarp`
 - Status: decided
 
 ### Q-INPUT-02 No-mouse virtual pointer
@@ -248,7 +248,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: no-mouse mode only
 - Owner discussion: 2026-12-19, faithful
-- Tests: `Q_INPUT_02_noMouse` (Task 8)
+- Tests: `MapInputTest.Q_INPUT_02_noMouse`
 - Status: decided
 
 ### Q-INPUT-03 Right click on touch
@@ -259,7 +259,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: fixed
 - Rationale: touch has no right button; long-press + one-shot "Right click" touch toggle
 - Owner discussion: 2026-12-19, long-press + one-shot toggle
-- Tests: `Q_INPUT_03_longPressRightClick` (Task 14)
+- Tests: `GameSessionTest.Q_INPUT_03_longPressRightClick`
 - Status: decided
 
 ### Q-INPUT-04 Taps shorter than a tick
@@ -270,18 +270,18 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: deterministic-default
 - Rationale: never drop (already the queue's behaviour)
 - Owner discussion: 2026-12-19, never drop
-- Tests: `Q_INPUT_04_tapNeverDropped` (Task 2), `Q_INPUT_04` (Task 8)
+- Tests: `ReplayTest.Q_INPUT_04_tapNeverDropped`, `MapInputTest.Q_INPUT_04`
 - Status: decided
 
 ### Q-EXIT-01 Quit to DOS / loss / victory end the program
 - Subsystem: map loop / exit
 - Proof: `0EE7(0)` exit after loop
 - Observed: process exits
-- Test vector: `StrategicLoop` returns `MapOutcome.Exit`
+- Test vector: `strategicLoop` returns `MapOutcome.Quit` / `Fallen` / `Victory`
 - Decision: fixed
 - Rationale: no process exit; shell end overlay with "Restart" (fresh boot) and "Close" (desktop)
 - Owner discussion: 2026-12-19, shell end overlay
-- Tests: `Q_EXIT_01_gameOverStopsTicks` (Task 14)
+- Tests: `GameSessionTest.Q_EXIT_01_gameOverStopsTicks`, `GameSessionTest.Q_EXIT_01_ticksStopMidFrameWhenTheScriptEnds`, `GameSessionTest.Q_EXIT_01_hostInputDroppedAfterGameOver`
 - Status: decided
 
 ### D-1 Dead `GameScheduler` input API
@@ -292,7 +292,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: fixed
 - Rationale: removed; frozen-interface exception
 - Owner discussion: 2026-12-19, remove
-- Tests: `SchedulerTest` prune (Task 2)
+- Tests: `SchedulerTest` (input-API tests removed with it)
 - Status: decided
 
 ## Pending

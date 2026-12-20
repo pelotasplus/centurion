@@ -181,7 +181,10 @@ class ControlMenuGoldenTest {
         m.tick()
         assertEquals(4 to 1, m.ds.u8(0xA2) to m.ds.u8(0xA5))
         val moves = mutableListOf(m.ticks to m.lit().single())
+        // 7 steps of 10 ticks; the cap turns a stalled cursor into a failure.
+        val cap = m.ticks + 200
         while (moves.size < 8) {
+            assertTrue(m.ticks < cap, "cursor stalled at ${moves.map { it.second }}")
             m.tick()
             val now = m.lit().single()
             if (now == moves.last().second) continue

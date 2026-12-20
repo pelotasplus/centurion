@@ -13,10 +13,6 @@ import pl.pelotasplus.centurion.timing.GameScheduler
 private const val NONE = 0x100
 const val MENU_ESC = 0xFF
 
-private const val KEY = 0xC07F
-private const val HELD = 0xA2
-private const val LAST = 0xA3
-private const val COUNTER = 0xA5
 private const val PANEL = 0x6346
 private const val COLOUR = 0x9AFA
 private const val TEXT = 0x9B69
@@ -180,9 +176,9 @@ private fun hitTest(ds: DsImage, d: MenuDesc): Int {
     return NONE
 }
 
-/** `017f:5593`: toupper (`9DDC`; ctype `DS:A435` bit 2 is set for 'a'..'z' only) vs each hotkey; Esc -> 0xFF. */
+/** `017f:5593`: [toUpper] vs each hotkey; Esc -> 0xFF. */
 private fun hotkey(d: MenuDesc, key: Int): Int {
-    val k = if (key in 0x61..0x7A) key - 0x20 else key
+    val k = toUpper(key)
     for (i in 0 until d.count) if (d.hotkey(i) == k) return i
     return if (k == 0x1B) MENU_ESC else NONE
 }

@@ -8,8 +8,9 @@ data class FloodStats(val written: Int, val maxRing: Int)
 private const val RING = 500
 
 /**
- * 017f:22EA: scanline fill of the run under (x, y) with [colour] (DS:9AFA). 500-point ring at [DS:A69A],
- * never checked for overflow. A pop scans left to the first other pixel, then fills right from the next one
+ * 017f:22EA: scanline fill of the run under (x, y) with [colour] (DS:9AFA). The original's 500-point ring is at
+ * DS:A69A, never checked for overflow; the port uses a local IntArray (never observed in DS). A pop scans left
+ * to the first other pixel, then fills right from the next one
  * until another colour or x >= 319; runs above and below are pushed on alternate matching pixels. Pops with
  * x >= 319 or y >= 199 are dropped (Q-MAP-01).
  */

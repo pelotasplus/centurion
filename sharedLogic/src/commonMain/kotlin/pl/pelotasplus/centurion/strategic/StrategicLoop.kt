@@ -10,9 +10,6 @@ import pl.pelotasplus.centurion.timing.GameScheduler
 /** Why MAIN's loop left (`09AE`): Quit chosen, the loss box (`098A`) or Victory (`099E`). */
 enum class MapOutcome { Quit, Fallen, Victory }
 
-private const val END_TURN_RECT = 0x3C42
-private const val DATE_RECT = 0x3C4A
-private const val KEY = 0xC07F
 private const val CURRENT = 0xC080
 private const val REALLY_QUIT = 0x0172
 private const val FALLEN = 0x017F
@@ -35,7 +32,7 @@ suspend fun GameScheduler.strategicLoop(m: GameMachine, hooks: StrategicHooks): 
     val state = GameState(ds)
     while (true) {
         val event = waitInput(m)
-        val quit = if (event == MapEvent.Key) key(m, hooks) else click(m, hooks, event)
+        val quit = if (event == MapEvent.Key) key(m, hooks) else click(m, hooks, state, event)
         var fallen = false
         if (!state.anyProvinceOwned()) {
             messageBox(m, ds.cstr(FALLEN))
@@ -52,7 +49,7 @@ suspend fun GameScheduler.strategicLoop(m: GameMachine, hooks: StrategicHooks): 
 }
 
 /** `07FC..0919`; true when the control menu confirmed Quit. */
-private suspend fun GameScheduler.click(m: GameMachine, hooks: StrategicHooks, event: MapEvent): Boolean {
+private suspend fun GameScheduler.click(m: GameMachine, hooks: StrategicHooks, state: GameState, event: MapEvent): Boolean {
     val ds = m.ds
     val x = ds.s16(MouseDriver.POS_X)
     val y = ds.s16(MouseDriver.POS_Y)
@@ -62,7 +59,6 @@ private suspend fun GameScheduler.click(m: GameMachine, hooks: StrategicHooks, e
     }
     if (inRect(ds, DATE_RECT, x, y)) return dateClick(m, hooks)
     val loc = locationClick(m, x, y)
-    val state = GameState(ds)
     when {
         loc < GameState.PROVINCE_COUNT && state.provinceStatus(loc) == 0 -> nameBox(m, loc)
         loc < GameState.PROVINCE_COUNT -> {
@@ -91,7 +87,7 @@ private suspend fun GameScheduler.click(m: GameMachine, hooks: StrategicHooks, e
 
 /** `091B..096B`: `toupper(C07F)`; 'Q' first, anything above it ignored. True when Quit is chosen. */
 private suspend fun GameScheduler.key(m: GameMachine, hooks: StrategicHooks): Boolean {
-    val c = m.ds.u8(KEY).let { if (it in 0x61..0x7A) it - 0x20 else it }
+    val c = toUpper(m.ds.u8(KEY))
     with(hooks) {
         when (c) {
             'Q'.code -> return yesNo(m, m.ds.cstr(REALLY_QUIT))

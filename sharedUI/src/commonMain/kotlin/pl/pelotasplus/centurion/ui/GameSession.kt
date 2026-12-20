@@ -20,7 +20,8 @@ import pl.pelotasplus.centurion.timing.VirtualClock
 
 /**
  * One running game: frame clock -> virtual ticks, host input -> [GameMachine.post]; boot, then [entry].
- * [entry] is used only by the default [script]; its result is [outcome], after which ticks stop (Q-EXIT-01).
+ * [entry] is used only by the default [script]; its result is [outcome], after which ticks stop, mid-frame
+ * included, and host input is dropped (Q-EXIT-01).
  */
 class GameSession(
     ready: LoadResult.Ready,
@@ -45,6 +46,7 @@ class GameSession(
     var pauses by mutableStateOf(emptySet<Pause>())
         private set
     val paused: Boolean get() = pauses.isNotEmpty()
+    private val accepting: Boolean get() = !paused && outcome == null
 
     private var lastMillis: Long? = null
     private val heldKeys = LinkedHashSet<Int>()
@@ -55,7 +57,7 @@ class GameSession(
         if (outcome != null) return
         val delta = totalMillis - (lastMillis ?: totalMillis)
         lastMillis = totalMillis
-        repeat(clock.advanceMillis(delta)) { machine.tick() }
+        repeat(clock.advanceMillis(delta)) { if (outcome == null) machine.tick() }
         frameVersion = machine.ticks
     }
 
@@ -72,14 +74,14 @@ class GameSession(
     fun togglePaused(reason: Pause) = setPaused(reason, reason !in pauses)
 
     fun hostKey(a: GameAction.Key) {
-        if (paused) return
+        if (!accepting) return
         if (a.pressed) heldKeys += a.scan else if (!heldKeys.remove(a.scan)) return
         machine.post(a)
     }
 
     /** [GameAction.PointerMove] or [GameAction.PointerButton]. */
     fun hostPointer(a: GameAction) {
-        if (paused) return
+        if (!accepting) return
         if (a is GameAction.PointerButton) {
             if (a.pressed) heldButtons += a.button else if (!heldButtons.remove(a.button)) return
         }
@@ -88,13 +90,15 @@ class GameSession(
 
     /** Semantic actions (overlays, touch). */
     fun post(a: GameAction) {
-        if (!paused) machine.post(a)
+        if (accepting) machine.post(a)
     }
 
     /** Releases are queued; [GameMachine.tick] applies one event per tick, so N held keys drain over N ticks. */
     private fun releaseHeld() {
-        heldKeys.forEach { machine.post(GameAction.Key(it, 0, pressed = false)) }
-        heldButtons.forEach { machine.post(GameAction.PointerButton(it, pressed = false)) }
+        if (outcome == null) {
+            heldKeys.forEach { machine.post(GameAction.Key(it, 0, pressed = false)) }
+            heldButtons.forEach { machine.post(GameAction.PointerButton(it, pressed = false)) }
+        }
         heldKeys.clear()
         heldButtons.clear()
     }

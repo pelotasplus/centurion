@@ -52,8 +52,8 @@ them (and the BootStateTest no-key DS) as a slice, replace those citations with 
 
 ## Strategic map (Plan 3a)
 
-Tests: `MapGoldenTest` (Task 7), `MapBoxesTest` (Task 9), `ControlMenuGoldenTest` (Task 12), run with `CENTURION_DATA_DIR=<game dir>`.
-Rows are added by Tasks 7, 9 and 12.
+Tests: `MapGoldenTest`, `MapBoxesTest`, `ControlMenuGoldenTest`, run with `CENTURION_DATA_DIR=<game dir>`; the DS
+cross-checks in `MapGoldenTest` and `ControlMenuGoldenTest` also need `CENTURION_RE_DIR=<RE repo>`.
 
 | golden | source | stop / seed | compared through |
 |---|---|---|---|
@@ -77,7 +77,7 @@ against `slice3/map-275bc-raw.png` each differs in 244 (`0ad`) / 220 (`274bc`) p
 the end-turn shots, (250,10)-(260,25)). Every other pixel is equal, so the shots are unscaled raw frames.
 All five were RGBA and rewritten as RGB with `tools/png.py` (pixels unchanged).
 
-The eight Task 12 shots were RGBA with every alpha 255 and were rewritten as RGB with `tools/png.py` (pixels unchanged,
+The eight `ControlMenuGoldenTest` shots were RGBA with every alpha 255 and were rewritten as RGB with `tools/png.py` (pixels unchanged,
 2026-12-19). Each matches the port at 64,000/64,000. `about`'s map is the slice16 game (turn 76), not `map-new`: 4,435
 pixels outside the box differ from `map-new`, so the test scatters about.bin's save chunks before drawing.
 Fine Tuning's area menu `DS:05DC` has no capture; `ControlMenuGoldenTest.fineTuningSetsOneArea` checks it via DS
