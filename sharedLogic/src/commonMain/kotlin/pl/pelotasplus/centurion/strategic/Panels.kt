@@ -2,6 +2,7 @@ package pl.pelotasplus.centurion.strategic
 
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.state.GameState
+import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.timing.GameScheduler
 
 /** Italia's and a province's command menus (mode 1). */
@@ -95,11 +96,43 @@ suspend fun GameScheduler.provincePanel(m: GameMachine, p: Int, hooks: Strategic
     m.cursor.pop()
 }
 
-// Stubs until Tasks 10-12 land.
+/** "Are you sure?", "You must have a legion\nthere to plunder". */
+private const val SURE = 0x57BE
+private const val NO_LEGION = 0x57CC
 
-/** `6DB2..6EC1` (T10): returns the new `[bp-8]`. */
-@Suppress("UNUSED_PARAMETER", "RedundantSuspendModifier")
-private suspend fun GameScheduler.plunder(m: GameMachine, p: Int, seen: Boolean): Boolean = seen
+/** Plunder's menu item. */
+private const val PLUNDER_ITEM = 1
+
+/** Legion slots `DS:1918..1A08`. */
+private const val LEGION_SLOTS = 12
+
+/**
+ * `017f:6DB2..6EC1`: the first legion with type != 0xFF and loc == [p] (`1925..1A15` step 0x14, loc `[si-1]`).
+ * None: `59D4(57CC)` only while [legionSeen] (`[bp-8]`, Q-PANEL-06) is false. Found: `55FF`, `5C20(57BE)`; yes ->
+ * `59D4(`[plunderEffect]`)`, `3512`, `6F0C(p)`; `55EA`; `[bp-8]` = FFFF (`6EA1`). Last `585B(5790, 1, 0)`.
+ * Returns the new `[bp-8]`.
+ */
+suspend fun GameScheduler.plunder(m: GameMachine, p: Int, legionSeen: Boolean): Boolean {
+    val s = GameState(m.ds)
+    val d = MenuDesc(m.ds, PROVINCE_MENU)
+    var seen = legionSeen
+    if ((0 until LEGION_SLOTS).any { s.legionActive(it) && s.legionLoc(it) == p }) {
+        m.gfx.deactivateMenu(d)
+        if (yesNo(m, m.ds.cstr(SURE))) {
+            messageBox(m, s.plunderEffect(p))
+            rankTalents(m)
+            provinceStats(m, p)
+        }
+        m.gfx.activateMenu(d, m.assets)
+        seen = true
+    } else if (!seen) {
+        messageBox(m, m.ds.cstr(NO_LEGION))
+    }
+    m.gfx.unlightItem(d, PLUNDER_ITEM)
+    return seen
+}
+
+// Stubs until Tasks 11-12 land.
 
 /** `3342(p)` (T11). */
 @Suppress("UNUSED_PARAMETER", "RedundantSuspendModifier")

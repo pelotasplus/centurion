@@ -1,14 +1,26 @@
 package pl.pelotasplus.centurion.jvm
 
+import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.render.toArgb
 import pl.pelotasplus.centurion.state.GameState
+import pl.pelotasplus.centurion.state.SaveChunks
+import pl.pelotasplus.centurion.state.cstr
+import pl.pelotasplus.centurion.strategic.GameHooks
+import pl.pelotasplus.centurion.strategic.MenuDesc
 import pl.pelotasplus.centurion.strategic.RecordingHooks
 import pl.pelotasplus.centurion.strategic.anchor
 import pl.pelotasplus.centurion.strategic.italiaPanel
 import pl.pelotasplus.centurion.strategic.provincePanel
 import pl.pelotasplus.centurion.strategic.redrawMap
 import pl.pelotasplus.centurion.strategic.waitInput
+import pl.pelotasplus.centurion.text.TextLayout
+import pl.pelotasplus.centurion.timing.GameScheduler
+import java.io.File
+import javax.imageio.ImageIO
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -28,10 +40,11 @@ class PanelFlowTest {
         return Flow(r, hooks) { done }
     }
 
-    private fun province(p: Int, hooks: RecordingHooks = RecordingHooks()): Flow? {
+    private fun province(p: Int, hooks: RecordingHooks = RecordingHooks(), setup: (MapRun) -> Unit = {}): Flow? {
         var done = false
         val r = mapHandoff { run ->
             run.loadSave("0.CSV")
+            setup(run)
             redrawMap(run.m, 0xFF)
             waitInput(run.m)
             provincePanel(run.m, p, hooks)
@@ -161,5 +174,137 @@ class PanelFlowTest {
             assertFalse(f.done())
             assertEquals(emptyList(), f.hooks.calls)
         }
+    }
+
+    /**
+     * The screen against `golden/[name].png` outside the inclusive [skip] rects. The `59D4` box hides the pointer
+     * (`1D55(0)`), so its 24x16 save-under (`1C7F`) differs from a golden taken with the pointer shown.
+     */
+    private fun GameMachine.checkGoldenOutside(name: String, vararg skip: IntArray) {
+        val img = ImageIO.read(File(System.getProperty("centurion.golden.dir") ?: "golden", "$name.png"))
+        val argb = display.screen.toArgb(display.dac.toPalette())
+        for (y in 0 until 200) for (x in 0 until 320) {
+            if (skip.any { x in it[0]..it[2] && y in it[1]..it[3] }) continue
+            assertEquals(img.getRGB(x, y) and 0xFFFFFF, argb[y * 320 + x] and 0xFFFFFF, "$name at $x,$y")
+        }
+    }
+
+    /** Legion 0 (`DS:1918`) moved to [loc]; its `+0x0C` is what `6DC6` compares. */
+    private fun GameMachine.legion0To(loc: Int) = ds.w8(GameState.LEGIONS + 0x0C, loc)
+
+    /** 0.CSV as 0csv-map.bin: legions 0..2 at 8, 7, 10, the rest empty; Gaul status 4, treasure 20, treasury 150. */
+    private fun checkSave0(s: GameState) {
+        capture("slice15/panels/0csv-map.bin")?.let { cap ->
+            val c = GameState(cap)
+            assertEquals((0 until 12).map { c.legionType(it) to c.legionLoc(it) }, (0 until 12).map { s.legionType(it) to s.legionLoc(it) })
+            assertEquals(listOf(8, 7, 10), (0..2).map { c.legionLoc(it) })
+            assertEquals(listOf(4, 20, 150, 100, 51, 16, 40), listOf(c.provinceStatus(4), c.plunder(4), c.treasury, c.popularity, c.unrest(4), c.wealth(4), cap.u16(GameState.PLUNDER_TOTAL)))
+        }
+    }
+
+    /**
+     * `6DD0..6EA1`: 'p' finds legion 0 in Gaul, `55FF`, `5C20(57BE)`; 'y' -> status 4: pop 100 shr 2, unrest min(51, 0x19)
+     * shl 2, +20 to `634A` and `C09A`, wealth 16 shr 1, the `59D4` box. 'p', 'n': nothing written. No hook called.
+     */
+    @Test
+    fun plunderFlow() {
+        val f = province(4) {
+            checkSave0(GameState(it.m.ds))
+            it.m.legion0To(4)
+        } ?: return
+        val m = f.r.m
+        val s = GameState(m.ds)
+        assertEquals(listOf(4, 20, 150, 40), listOf(s.provinceStatus(4), s.plunder(4), s.treasury, m.ds.u16(GameState.PLUNDER_TOTAL)))
+        m.char('p')
+        assertEquals(3, m.ds.u8(0x68A))
+        assertEquals(0, m.ds.u16(0x5790 + 0x10))
+        m.char('y')
+        m.assertBox("You plunder the province for 20\ntalents.  The natives are upset.")
+        assertEquals(listOf(25, 100, 170, 60, 8, 0), listOf(s.popularity, s.unrest(4), s.treasury, m.ds.u16(GameState.PLUNDER_TOTAL), s.wealth(4), s.plunder(4)))
+        assertEquals(2, m.ds.u8(0x68A))
+        m.click(75, 75)
+        assertEquals(2, m.ds.u8(0x68A))
+        assertEquals(0xFFFF, m.ds.u16(0x5790 + 0x10))
+        val saved = SaveChunks.gather(m.ds)
+        m.char('p')
+        m.char('n')
+        assertContentEquals(saved, SaveChunks.gather(m.ds))
+        assertEquals(2, m.ds.u8(0x68A))
+        assertFalse(f.done())
+        assertEquals(emptyList(), f.hooks.calls)
+    }
+
+    /**
+     * Q-PANEL-06: 'p', 'n' with legion 0 in Gaul sets `[bp-8]` (`6EA1`); 'l' moves it to 8 and returns 0; the next 'p'
+     * finds none and `6EA6` skips the box: only `585B(5790, 1, 0)`, so the screen is as before the 'p'. Control: a
+     * fresh Gaul panel without a legion shows `57CC`.
+     */
+    @Test
+    fun Q_PANEL_06_plunderFlagSticks() {
+        val hooks = object : GameHooks() {
+            override suspend fun GameScheduler.legionCommand(m: GameMachine): Boolean {
+                m.legion0To(8)
+                return false
+            }
+        }
+        val r = mapLoop(hooks = hooks) { run ->
+            run.loadSave("0.CSV")
+            run.m.legion0To(4)
+            redrawMap(run.m, 0xFF)
+        } ?: return
+        val m = r.m
+        m.click(75, 75)
+        m.char('p')
+        m.char('n')
+        m.char('l')
+        assertEquals(8, GameState(m.ds).legionLoc(0))
+        val screen = m.display.screen.pixels.copyOf()
+        val saved = SaveChunks.gather(m.ds)
+        m.char('p')
+        assertContentEquals(screen, m.display.screen.pixels)
+        assertContentEquals(saved, SaveChunks.gather(m.ds))
+        assertEquals(2, m.ds.u8(0x68A))
+
+        val c = mapLoop { run ->
+            run.loadSave("0.CSV")
+            redrawMap(run.m, 0xFF)
+        } ?: return
+        c.m.click(75, 75)
+        c.m.char('p')
+        c.m.assertBox(c.m.ds.cstr(0x57CC))
+    }
+
+    /**
+     * slice15 16-gaul-panel, then 'p' with no legion in Gaul (0.CSV: 8, 7, 10): `6EAC` the `59D4(57CC)` box over
+     * city-gaul; a click -> `585B(5790, 1, 0)`, city-gaul again. The save chunks do not change.
+     */
+    @Test
+    fun plunderNoLegion() {
+        val r = mapLoop { run ->
+            run.loadSave("0.CSV")
+            redrawMap(run.m, 0xFF)
+            run.m.rng.seed(0x1B0F, 0xE6F9)
+        } ?: return
+        val m = r.m
+        checkSave0(GameState(m.ds))
+        m.click(75, 75)
+        m.checkGolden("city-gaul")
+        val saved = SaveChunks.gather(m.ds)
+        val text = m.ds.cstr(0x57CC)
+        assertEquals("You must have a legion\nthere to plunder", text)
+        m.char('p')
+        m.assertBox(text)
+        val font = m.gfx.font()
+        val b = TextLayout.rect(font, text, 0x9F, 0x63, 1, TextLayout.measure(font, m.ds.cstr(m.ds.u16(0x3E40))))
+        val x1 = b[0] - 7; val y1 = b[1] - 7; val x2 = b[2] + 7; val y2 = b[3] + 7
+        val ptr = m.assets.init[0]
+        val px = m.ds.u16(0x680) - ptr.hotX; val py = m.ds.u16(0x682) - ptr.hotY
+        val d = MenuDesc(m.ds, 0x5790)
+        val item = intArrayOf(d.x1 + d.boxX1(1), d.y1 + d.boxY1(1), d.x1 + d.boxX2(1), d.y1 + d.boxY2(1))
+        m.checkGoldenOutside("city-gaul", intArrayOf(x1, y1, x2, y2), intArrayOf(px, py, px + 23, py + 15), item)
+        assertFails { m.checkGoldenRect("city-gaul", item[0], item[1], item[2], item[3]) }
+        m.click(75, 75)
+        m.checkGolden("city-gaul")
+        assertContentEquals(saved, SaveChunks.gather(m.ds))
     }
 }
