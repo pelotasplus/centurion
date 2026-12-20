@@ -385,6 +385,96 @@ This file is the source of truth for tests and debug behaviour.
 - Tests: `OverlayStateTest.Q_TOUCH_01_noListButtons`
 - Status: decided
 
+## Legions and fleets (Plan 3c)
+
+### Q-LEGION-01 Strengthen cost truncates
+- Subsystem: Strengthen `453B`
+- Proof: `46CD..46E7`: `treasury −= (added·cost) / full` (u32, `9D04` then `A048`)
+- Observed: small reinforcements are free
+- Test vector: type 0 (cap 4200/0, cost 20), inf 4000, province manpower 5000, treasury 20 → inf 4200, treasury 20 (200·20/4200 = 0)
+- Decision: faithful
+- Rationale: original gameplay; the u32 multiply-then-divide order is kept
+- Owner discussion: 2026-12-20, Recommend value adopted
+- Tests: `LegionRulesTest.Q_LEGION_01_freeReinforcement`
+- Status: decided
+
+### Q-LEGION-02 Fallen commanders revived
+- Subsystem: commander pick for Raise `477C`
+- Proof: `477C..47A6`: no commander with state 1 → every state ≠ 0 (incl. 2 = fallen) becomes 1 and joins the list
+- Observed: a dead general can command a new legion
+- Test vector: all 24 states 2 except c 0 = 0, seed `1B0F/E6F9` → free list c 1..23 (all revived to 1), `rand(23)` = 11 → the new legion's commander is 12, state(12) 0; the other 22 are 1, c 0 stays 0. Proven in `slice23/garrison-lost` (3d turn model)
+- Decision: faithful
+- Rationale: original gameplay; RNG stream parity via `m.rng`
+- Owner discussion: 2026-12-20, Recommend value adopted
+- Tests: `LegionRulesTest.Q_LEGION_02_fallenRevived`
+- Status: decided
+
+### Q-MOVE-01 Moved before the fight
+- Subsystem: Move a legion `382A` / Move a fleet `2B40`
+- Proof: `3987`: legion `+0E = 1` before `4B3F`/`5F82`; `2C05`: fleet `+08 = 1` before `4ADA`/`B0E0`; `2B40` sets `[bp-4] = sea` whatever the outcome
+- Observed: a repelled legion/fleet has still acted; the pointer warps to the clicked sea even when the fleet stays
+- Test vector: 0.CSV fleet 0 at 33 → sea 30 (fleet 3 there), `seaDuel` 0 → fleet 0 loc 33, status 1, pointer at `anchor(30)`
+- Decision: faithful
+- Rationale: original gameplay; also makes the hook defaults (`landBattle` false, `seaDuel` 0, `parley` 0) safe until Plan 4 / 3e
+- Owner discussion: 2026-12-20, Recommend value adopted
+- Tests: `LegionFlowTest.Q_MOVE_01_movedBeforeFight`, `FleetFlowTest.Q_MOVE_01_fleetMovedAndWarped`
+- Status: decided
+
+### Q-FLEET-01 Dead slot keeps its ships
+- Subsystem: Build Fleet `2458`
+- Proof: `257B..258D` reads the slot's ships as "old"; `2642`: a new fleet comes alive when Σships ≠ 0, with no purchase needed
+- Observed: rebuilding in a slot sunk by a storm (`52FE` writes only `+08`) revives its old ships for free
+- Test vector: fleet 0 alive at 33 (not Italia's sea 32), fleet 1 dead with ships 5/0/0, fleet 2 dead, rank 4 (`5968[4]` = 2 > count 1; at rank 2 gate 5 refuses with `1244`) → `shipyard(0)` = `Open(1, false)`; Continue → fleet 1 alive, status 2, ships 5/0/0, loc `coast(0)` = 32, home 0, treasury unchanged
+- Decision: faithful
+- Rationale: original gameplay; reachability via storms is 3d
+- Owner discussion: 2026-12-20, Recommend value adopted
+- Tests: `SeaRulesTest.Q_FLEET_01_deadSlotShips`
+- Status: decided
+
+### Q-FLEET-02 Reinforcing keeps men per ship
+- Subsystem: Build Fleet `2458`
+- Proof: `2667..2677` only sets `+08 = 2`; `+0A` is written only by `3AE4`/`531F`
+- Observed: the fleet's `+0A` is stale after buying ships
+- Test vector: 2.CSV fleet 0 (`+0A` as loaded), buy 1 trireme → `+0A` unchanged
+- Decision: faithful
+- Rationale: original gameplay
+- Owner discussion: 2026-12-20, Recommend value adopted
+- Tests: `FleetFlowTest.Q_FLEET_02_menPerShipStale`
+- Status: decided
+
+### Q-FLEET-03 Marauding Fleet with zero ships
+- Subsystem: army → fleet `531F`
+- Proof: `531F`: `men / 8EDE[kind]` can be 0, then `men / ships` divides by zero at `53AF`
+- Observed: the original crashes (DOS divide error)
+- Test vector: army with inf 40, cav 0, elephants 0, `rand(3)` = 0 → ships 0, `+0A` = 0, no crash
+- Decision: deterministic-default
+- Rationale: ships 0, `+0A` = 0, no crash. The original crashes, so any value is a choice; 0 keeps the slot dead-looking and the duel hook sees no ships
+- Owner discussion: 2026-12-20, Recommend value adopted
+- Tests: `SeaRulesTest.Q_FLEET_03_zeroShips`
+- Status: decided
+
+### Q-FLEET-04 A foreign navy hides a Roman fleet
+- Subsystem: map sea click `08C9`
+- Proof: `0892..08C7`: a sea click takes the last alive slot 0..5 at that sea; slot ≥ 3 → name box
+- Observed: clicking a sea shared with a foreign fleet never selects the Roman fleet
+- Test vector: fleet 0 and fleet 3 both at 33, click `anchor(33)` → name box, no `fleet` hook call (3a code, test only)
+- Decision: faithful
+- Rationale: original gameplay; 3a code already behaves this way
+- Owner discussion: 2026-12-20, Recommend value adopted
+- Tests: `FleetFlowTest.Q_FLEET_04_navyHidesFleet`
+- Status: decided
+
+### Q-NAVAL-01 Naval disband flag
+- Subsystem: legion disband `4816` / boarding `382A` / fleet move `2B40`
+- Proof: `4816` sets legion type/loc FF and frees the commander, but leaves fleet `+09` and legion `+11`; `382A` boards only `+09 == FF` (`38AC`); `2C3D..2C49` writes `+0C` of the legion in `+09`
+- Observed: after a legion aboard is lost the fleet cannot take another legion, and fleet moves write the dead legion's loc
+- Test vector: fleet 0 `+09` = 1, legion 1 disbanded, fleet 0 moves 33 → 32 → legion 1 `+0C` = 32, type still FF; Narbonensis legion → fleet 0 not offered (no offset mark). Proven `slice32/sunk`
+- Decision: faithful
+- Rationale: original gameplay
+- Owner discussion: 2026-12-20, Recommend value adopted
+- Tests: `SeaRulesTest.Q_NAVAL_01_staleLegion`, `FleetFlowTest.Q_NAVAL_01_noBoarding`
+- Status: decided
+
 ## Pending
 
 Stubs from design candidates. No decision yet; complete the entry with the owner before the subsystem is implemented.
@@ -405,10 +495,6 @@ Stubs from design candidates. No decision yet; complete the entry with the owner
 
 #### Q-TURN-04 Rank-8 event 2 out-of-bounds read
 - Subsystem: End Turn
-- Status: pending (Plan 3)
-
-#### Q-NAVAL-01 Naval disband flag
-- Subsystem: fleets
 - Status: pending (Plan 3)
 
 #### Q-SAVE-01 Unsaved fields (`DS:3D9C`, RNG, `DS:800D`, cats 10..12, fleet slot 6)

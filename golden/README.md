@@ -111,3 +111,22 @@ and text-level only, and the tests say so:
 - C-10: Gaul panel, Hold Games, Bestiarii: raw shot of the box + DS before/after.
 - C-11: 0.CSV, click Alpes (101,81): panel raw shot + DS (Build Fleet dimmed, Q-MENU-01).
 - C-12 (optional): Italia's "Only One Race Per Turn" and "You cannot afford to enter a chariot race." boxes: raw + DS.
+
+## Legions and fleets (Plan 3c)
+
+Tests: `LegionGoldenTest` / `FleetGoldenTest` (helpers in `PanelTestKit.kt`). Run with `CENTURION_DATA_DIR=<game dir>`; DS
+cross-checks also need `CENTURION_RE_DIR=<RE repo>`. Rows are added by Tasks 6, 7, 12 and 13.
+
+| golden | source | stop / seed | compared through |
+|---|---|---|---|
+
+Provenance gap (owner captures C-13..C-19, not yet archived in the RE repo). Until they are, the assertions they unblock are DS-
+and text-level only, and the tests say so:
+
+- C-13: 0.CSV, map, 'F': raw shot (`fleetListOne` full-screen golden).
+- C-14: 0.CSV, click Fleet I at `anchor(33)`: raw shot (`moveFleetBox` + sea marks, sprite #7).
+- C-15: 0.CSV, legions 1 and 2 moved to Gaul, right click Gaul: raw shot ("Select Legion" title + `1B7E`).
+- C-16: 0.CSV, legion 0 in Narbonensis, Move onto fleet 0: raw shot of the boarding `5C20` prompt + DS after Yes.
+- C-17: map-new, rank 1, Raise Infantry: raw shot of the commander box + RNG/commander DS.
+- C-18: 2.CSV, ship count, '+' once and held: raw shots + DS (count/talents redraw, repeat timing).
+- C-19: map-new, Raise with treasury 0 / manpower 50: raw shots of the `1D6A`/`1E98` boxes + number boxes.
