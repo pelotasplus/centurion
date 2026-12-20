@@ -13,9 +13,6 @@ import pl.pelotasplus.centurion.timing.GameScheduler
 private const val NONE = 0x100
 const val MENU_ESC = 0xFF
 
-private const val PANEL = 0x6346
-private const val COLOUR = 0x9AFA
-private const val TEXT = 0x9B69
 
 /**
  * An 18-byte menu descriptor at `DS:addr`, read live (the active word is written by `55EA` / `55FF`).
@@ -55,11 +52,11 @@ class MenuDesc(val ds: DsImage, val addr: Int) {
 fun Gfx.drawMenu(d: MenuDesc, mode: Int, assets: BootAssets) {
     cursor?.push(false)
     when (mode) {
-        2 -> bevel(d.x1, d.y1, d.x2, d.y2, ds.u16(PANEL))
+        2 -> bevel(d.x1, d.y1, d.x2, d.y2, ds.u16(PANEL_COLOUR))
         1 -> carvedFrame(d.x1, d.y1, assets.mmenu)
     }
     for (i in 0 until d.count) {
-        ds.w16(TEXT, if (d.disabled(i)) 6 else d.colour)
+        ds.w16(TEXT_COLOUR, if (d.disabled(i)) 6 else d.colour)
         text(d.label(i), d.x1 + d.boxX1(i) + 0x0B, d.y1 + d.boxY1(i))
     }
     if (d.active != 0) marks(d, assets)
@@ -75,12 +72,12 @@ fun Gfx.activateMenu(d: MenuDesc, assets: BootAssets) {
 /** `017f:55FF`: active word = 0, then `57F7`: with the flag the bar strip in `DS:6346`, the title in colour 6. */
 fun Gfx.deactivateMenu(d: MenuDesc) {
     d.active = 0
-    ds.w16(COLOUR, ds.u16(PANEL))
+    ds.w16(FILL_COLOUR, ds.u16(PANEL_COLOUR))
     if (d.flag != 0) {
         val x = d.x1 + d.boxX1(0)
         fill(x, d.y1 + d.boxY1(0), x + 8, d.y1 + d.boxY2(d.count - 1) - 1)
     }
-    ds.w16(TEXT, 6)
+    ds.w16(TEXT_COLOUR, 6)
     title(d)
 }
 
@@ -97,11 +94,11 @@ fun Gfx.unlightItem(d: MenuDesc, i: Int) = item(d, i, false)
 private fun Gfx.item(d: MenuDesc, k: Int, lit: Boolean) {
     if (k == MENU_ESC) return
     cursor?.push(false)
-    ds.w16(COLOUR, ds.u16(PANEL))
-    ds.w16(TEXT, if (d.disabled(k)) 6 else d.colour)
+    ds.w16(FILL_COLOUR, ds.u16(PANEL_COLOUR))
+    ds.w16(TEXT_COLOUR, if (d.disabled(k)) 6 else d.colour)
     if (lit) {
-        ds.w16(COLOUR, 8)
-        ds.w16(TEXT, 0x0F)
+        ds.w16(FILL_COLOUR, 8)
+        ds.w16(TEXT_COLOUR, 0x0F)
     }
     val x = d.x1 + d.boxX1(k)
     val y = d.y1 + d.boxY1(k)
@@ -116,7 +113,7 @@ private fun Gfx.item(d: MenuDesc, k: Int, lit: Boolean) {
  * x + 2, 4, 6 and caps x + 1..x + 7 on both end rows (925C; level/upright, drawn with 7E74). Then the title.
  */
 private fun Gfx.marks(d: MenuDesc, assets: BootAssets) {
-    ds.w16(COLOUR, 8)
+    ds.w16(FILL_COLOUR, 8)
     val mouse = ds.u16(MouseDriver.PRESENT) != 0
     for (i in 0 until d.count) {
         val x = d.x1 + d.boxX1(i)
@@ -125,7 +122,7 @@ private fun Gfx.marks(d: MenuDesc, assets: BootAssets) {
         else if (d.flag == 0) bar(x, top, d.y1 + d.boxY2(i) - 1)
     }
     if (mouse && d.flag != 0) bar(d.x1 + d.boxX1(0), d.y1 + d.boxY1(0), d.y1 + d.boxY2(d.count - 1) - 1)
-    ds.w16(TEXT, d.colour xor 0x0F)
+    ds.w16(TEXT_COLOUR, d.colour xor 0x0F)
     title(d)
 }
 

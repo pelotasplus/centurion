@@ -8,27 +8,9 @@ import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.state.ptrStr
 import pl.pelotasplus.centurion.timing.GameScheduler
 
-/** Font height and leading. */
-private const val FONT_H = 0x9B5C
-private const val FONT_L = 0x9B5D
-
-/** `3F44` output: active legions. */
-private const val ACTIVE_LEGIONS = 0xA6AE
-
-/** Current location. */
-private const val CURRENT = 0xC080
-
 /** "Complete Legion List -- ", the header line, and `3E40` (footer pointer). */
 private const val LEGION_LIST_TITLE = 0x1F70
 private const val LEGION_LIST_HEADER = 0x1ECC
-private const val FOOTER = 0x3E40
-
-/** Name tables: legion types, statuses, fleets, provinces, courage words. */
-private const val TYPE_NAMES = 0x1C64
-private const val STATUS_NAMES = 0x1B54
-private const val FLEET_NAMES = 0x1100
-private const val PLACE_NAMES = 0x5222
-private const val COURAGE_NAMES = 0x7486
 
 /** `017f:4280` (key L): every legion with a type in one box; waits for a click. */
 suspend fun GameScheduler.showLegionList(m: GameMachine) {
@@ -44,10 +26,10 @@ suspend fun GameScheduler.showLegionList(m: GameMachine) {
         val top = (200 - boxH) / 2
         val bottom = top + boxH
         gfx.saveToBack(2, top, 0x13D, bottom)
-        gfx.bevel(2, top, 0x13D, bottom, ds.u16(0x6346))
-        ds.w16(0x9B69, 0x0F)
+        gfx.bevel(2, top, 0x13D, bottom, ds.u16(PANEL_COLOUR))
+        ds.w16(TEXT_COLOUR, 0x0F)
         gfx.textCentred(ds.cstr(LEGION_LIST_TITLE) + ds.cstr(ds.u16(FOOTER)), 0xA0, top + 5)
-        ds.w16(0x9B69, 0)
+        ds.w16(TEXT_COLOUR, 0)
         gfx.text(ds.cstr(LEGION_LIST_HEADER), 0x73, (h + 3) * 2 + top)
         var y = l + top + 5 + 2 * h
         for (k in 0 until 12) {
@@ -66,7 +48,7 @@ fun legionRow(m: GameMachine, k: Int, y: Int, mode: Int) {
     val ds = m.ds
     val gfx = m.gfx
     val s = GameState(ds)
-    ds.w16(0x9B69, 0)
+    ds.w16(TEXT_COLOUR, 0)
     val x0 = if (mode == 0) 25 else 35
     gfx.textRight(romanNumeral(ds, s.legionNumber(k)), x0, y)
     gfx.text(s.legionName(k), x0 + 2, y)

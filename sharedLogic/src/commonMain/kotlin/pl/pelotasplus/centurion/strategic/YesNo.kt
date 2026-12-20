@@ -32,7 +32,7 @@ suspend fun GameScheduler.yesNo(m: GameMachine, text: String): Boolean {
     val d = MenuDesc(ds, BOX)
     gfx.saveToBack(x1, y1, x2, y2)
     gfx.drawMenu(d, 2, m.assets)
-    ds.w16(0x9B69, 0x0F)
+    ds.w16(TEXT_COLOUR, 0x0F)
     gfx.textCentred(text, (x1 + x2) / 2, y1 + 7)
     val pick = runMenu(m, d, 1)
     gfx.copyBack(x1, y1, x2, y2)

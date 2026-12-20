@@ -8,9 +8,6 @@ import pl.pelotasplus.centurion.timing.GameScheduler
 /** 200 row pointers into the RLE rows `DS:1FA2..3A95` (byte pairs: location, run length). */
 private const val ROWS = 0x3A96
 private const val EASTER_EGG = 0x57BC
-private const val NAMES = 0x5222
-private const val FLEET_NAMES = 0x1100
-private const val NAME_TEXT = 0xAC60
 
 /** `017f:6C67` lookup: 0..36 a location, 0xFF a border line, 0xFE the Channel easter egg (Q-MAP-02). */
 fun GameMachine.locationAt(x: Int, y: Int): Int {
@@ -47,14 +44,14 @@ suspend fun GameScheduler.nameBox(m: GameMachine, loc: Int) {
     val army = (0 until 11).firstOrNull { state.armyActive(it) && state.armyLoc(it) == l }
     val s = StringBuilder()
     if (army != null) {
-        val nation = ds.u16(GameState.ARMIES + 14 * army + 2)
-        s.append(ds.cstr(0x58E3)).append(ds.cstr(ds.u16(NAMES + 2 * nation))).append(ds.cstr(0x58F6))
+        val nation = state.armyNation(army)
+        s.append(ds.cstr(0x58E3)).append(ds.cstr(ds.u16(PLACE_NAMES + 2 * nation))).append(ds.cstr(0x58F6))
     } else if (l > 0x1A) {
         (3 until 6).firstOrNull { state.fleetActive(it) && state.fleetLoc(it) == l }?.let {
             s.append(ds.cstr(ds.u16(FLEET_NAMES + 2 * it))).append(ds.cstr(0x58FB))
         }
     }
-    s.append(ds.cstr(ds.u16(NAMES + 2 * l)))
-    ds.strcpy(NAME_TEXT, s)
-    messageBox(m, ds.cstr(NAME_TEXT))
+    s.append(ds.cstr(ds.u16(PLACE_NAMES + 2 * l)))
+    ds.strcpy(MESSAGE, s)
+    messageBox(m, ds.cstr(MESSAGE))
 }

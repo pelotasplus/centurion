@@ -106,7 +106,6 @@ private const val NO_LEGION = 0x57CC
 private const val PLUNDER_ITEM = 1
 
 /** Legion slots `DS:1918..1A08`. */
-private const val LEGION_SLOTS = 12
 
 /**
  * `017f:6DB2..6EC1`: the first legion with type != 0xFF and loc == [p] (`1925..1A15` step 0x14, loc `[si-1]`).

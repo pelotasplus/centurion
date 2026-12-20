@@ -10,7 +10,6 @@ import kotlin.math.abs
 
 private const val ANCHORS = 0x1AB8
 private const val SEEDS = 0x3C52
-private const val DATE_TEXT = 0xAC60
 
 /** Location anchor `DS:1AB8 + 4·loc` (x, y words). */
 fun anchor(ds: DsImage, loc: Int): Pair<Int, Int> = ds.s16(ANCHORS + 4 * loc) to ds.s16(ANCHORS + 4 * loc + 2)
@@ -65,9 +64,9 @@ private fun datePanel(m: GameMachine, turn: Int) {
     val (x1, y1, x2, y2) = rect(ds, DATE_RECT)
     val years = (0x113 - turn).toShort().toInt()
     val s = abs(years).toString() + ds.cstr(if (years > 0) 0x3CBE else 0x3CC2)
-    ds.strcpy(DATE_TEXT, s)
-    m.gfx.bevel(x1, y1, x2, y2, ds.u16(0x6346))
-    ds.w16(0x9B69, 0x0F)
+    ds.strcpy(MESSAGE, s)
+    m.gfx.bevel(x1, y1, x2, y2, ds.u16(PANEL_COLOUR))
+    ds.w16(TEXT_COLOUR, 0x0F)
     m.gfx.textCentred(s, (x1 + x2) / 2, y1 + 4)
 }
 
@@ -75,8 +74,8 @@ private fun datePanel(m: GameMachine, turn: Int) {
 private fun endTurnPanel(m: GameMachine) {
     val ds = m.ds
     val (x1, y1, x2, y2) = rect(ds, END_TURN_RECT)
-    m.gfx.bevel(x1, y1, x2, y2, ds.u16(0x6346))
-    ds.w16(0x9B69, 0x0F)
+    m.gfx.bevel(x1, y1, x2, y2, ds.u16(PANEL_COLOUR))
+    ds.w16(TEXT_COLOUR, 0x0F)
     m.gfx.text(ds.cstr(0x3CC6), x1 + 5, y1 + 4)
 }
 

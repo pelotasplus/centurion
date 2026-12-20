@@ -27,7 +27,7 @@ fun banner(m: GameMachine, p: Int) {
         draw(ROME, 0)
     } else {
         val r = m.rng.next(100)
-        ds.w16(0x9AFA, if (ds.u16(0x9B26) == 2) 0x17 else 0x0B)
+        ds.w16(FILL_COLOUR, if (ds.u16(0x9B26) == 2) 0x17 else 0x0B)
         gfx.fill(0, 0, 0x13F, 0x1F)
         if (ds.u8(SKY_ODDS + p) <= r) {
             ds.w8(SKY + 3, '0'.code + m.rng.next(4))
@@ -45,11 +45,11 @@ fun banner(m: GameMachine, p: Int) {
 fun bannerEdge(m: GameMachine) {
     val ds = m.ds
     val gfx = m.gfx
-    ds.w16(0x9AFA, 0)
+    ds.w16(FILL_COLOUR, 0)
     gfx.hline(1, 0x3F, 0x13F)
-    ds.w16(0x9AFA, 8)
+    ds.w16(FILL_COLOUR, 8)
     gfx.hline(2, 0x40, 0x13F)
-    ds.w16(0x9AFA, ds.u16(0x6344))
+    ds.w16(FILL_COLOUR, ds.u16(GROUND_COLOUR))
     gfx.putPixel(0, 0x3F)
     gfx.putPixel(0, 0x40)
     gfx.putPixel(1, 0x40)

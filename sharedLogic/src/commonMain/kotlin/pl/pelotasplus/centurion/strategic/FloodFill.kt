@@ -15,7 +15,7 @@ private const val RING = 500
  * x >= 319 or y >= 199 are dropped (Q-MAP-01).
  */
 fun Gfx.floodFill(x: Int, y: Int, colour: Int): FloodStats {
-    ds.w16(0x9AFA, colour)
+    ds.w16(FILL_COLOUR, colour)
     val old = getPixel(x, y)
     if (old == colour) return FloodStats(0, 0)
     val ringX = IntArray(RING); val ringY = IntArray(RING)

@@ -7,20 +7,14 @@ import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.state.ptrStr
 import pl.pelotasplus.centurion.timing.GameScheduler
 
-/** Font height and leading. */
-private const val FONT_H = 0x9B5C
-private const val FONT_L = 0x9B5D
-
 /** "Province List", the four heads `{ptr, x}`, the list order, `3E40` (footer pointer). */
 private const val TITLE = 0x56EF
 private const val HEADS = 0x57A2
 private const val HEADS_END = 0x57B2
 private const val ORDER = 0x5718
-private const val FOOTER = 0x3E40
 
 /** Name tables: provinces, statuses, mood words. */
-private const val PLACE_NAMES = 0x5222
-private const val STATUS_NAMES = 0x57B2
+private const val PROVINCE_STATUS_NAMES = 0x57B2
 private const val MOOD_NAMES = 0x5734
 
 private const val PAGE = 14
@@ -42,12 +36,12 @@ suspend fun GameScheduler.showProvinceList(m: GameMachine) {
     val bottom = top + boxH
     m.cursor.push(false)
     gfx.saveToBack(0x18, top, 0x127, bottom)
-    gfx.bevel(0x18, top, 0x127, bottom, ds.u16(0x6346))
-    ds.w16(0x9B69, 0x0F)
+    gfx.bevel(0x18, top, 0x127, bottom, ds.u16(PANEL_COLOUR))
+    ds.w16(TEXT_COLOUR, 0x0F)
     gfx.textCentred(ds.cstr(TITLE), 0xA0, top + 6)
     val footerY = bottom - (hl + 2)
     gfx.textCentred(ds.cstr(ds.u16(FOOTER)), 0xA0, footerY)
-    ds.w16(0x9B69, 0)
+    ds.w16(TEXT_COLOUR, 0)
     for (at in HEADS until HEADS_END step 4) gfx.text(ds.cstr(ds.u16(at)), ds.u16(at + 2), hl + top + 6)
     val firstRow = (hl + 3) * 2 + top
     var y = firstRow
@@ -64,7 +58,7 @@ suspend fun GameScheduler.showProvinceList(m: GameMachine) {
     }
     waitClick(m)
     if (more) {
-        ds.w16(0x9AFA, ds.u16(0x6346))
+        ds.w16(FILL_COLOUR, ds.u16(PANEL_COLOUR))
         gfx.fill(0x1E, firstRow, 0x121, footerY)
         y = firstRow
         for (j in i + 1 until GameState.PROVINCE_COUNT) {
@@ -85,7 +79,7 @@ fun provinceRow(m: GameMachine, p: Int, y: Int) {
     val gfx = m.gfx
     val s = GameState(ds)
     gfx.text(ds.ptrStr(PLACE_NAMES, p), 0x1E, y)
-    gfx.text(ds.ptrStr(STATUS_NAMES, s.provinceStatus(p)), 0x60, y)
+    gfx.text(ds.ptrStr(PROVINCE_STATUS_NAMES, s.provinceStatus(p)), 0x60, y)
     gfx.text(ds.ptrStr(MOOD_NAMES, s.mood(p)), 0x8E, y)
     gfx.numberRight(s.manpower(p).toLong(), 0xE2, y)
     gfx.numberRight(s.lastTax(p).toLong(), 0x119, y)

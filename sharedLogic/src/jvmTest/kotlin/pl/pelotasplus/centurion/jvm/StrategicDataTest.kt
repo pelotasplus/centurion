@@ -224,4 +224,15 @@ class StrategicDataTest {
             assertEquals(roman, ds.cstr(0xC072), "C072 n=$n")
         }
     }
+
+    /** Commanders `DS:1A1C + 6c` (chani "THE COMMANDERS"): name pointer, state at `+4`, on slice15 legion-command.bin. */
+    @Test
+    fun commanders() {
+        capture("slice15/panels/legion-command.bin")?.let { ds ->
+            val s = GameState(ds)
+            assertEquals("Scipio Africanus", s.commanderName(0))
+            assertEquals("Fabius Hirrus", s.commanderName(12))
+            assertEquals(listOf(0) + List(23) { 1 }, (0 until GameState.COMMANDER_COUNT).map { s.commanderState(it) })
+        }
+    }
 }

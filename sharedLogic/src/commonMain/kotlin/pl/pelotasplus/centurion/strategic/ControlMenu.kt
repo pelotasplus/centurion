@@ -10,10 +10,7 @@ private const val CONTROL = 0x05A6
 private const val DIFFICULTY = 0x05B8
 private const val FINE_TUNING = 0x05CA
 private const val AREA = 0x05DC
-private const val LEVELS = 0x048E
-private const val LEVEL_NAMES = 0x0484
 private const val AREA_TITLE = 0xA64C
-private const val BUFFER = 0xAC60
 
 /**
  * `017f:1A8B`, the Game Control Menu: pointer pushed hidden, the screen saved to the back buffer, `DS:05A6` drawn
@@ -36,7 +33,7 @@ suspend fun GameScheduler.controlMenu(m: GameMachine, hooks: StrategicHooks): Bo
         3 -> {
             gfx.copyBack(d.x1, d.y1, d.x2, d.y2)
             val text = ds.cstr(0x05EE) + ds.cstr(0x046E)
-            ds.strcpy(BUFFER, text)
+            ds.strcpy(MESSAGE, text)
             messageBox(m, text)
         }
         4 -> difficultyMenu(m)
@@ -49,7 +46,7 @@ suspend fun GameScheduler.controlMenu(m: GameMachine, hooks: StrategicHooks): Bo
 /** `017f:752E`: NEWGAME.LZW copied into `DS:AC60` and scattered (`75E8`); no question, no redraw. */
 private fun newGame(m: GameMachine) {
     val bytes = m.strategic.newGame
-    bytes.copyInto(m.ds.bytes, BUFFER)
+    bytes.copyInto(m.ds.bytes, MESSAGE)
     SaveChunks.scatter(m.ds, bytes)
 }
 
@@ -111,6 +108,6 @@ private suspend fun GameScheduler.fineTuning(m: GameMachine) {
 /** `017f:1A5E`: `DS:0484[048E + k]` in 0x0F at (0xC3, 0x66 + 10k). */
 private fun levels(m: GameMachine) {
     val ds = m.ds
-    ds.w16(0x9B69, 0x0F)
+    ds.w16(TEXT_COLOUR, 0x0F)
     for (k in 0 until 4) m.gfx.text(ds.cstr(ds.u16(LEVEL_NAMES + 2 * ds.u8(LEVELS + k))), 0xC3, 0x66 + 10 * k)
 }

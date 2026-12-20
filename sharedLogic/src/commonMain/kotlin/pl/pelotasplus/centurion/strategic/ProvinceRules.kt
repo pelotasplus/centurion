@@ -5,16 +5,6 @@ import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.state.ptrStr
 
-/** First neighbours, 8 bytes per province. */
-private const val NEIGHBOURS = 0x50EC
-
-/** `3F44` outputs: active legions, those at loc with status 0, slots at loc. */
-private const val ACTIVE_LEGIONS = 0xA6AE
-private const val READY_AT_LOC = 0xA6AF
-private const val SLOTS_AT_LOC = 0xA6A2
-
-private const val LEGION_SLOTS = 12
-
 /** `6738` digit string tables, "OOPS" and the output buffer. */
 private const val ROMAN_UNITS = 0x4F5A
 private const val ROMAN_TENS = 0x4F6E
@@ -40,11 +30,11 @@ fun GameState.countLegions(loc: Int): Int {
         if (!legionActive(k)) continue
         active++
         if (legionLoc(k) != (loc and 0xFF)) continue
-        ds.w8(SLOTS_AT_LOC + here++, k)
+        ds.w8(LEGIONS_HERE + here++, k)
         if (legionStatus(k) == 0) ready++
     }
     ds.w8(ACTIVE_LEGIONS, active)
-    ds.w8(READY_AT_LOC, ready)
+    ds.w8(READY_LEGIONS, ready)
     return here
 }
 

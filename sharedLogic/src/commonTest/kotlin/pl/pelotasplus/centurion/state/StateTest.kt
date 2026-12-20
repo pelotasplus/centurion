@@ -1,6 +1,7 @@
 package pl.pelotasplus.centurion.state
 
 import pl.pelotasplus.centurion.archive.ArchiveFormatException
+import pl.pelotasplus.centurion.strategic.neighbours
 import pl.pelotasplus.centurion.strategic.strcpy
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -153,5 +154,116 @@ class StateTest {
         assertEquals(0x7F, s.popularity)
         assertEquals(0x5FC0, GameState.TRIBUTE_POLICY)
         assertEquals(0xC09A, GameState.PLUNDER_TOTAL)
+    }
+
+    /** New province fields: `+0x08` u16, `+0x0A` u16, `+0x19` / `+0x1B` / `+0x1C` / `+0x1D` u8. */
+    @Test
+    fun provinceWritersRoundTrip() {
+        val ds = DsImage(ByteArray(0x10000))
+        val s = GameState(ds)
+        val b = GameState.PROVINCES + 32 * 4
+        ds.w16(b + 0x0A, 0x0302); assertEquals(0x0302, s.maxManpower(4))
+        s.setManpower(4, 0x0405); assertEquals(0x0405, ds.u16(b + 0x08)); assertEquals(0x0405, s.manpower(4))
+        s.setProvinceStatus(4, 0x81); assertEquals(0x81, ds.u8(b + 0x19)); assertEquals(0x81, s.provinceStatus(4))
+        s.setRevolt(4, 0x82); assertEquals(0x82, ds.u8(b + 0x1B)); assertEquals(0x82, s.revolt(4))
+        s.setLegionCounter(4, 0x83); assertEquals(0x83, ds.u8(b + 0x1C)); assertEquals(0x83, s.legionCounter(4))
+        s.setTurnsInStatus(4, 0x84); assertEquals(0x84, ds.u8(b + 0x1D))
+        // Byte writers leave their neighbours alone.
+        assertEquals(0, ds.u8(b + 0x1A))
+        assertEquals(0, ds.u8(b + 0x1E))
+    }
+
+    /** New legion fields at `DS:1918 + 20k`. */
+    @Test
+    fun legionWritersRoundTrip() {
+        val ds = DsImage(ByteArray(0x10000))
+        val s = GameState(ds)
+        val b = GameState.LEGIONS + 20 * 5
+        s.setInfantry(5, 0x0BB8); assertEquals(0x0BB8, ds.u16(b + 0x06)); assertEquals(3000, s.infantry(5))
+        s.setCavalry(5, 0x01F4); assertEquals(0x01F4, ds.u16(b + 0x08)); assertEquals(500, s.cavalry(5))
+        s.setLegionNumber(5, 0x91); assertEquals(0x91, ds.u8(b + 0x0A)); assertEquals(0x91, s.legionNumber(5))
+        s.setLegionCourage(5, 0x92); assertEquals(0x92, ds.u8(b + 0x0B)); assertEquals(0x92, s.legionCourage(5))
+        s.setLegionLoc(5, 0x93); assertEquals(0x93, ds.u8(b + 0x0C)); assertEquals(0x93, s.legionLoc(5))
+        s.setLegionType(5, 0x94); assertEquals(0x94, ds.u8(b + 0x0D)); assertEquals(0x94, s.legionType(5))
+        s.setLegionStatus(5, 0x95); assertEquals(0x95, ds.u8(b + 0x0E)); assertEquals(0x95, s.legionStatus(5))
+        s.setAfterBattle(5, 0x96); assertEquals(0x96, ds.u8(b + 0x0F))
+        s.setCommander(5, 0x97); assertEquals(0x97, ds.u8(b + 0x10)); assertEquals(0x97, s.commander(5))
+        s.setLegionFleet(5, 0x98); assertEquals(0x98, ds.u8(b + 0x11)); assertEquals(0x98, s.legionFleet(5))
+        s.setLegionHome(5, 0x99); assertEquals(0x99, ds.u8(b + 0x12)); assertEquals(0x99, s.legionHome(5))
+        assertEquals(0, ds.u8(b + 0x13))
+        ds.w8(b + 7, 0x55)
+        s.setLegionName(5, "Legio V")
+        assertEquals("Legio V", s.legionName(5))
+        assertEquals(0, ds.u8(b + 7))
+    }
+
+    /** Fleet fields at `DS:110E + 12f`. */
+    @Test
+    fun fleetFieldsRoundTrip() {
+        val ds = DsImage(ByteArray(0x10000))
+        val s = GameState(ds)
+        s.setShips(2, 1, 999)
+        assertEquals(999, ds.u16(0x110E + 24 + 2))
+        assertEquals(0, ds.u16(0x110E + 24))
+        assertEquals(999, s.ships(2, 1))
+        val b = GameState.FLEETS + 12 * 2
+        s.setFleetLoc(2, 0xA1); assertEquals(0xA1, ds.u8(b + 0x06)); assertEquals(0xA1, s.fleetLoc(2))
+        s.setFleetHome(2, 0xA2); assertEquals(0xA2, ds.u8(b + 0x07)); assertEquals(0xA2, s.fleetHome(2))
+        s.setFleetStatus(2, 0xFF); assertEquals(0xFF, ds.u8(b + 0x08)); assertEquals(0xFF, s.fleetStatus(2))
+        s.setFleetLegion(2, 0xA4); assertEquals(0xA4, ds.u8(b + 0x09)); assertEquals(0xA4, s.fleetLegion(2))
+        s.setMenPerShip(2, 0xA5); assertEquals(0xA5, ds.u8(b + 0x0A)); assertEquals(0xA5, s.menPerShip(2))
+        assertEquals(0, ds.u8(b + 0x0B))
+    }
+
+    /** Army fields at `DS:C112 + 14a`: nation u16 (`4BAC`), elephants u8 (`5339`). */
+    @Test
+    fun armyFieldsRead() {
+        val ds = DsImage(ByteArray(0x10000))
+        val s = GameState(ds)
+        val b = GameState.ARMIES + 14 * 3
+        ds.w16(b + 0x02, 0x0102); assertEquals(0x0102, s.armyNation(3))
+        ds.w16(b + 0x04, 0x0304); assertEquals(0x0304, s.armyCavalry(3))
+        ds.w16(b + 0x06, 0x0506); assertEquals(0x0506, s.armyInfantry(3))
+        ds.w8(b + 0x0A, 0x50); ds.w8(b + 0x0B, 0x63); assertEquals(80, s.armyElephants(3))
+        ds.w16(b + 0x08, 0xFFFF)
+        s.clearArmy(3)
+        assertEquals(0, ds.u16(b + 0x08))
+        assertEquals(false, s.armyActive(3))
+    }
+
+    /** Commanders at `DS:1A1C + 6c`: name pointer, state at `+4`. */
+    @Test
+    fun commanderFields() {
+        val ds = DsImage(ByteArray(0x10000))
+        val s = GameState(ds)
+        assertEquals(0x1A1C, GameState.COMMANDERS)
+        assertEquals(24, GameState.COMMANDER_COUNT)
+        assertEquals(6, GameState.MARAUDERS)
+        ds.w16(0x1A1C, 0x8000); ds.strcpy(0x8000, "Scipio")
+        ds.w16(0x1A1C + 6 * 3, 0x8010); ds.strcpy(0x8010, "Sulla")
+        assertEquals("Scipio", s.commanderName(0))
+        assertEquals("Sulla", s.commanderName(3))
+        s.setCommanderState(3, 2)
+        assertEquals(2, ds.u8(0x1A1C + 18 + 4))
+        assertEquals(0, ds.u8(0x1A1C + 18 + 5))
+        assertEquals(2, s.commanderState(3))
+    }
+
+    /** `594A` u16. */
+    @Test
+    fun prestigeWritesWord() {
+        val ds = DsImage(ByteArray(0x10000))
+        val s = GameState(ds)
+        s.prestige = 300
+        assertEquals(0x012C, ds.u16(0x594A))
+        assertEquals(300, s.prestige)
+    }
+
+    /** `50EC + 8·loc`, all 8 bytes, `0xFF` kept. */
+    @Test
+    fun neighboursReadsEightBytes() {
+        val ds = DsImage(ByteArray(0x10000))
+        listOf(4, 9, 0xFF, 2, 0xFF, 0xFF, 0xFF, 0xFF).forEachIndexed { i, v -> ds.w8(0x50EC + 8 * 3 + i, v) }
+        assertEquals(listOf(4, 9, 0xFF, 2, 0xFF, 0xFF, 0xFF, 0xFF), neighbours(ds, 3))
     }
 }

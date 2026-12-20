@@ -9,7 +9,6 @@ import pl.pelotasplus.centurion.timing.GameScheduler
 private const val TRIBUTE_MENU = 0x6054
 private const val POLICY_MENU = 0x60AE
 private const val RATES = 5
-private const val TEXT = 0x9B69
 
 /** `017f:7CE0(p)`: `35DB`, `1D55(0)`, `5614(6054, 1)`; with a mouse the rate lit; `54C8`; r < 5 -> +0x16 = r. */
 suspend fun GameScheduler.tribute(m: GameMachine, p: Int) {
@@ -32,7 +31,7 @@ suspend fun GameScheduler.tributePolicy(m: GameMachine) {
     waitRelease(m)
     m.cursor.push(false)
     m.gfx.drawMenu(d, 1, m.assets)
-    m.ds.w16(TEXT, 0)
+    m.ds.w16(TEXT_COLOUR, 0)
     if (m.ds.u16(MouseDriver.PRESENT) != 0) m.gfx.lightItem(d, pol)
     val r = runMenu(m, d, pol)
     if (r < RATES) GameState(m.ds).applyPolicy(r)
