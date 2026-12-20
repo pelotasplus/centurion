@@ -462,7 +462,7 @@ class PanelGoldenTest {
 
     /**
      * slice17 21-nomouse-msg: 'b' lights Build Fleet (3); the hook shows `59D4(1218)` (`2458` is 3c). Space closes it;
-     * 'c' -> `494A(0)`, pointer at `anchor(0)`.
+     * 'c' -> `494A(0)`, which ends with `5D29(1)` (`4A13..4A16`), pointer at `anchor(0)`.
      */
     @Test
     fun nomouseMsg() {
@@ -492,13 +492,20 @@ class PanelGoldenTest {
      * ("Click to continue") outside rows 105..113 only. The whole box: SHA-256 of `tools/panel.py`'s `province_list`
      * on `slice17/panels/nomouse-italia.bin` (`3E40` = 3E16); `panel.py provinces nomouse-italia.bin
      * 06-provinces-P-raw.png` differs in 271 px, all in (109,105)-(209,113).
+     * `359B` returns on any key, so 'x' closes it too; Enter-as-right-click can't be told apart from Enter-as-key here.
      */
     @Test
     fun nomouseList() {
         val m = noMouseItaliaPanel()?.m ?: return
         assertEquals("Hit any key to continue", m.ds.cstr(m.ds.u16(0x3E40)))
         capture("slice17/panels/nomouse-italia.bin")?.let { cap -> assertEquals(0x3E16, cap.u16(0x3E40)) }
-        for (close in listOf(GameAction.Confirm, GameAction.Char(' '.code))) {
+        // `585B` no-driver mark: fill (x + 2, y + 3)-(x + 6, y + 5), colour 8 lit else `[6346]`.
+        val d = MenuDesc(m.ds, 0x5A30)
+        fun row(k: Int) = d.y1 + d.boxY1(k)
+        fun mark(k: Int) = m.display.screen.get(d.x1 + d.boxX1(k) + 4, row(k) + 4)
+        capture("slice17/panels/nomouse-italia.bin")?.let { cap -> assertEquals(cap.u16(0x6346), m.ds.u16(0x6346)) }
+        assertEquals(listOf(8, m.ds.u16(0x6346)), listOf(mark(0), mark(5)))
+        for (close in listOf(GameAction.Confirm, GameAction.Char(' '.code), GameAction.Char('x'.code))) {
             val before = m.display.screen.pixels.copyOf()
             m.char('s')
             assertFalse(m.cursor.visible)
@@ -510,9 +517,10 @@ class PanelGoldenTest {
                 Sha256.hex(ByteArray(272 * 54) { fb.get(24 + it % 272, 64 + it / 272).toByte() }),
             )
             m.key(close)
-            // First pass: `7385..73A2` redraws the menu and `54C8(5A30, [bp-4] = 5)` lights item 5 (`5901`), whose row
-            // (y 102..111) differed before 's' (item 0 lit); the second pass starts with item 5 lit.
-            val skip = if (close == GameAction.Confirm) 102..111 else IntRange.EMPTY
+            // First pass: `7385..73A2` `5614` redraws the menu unlit, so item 0's row (inside the box) goes unlit;
+            // `54C8(5A30, [bp-4] = 5)` lights item 5 (`5901`) at y 152, below the box. Later passes start with item 5 lit.
+            assertEquals(listOf(m.ds.u16(0x6346), 8), listOf(mark(0), mark(5)))
+            val skip = if (close == GameAction.Confirm) row(0) until d.y1 + d.boxY2(0) else IntRange.EMPTY
             assertEquals(!skip.isEmpty(), skip.any { y -> (24..295).any { x -> before[y * 320 + x] != fb.get(x, y).toByte() } })
             for (y in 64..117) for (x in 24..295) {
                 if (y in skip) continue
