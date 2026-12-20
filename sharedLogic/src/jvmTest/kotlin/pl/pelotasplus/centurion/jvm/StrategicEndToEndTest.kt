@@ -16,11 +16,15 @@ import pl.pelotasplus.centurion.machine.runReplay
 import pl.pelotasplus.centurion.machine.snapshot
 import pl.pelotasplus.centurion.render.toArgb
 import pl.pelotasplus.centurion.state.DsImage
+import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.OvlDgroup
 import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.cstr
+import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.MapOutcome
 import pl.pelotasplus.centurion.strategic.RecordingHooks
+import pl.pelotasplus.centurion.strategic.StrategicHooks
+import pl.pelotasplus.centurion.strategic.anchor
 import pl.pelotasplus.centurion.strategic.strategic
 import java.io.File
 import kotlin.test.Test
@@ -43,7 +47,14 @@ class StrategicEndToEndTest {
         lateinit var m: GameMachine
     }
 
-    private fun replay(dir: File, log: List<Pair<Long, GameAction>>, ticks: Long): Run {
+    /** [hooks] replace [Run.hooks] in the entry; [save] (a game file) is scattered into DS at the handoff. */
+    private fun replay(
+        dir: File,
+        log: List<Pair<Long, GameAction>>,
+        ticks: Long,
+        hooks: StrategicHooks? = null,
+        save: String? = null,
+    ): Run {
         val ready = assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir)))
         val r = Run()
         val sink = object : MusicSink {
@@ -55,7 +66,12 @@ class StrategicEndToEndTest {
                 val ds = OvlDgroup.load(ready.files.getValue("OVL0.OVL")).also { MainStartup.apply(it, BootOptions(biosTicks = 4)) }
                 GameMachine(ds, GameAssets.boot(ready), sink, GameAssets.strategic(ready))
             },
-            script = { m -> r.outcome = play(m, StrategicMapEntry(r.hooks), onHandoff = { r.songs.clear() }) },
+            script = { m ->
+                r.outcome = play(m, StrategicMapEntry(hooks ?: r.hooks), onHandoff = {
+                    r.songs.clear()
+                    if (save != null) SaveChunks.scatter(it.ds, TestData.readGameFile(dir, save))
+                })
+            },
             log = log,
             ticks = ticks,
         )
@@ -140,6 +156,92 @@ class StrategicEndToEndTest {
         val r = replay(dir, BOOT + listOf(MAP + 1 to GameAction.Char('q'.code), MAP + 5 to GameAction.Char('y'.code)), MAP + 9)
         assertEquals(BootOutcome.GameOver(MapOutcome.Quit), r.outcome)
         assertEquals(emptyList(), r.hooks.calls)
+    }
+
+    /** Ticks of PanelTestKit's input helpers, as a replay log from [t]; [at] is the log so far and its last tick. */
+    private class Script(var t: Long = MAP + 1) {
+        val log = mutableListOf<Pair<Long, GameAction>>()
+        fun at(): Pair<List<Pair<Long, GameAction>>, Long> = log.toList() to t - 1
+        fun move(x: Int, y: Int) = apply { log += t to GameAction.PointerMove(x, y); t += 1 }
+        fun key(a: GameAction) = apply { log += t to a; t += 3 }
+        fun char(c: Char) = key(GameAction.Char(c.code))
+        fun esc() = key(GameAction.Cancel)
+        fun click(x: Int, y: Int) = apply {
+            log += t to GameAction.PointerMove(x, y)
+            log += t to GameAction.PointerButton(1, true)
+            log += t + 1 to GameAction.PointerButton(1, false)
+            t += 4
+        }
+    }
+
+    private fun panels(dir: File, at: Pair<List<Pair<Long, GameAction>>, Long>, save: String? = null) =
+        replay(dir, BOOT + at.first, at.second, hooks = GameHooks(), save = save)
+
+    /**
+     * slice15 03-italia-panel / 11-tribute through MAIN from boot: click (145,117) -> `7366`; 't' -> `7CE0(0)`; 'i'
+     * (item 2) -> Italia's +0x16 = 2; 'c' -> `494A(0)` (`73F7..7409`), which ends with `5D29(1)` (`4A13..4A16`).
+     */
+    @Test
+    fun italiaReplay() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val s = Script().click(145, 117)
+        panels(dir, s.at()).m.checkGolden("city-italia")
+        s.char('t')
+        panels(dir, s.at()).m.checkGolden("tribute")
+        s.char('i')
+        assertEquals(2, GameState(panels(dir, s.at()).m.ds).tributeRate(0))
+        s.char('c').move(125, 114)
+        val r = panels(dir, s.at())
+        val m = r.m
+        assertEquals(125 to 114, anchor(m.ds, 0))
+        m.checkGolden("map-new")
+        assertEquals(2, GameState(m.ds).tributeRate(0))
+        assertEquals(listOf(1, 1), r.songs)
+        assertNull(r.outcome)
+    }
+
+    /**
+     * slice15 16-gaul-panel from boot: 0.CSV scattered at the handoff, so `showMap` draws it; the RNG is the boot's
+     * (saves hold none), 1B0F/E6F9 as 0csv-map.bin. Click (75,75) -> `6CB8(4)`, RNG F729/75A9 as gaul.bin; Esc -> map.
+     */
+    @Test
+    fun gaulReplay() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val s = Script()
+        assertEquals(0x1B0F to 0xE6F9, panels(dir, s.at(), "0.CSV").m.rng.state())
+        s.click(75, 75)
+        val g = panels(dir, s.at(), "0.CSV").m
+        g.checkGolden("city-gaul")
+        assertEquals(0xF729 to 0x75A9, g.rng.state())
+        s.esc().move(125, 114)
+        val r = panels(dir, s.at(), "0.CSV")
+        r.m.checkGolden("map-0csv")
+        assertNull(r.outcome)
+    }
+
+    /** slice15 05-legions-L and 06-provinces-P through MAIN from boot: pointer (155,92), 'l', click, 'p', click. */
+    @Test
+    fun listsReplay() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val s = Script().move(155, 92).char('l')
+        panels(dir, s.at()).m.checkGolden("legions-L")
+        s.click(125, 114).char('p')
+        panels(dir, s.at()).m.checkGolden("provinces-P")
+        s.click(125, 114)
+        val r = panels(dir, s.at())
+        r.m.checkGolden("map-new")
+        assertNull(r.outcome)
+    }
+
+    @Test
+    fun deterministicPanels() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val s = Script().click(145, 117).char('t').char('i').char('c').move(125, 114)
+            .click(75, 75).esc().move(125, 114)
+        val a = panels(dir, s.at(), "0.CSV")
+        val b = panels(dir, s.at(), "0.CSV")
+        assertEquals(a.m.snapshot(), b.m.snapshot())
+        assertEquals(a.songs, b.songs)
     }
 
     private companion object {
