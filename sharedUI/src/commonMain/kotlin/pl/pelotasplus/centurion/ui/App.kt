@@ -182,19 +182,19 @@ private fun Shell(
             frameVersion = frame,
         )
         Column(
-            Modifier.align(Alignment.TopEnd).padding(8.dp),
+            Modifier.align(Alignment.BottomEnd).padding(8.dp),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (GameSession.Pause.UserPaused in session.pauses) Panel("Paused", "Press Pause to continue.")
+            if (state.helpOpen) KeyboardHelpOverlay(context)
+            if (state.debugOpen) Panel("Debug", "tick $frame\ncontext $context")
+            if (state.settingsOpen) SettingsPanel(state)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(state::toggleHelp) { Text("Help") }
                 Button(state::toggleDebug) { Text("Debug") }
                 Button(state::toggleSettings) { Text("Settings") }
             }
-            if (GameSession.Pause.UserPaused in session.pauses) Panel("Paused", "Press Pause to continue.")
-            if (state.helpOpen) KeyboardHelpOverlay(context)
-            if (state.debugOpen) Panel("Debug", "tick $frame\ncontext $context")
-            if (state.settingsOpen) SettingsPanel(state)
         }
         Column(
             Modifier.align(Alignment.BottomCenter).padding(16.dp),
