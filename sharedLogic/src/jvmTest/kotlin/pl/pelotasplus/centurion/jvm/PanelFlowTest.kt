@@ -307,4 +307,99 @@ class PanelFlowTest {
         m.checkGolden("city-gaul")
         assertContentEquals(saved, SaveChunks.gather(m.ds))
     }
+
+    /** Games' costs `DS:15D4` (`3352`, `33A6`) = 15, 30, 40, 50 as map-new.bin. */
+    @Test
+    fun gamesCosts() {
+        val f = province(4) ?: return
+        val costs = (0..3).map { f.r.m.ds.u8(0x15D4 + it) }
+        assertEquals(listOf(15, 30, 40, 50), costs)
+        capture("slice15/panels/map-new.bin")?.let { cap -> assertEquals((0..3).map { cap.u8(0x15D4 + it) }, costs) }
+    }
+
+    /** Back in `6CB8`'s `54C8(5790)`: 'b' is Build Fleet (`6ED7`), not Bestiarii. */
+    private fun Flow.assertBackInPanel() {
+        r.m.char('b')
+        assertEquals(listOf("buildFleet(4)"), hooks.calls)
+        assertFalse(done())
+    }
+
+    /** `334F..335A`: treasury 10 < `15D4[0]` = 15 -> `3448 59D4([15D8])` before the menu; `344F` returns. */
+    @Test
+    fun holdGamesNoMoney() {
+        val f = province(4) { GameState(it.m.ds).treasury = 10 } ?: return
+        val m = f.r.m
+        m.char('h')
+        m.assertBox(m.ds.cstr(m.ds.u16(0x15D8)))
+        assertEquals(2, m.ds.u8(0x68A))
+        m.click(75, 75)
+        f.assertBackInPanel()
+        assertEquals(10, GameState(m.ds).treasury)
+    }
+
+    /** Q-PANEL-05: treasury 20, Gladiator Show (30): `33AC..33B2` -> `59D4([15D8])`, no write; back in the panel. */
+    @Test
+    fun Q_PANEL_05_unaffordablePick() {
+        val f = province(4) { GameState(it.m.ds).treasury = 20 } ?: return
+        val m = f.r.m
+        val saved = SaveChunks.gather(m.ds)
+        m.char('h')
+        m.char('g')
+        m.assertBox("You don't have enough Talents\nfor such a spectacle")
+        assertContentEquals(saved, SaveChunks.gather(m.ds))
+        m.click(75, 75)
+        assertContentEquals(saved, SaveChunks.gather(m.ds))
+        f.assertBackInPanel()
+    }
+
+    /** `3393..3398`: Esc (0xFF) > 3 -> `344F`, nothing written. */
+    @Test
+    fun holdGamesEsc() {
+        val f = province(4) ?: return
+        val m = f.r.m
+        val saved = SaveChunks.gather(m.ds)
+        m.char('h')
+        m.esc()
+        assertContentEquals(saved, SaveChunks.gather(m.ds))
+        f.assertBackInPanel()
+    }
+
+    /** Q-TEXT-01: `5614(15B0, 1)` draws the shipped title `[15BC]`; its Continue (4) > 3 -> `3398` back to the panel. */
+    @Test
+    fun Q_TEXT_01_provincalGames() {
+        val f = province(4) ?: return
+        val m = f.r.m
+        assertEquals(150, GameState(m.ds).treasury)
+        m.char('h')
+        val d = MenuDesc(m.ds, 0x15B0)
+        assertEquals("Provincal Games", m.ds.cstr(d.title))
+        assertEquals("Continue", d.label(4))
+        m.char('c')
+        f.assertBackInPanel()
+    }
+
+    /**
+     * Bestiarii on 0.CSV Gaul (unrest 51, `0ED5` 20, `0ED6` 0, `C100` 0x0F as 0csv-map.bin): `33E7` treasury 150 - 15,
+     * `33EF` the `[15DA]` box with unrest unchanged; after the click `33D4` 51 - 10, `3401` `C100` + 1, `340C` `0ED5`
+     * = 10, `0ED6` != 4 keeps `0EDA`. Back in the panel, no hook called.
+     */
+    @Test
+    fun holdGamesBestiarii() {
+        val f = province(4) ?: return
+        val m = f.r.m
+        val s = GameState(m.ds)
+        capture("slice15/panels/0csv-map.bin")?.let { cap ->
+            assertEquals(listOf(0x14, 0, 0x0F), listOf(cap.u8(0x0ED5), cap.u8(0x0ED6), cap.u16(0xC100)))
+        }
+        assertEquals(listOf(150, 51, 0x14, 0, 0x0F), listOf(s.treasury, s.unrest(4), m.ds.u8(0x0ED5), m.ds.u8(0x0ED6), m.ds.u16(0xC100)))
+        val eda = m.ds.u16(0x0EDA)
+        m.char('h')
+        m.char('b')
+        assertEquals(135 to 51, s.treasury to s.unrest(4))
+        m.assertBox(m.ds.cstr(m.ds.u16(0x15DA)))
+        assertEquals(2, m.ds.u8(0x68A))
+        m.click(75, 75)
+        assertEquals(listOf(135, 41, 10, 0, 0x10, eda), listOf(s.treasury, s.unrest(4), m.ds.u8(0x0ED5), m.ds.u8(0x0ED6), m.ds.u16(0xC100), m.ds.u16(0x0EDA)))
+        f.assertBackInPanel()
+    }
 }

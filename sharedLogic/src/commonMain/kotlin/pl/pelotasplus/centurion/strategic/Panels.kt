@@ -132,11 +132,7 @@ suspend fun GameScheduler.plunder(m: GameMachine, p: Int, legionSeen: Boolean): 
     return seen
 }
 
-// Stubs until Tasks 11-12 land.
-
-/** `3342(p)` (T11). */
-@Suppress("UNUSED_PARAMETER", "RedundantSuspendModifier")
-private suspend fun GameScheduler.holdGames(m: GameMachine, p: Int) {}
+// Stub until Task 12 lands.
 
 /** `3457` (T12): true when the screen must be redrawn. */
 @Suppress("UNUSED_PARAMETER", "RedundantSuspendModifier")

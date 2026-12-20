@@ -5,7 +5,7 @@ import pl.pelotasplus.centurion.state.GameState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** `6DE5..6E8A`, the plunder after "yes", on a synthetic DS. */
+/** `6DE5..6E8A`, the plunder after "yes", and `33F2..3421`, the spectacle after the Games box, on a synthetic DS. */
 class MoneyTest {
     private val p = 4
 
@@ -68,5 +68,54 @@ class MoneyTest {
         val s = state(status = 1, popularity = 100, unrest = 40, plunder = 0, wealth = 60, treasury = 20)
         assertEquals("There's nothing\nto plunder", s.plunderEffect(p))
         assertEquals(listOf(50, 80, 20, 60, 0), listOf(s.popularity, s.unrest(p), s.treasury, s.wealth(p), s.plunderTotal))
+    }
+
+    /** Province [p] with unrest [u]; `0ED5`, `0ED6`, `0EDA`, `C100` as given. */
+    private fun games(u: Int, ed5: Int = 0, ed6: Int = 0, eda: Int = 0x1234, c100: Int = 0, treasury: Int = 99): GameState {
+        val s = GameState(DsImage(ByteArray(0x10000)))
+        s.setUnrest(p, u)
+        s.ds.w8(0x0ED5, ed5)
+        s.ds.w8(0x0ED6, ed6)
+        s.ds.w16(0x0EDA, eda)
+        s.ds.w16(0xC100, c100)
+        s.treasury = treasury
+        return s
+    }
+
+    /** `33D4` u - 10; `3430` 3u then `343D` idiv 4; `3443` idiv 2; `3437` idiv 4. */
+    @Test
+    fun spectacleKinds() {
+        assertEquals(listOf(30, 30, 20, 10), (0..3).map { k -> games(40).also { it.spectacle(p, k) }.unrest(p) })
+    }
+
+    /** `33F2..33FF`: signed `jge 1`, else 1, then the byte. -8 idiv 2 = -4 -> 1. */
+    @Test
+    fun spectacleFloor() {
+        assertEquals(1, games(5).also { it.spectacle(p, 0) }.unrest(p))
+        assertEquals(1, games(-8).also { it.spectacle(p, 2) }.unrest(p))
+    }
+
+    /** `3401 inc word ptr [C100]` (`FF 06 00 C1`); the treasury is paid at `33E7`, not here. */
+    @Test
+    fun spectacleCountsAndKeepsTreasury() {
+        val s = games(40, c100 = 0x00FF, treasury = 99)
+        s.spectacle(p, 0)
+        assertEquals(0x0100 to 99, s.ds.u16(0xC100) to s.treasury)
+    }
+
+    /** `3405 cmp byte [0ED5], 0Ah` / `jle`: signed; 20 -> 10, -20 (0xEC) stays. */
+    @Test
+    fun spectacleCapsED5() {
+        assertEquals(10, games(40, ed5 = 20).also { it.spectacle(p, 0) }.ds.u8(0x0ED5))
+        assertEquals(0xEC, games(40, ed5 = -20).also { it.spectacle(p, 0) }.ds.u8(0x0ED5))
+    }
+
+    /** `3411..341F`: `0ED6` == p -> word `0EDA` = 0, `0ED6` = 0; else both kept. */
+    @Test
+    fun spectacleClearsDemand() {
+        val hit = games(40, ed6 = p).also { it.spectacle(p, 0) }
+        assertEquals(0 to 0, hit.ds.u16(0x0EDA) to hit.ds.u8(0x0ED6))
+        val miss = games(40, ed6 = p + 1).also { it.spectacle(p, 0) }
+        assertEquals(0x1234 to p + 1, miss.ds.u16(0x0EDA) to miss.ds.u8(0x0ED6))
     }
 }
