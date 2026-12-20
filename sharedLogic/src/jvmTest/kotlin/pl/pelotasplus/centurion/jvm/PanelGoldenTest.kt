@@ -5,13 +5,20 @@ import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.strategic.anchor
+import pl.pelotasplus.centurion.strategic.MenuDesc
 import pl.pelotasplus.centurion.strategic.banner
+import pl.pelotasplus.centurion.strategic.coast
+import pl.pelotasplus.centurion.strategic.drawMenu
+import pl.pelotasplus.centurion.strategic.italiaScreen
 import pl.pelotasplus.centurion.strategic.messageBox
 import pl.pelotasplus.centurion.strategic.provinceRow
+import pl.pelotasplus.centurion.strategic.provinceScreen
 import pl.pelotasplus.centurion.strategic.redrawMap
+import pl.pelotasplus.centurion.strategic.runMenu
 import pl.pelotasplus.centurion.strategic.showLegionList
 import pl.pelotasplus.centurion.strategic.showProvinceList
 import pl.pelotasplus.centurion.strategic.waitInput
+import pl.pelotasplus.centurion.strategic.waitRelease
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -212,6 +219,68 @@ class PanelGoldenTest {
         r.m.rng.seed(0x1B0F, 0xE6F9)
         banner(r.m, 4)
         r.m.checkGoldenRect("city-gaul", 0, 0, 319, 0x40, fb = r.m.display.back)
+    }
+
+    /**
+     * slice15 03-italia-panel: the `7366` head written out (`1D55(0)`, `35DB`, `7411`, `5614(5A30, 1)`,
+     * `54C8(5A30, 0)`); a click at (145,117) opens it; waiting in `54C8` with the pointer shown there.
+     */
+    @Test
+    fun cityItalia() {
+        val r = mapHandoff { run ->
+            val m = run.m
+            waitInput(m)
+            m.cursor.push(false)
+            waitRelease(m)
+            italiaScreen(m)
+            val d = MenuDesc(m.ds, 0x5A30)
+            m.gfx.drawMenu(d, 1, m.assets)
+            runMenu(m, d, 0)
+        } ?: return
+        val m = r.m
+        m.click(145, 117)
+        assertTrue(m.cursor.visible)
+        assertEquals(listOf(0xFFFF, 2), listOf(m.ds.u16(0x686), m.ds.u8(0x68A)))
+        m.checkGolden("city-italia")
+        capture("slice15/panels/italia.bin")?.let { cap ->
+            assertEquals(145 to 117, cap.u16(0xB6) to cap.u16(0xB8))
+            assertEquals(listOf(cap.u16(0x686), cap.u8(0x68A)), listOf(m.ds.u16(0x686), m.ds.u8(0x68A)))
+            assertEquals(cap.cstr(0xAC60), m.ds.cstr(0xAC60))
+        }
+    }
+
+    /**
+     * slice15 16-gaul-panel: 0.CSV, RNG as 0csv-map.bin, a click at (75,75) (loc 4); the `6CB8` head written out
+     * (`35DB`, `1D55(0)`, `6CB8` draw, `2A07` -> `[579A] + 0x33`, `5614(5790, 1)`, `54C8(5790, 0)`).
+     */
+    @Test
+    fun cityGaul() {
+        val r = mapHandoff { run ->
+            val m = run.m
+            run.loadSave("0.CSV")
+            redrawMap(m, 0xFF)
+            m.rng.seed(0x1B0F, 0xE6F9)
+            waitInput(m)
+            waitRelease(m)
+            m.cursor.push(false)
+            provinceScreen(m, 4)
+            m.ds.w8(m.ds.u16(0x579A) + 0x33, if (GameState(m.ds).coast(4) == 0xFF) 0xFF else 0)
+            val d = MenuDesc(m.ds, 0x5790)
+            m.gfx.drawMenu(d, 1, m.assets)
+            runMenu(m, d, 0)
+        } ?: return
+        val m = r.m
+        m.click(75, 75)
+        assertEquals(0x576F, m.ds.u16(0x579A) + 0x33)
+        assertEquals(0xF729 to 0x75A9, m.rng.state())
+        assertTrue(m.cursor.visible)
+        m.checkGolden("city-gaul")
+        capture("slice15/panels/gaul.bin")?.let { cap ->
+            assertEquals(75 to 75, cap.u16(0xB6) to cap.u16(0xB8))
+            assertEquals(cap.u16(0xC8) to cap.u16(0xCA), m.rng.state())
+            assertEquals(cap.u8(0x576F), m.ds.u8(0x576F))
+            assertEquals(cap.cstr(0xAC60), m.ds.cstr(0xAC60))
+        }
     }
 
     /** Kit check: [assertBox] accepts the `59D4` box on screen and rejects another text's. */
