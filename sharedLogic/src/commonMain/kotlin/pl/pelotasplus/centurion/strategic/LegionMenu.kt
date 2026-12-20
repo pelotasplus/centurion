@@ -174,10 +174,3 @@ suspend fun GameScheduler.upgrade(m: GameMachine, k: Int) {
     messageBox(m, GameState(m.ds).upgradeLegion(k))
     showTalents(m)
 }
-
-/** `017f:382A` stub until Task 7: the exit `494A([bp-4] = FF)` only. */
-suspend fun GameScheduler.moveLegion(m: GameMachine, k: Int, hooks: StrategicHooks) {
-    m.cursor.push(false)
-    redrawMap(m, 0xFF)
-    m.cursor.pop()
-}

@@ -5,7 +5,12 @@ import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.cstr
+import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.strategic.GameHooks
+import pl.pelotasplus.centurion.strategic.anchor
+import pl.pelotasplus.centurion.strategic.localLegionMove
+import pl.pelotasplus.centurion.strategic.locationAt
+import pl.pelotasplus.centurion.strategic.neighbours
 import pl.pelotasplus.centurion.strategic.MenuDesc
 import pl.pelotasplus.centurion.strategic.redrawMap
 import pl.pelotasplus.centurion.strategic.showManpower
@@ -21,8 +26,12 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
-/** Local legion lists, the picker `3BAF`, Move Legion's box and `8AF2` (Task 5); the command menu `4065` (Task 6). */
+/**
+ * Local legion lists, the picker `3BAF`, Move Legion's box and `8AF2` (Task 5); the command menu `4065` (Task 6);
+ * moving a legion `382A` and the right-click chain `08EF` (Task 7).
+ */
 class LegionFlowTest {
     private class Pick(val r: MapRun, val result: () -> Int?)
 
@@ -434,5 +443,148 @@ class LegionFlowTest {
         m.checkGoldenRect("legion-command", 2, 0, 317, 42)
         assertEquals(0xFFFF, MenuDesc(m.ds, 0x1C0A).active)
         c.assertContinueToPanel(0)
+    }
+
+    /** [GameHooks] whose `08EF` chain counts its returns: [ended] stays 0 while `382A` waits. */
+    private class Chain : GameHooks() {
+        var ended = 0
+        override suspend fun GameScheduler.localLegions(m: GameMachine, loc: Int) {
+            localLegionMove(m, loc, this@Chain)
+            ended++
+        }
+    }
+
+    /** 0.CSV, legion 0 (Pontus) status 0, the map redrawn; MAIN's loop with [hooks]. */
+    private fun pontusMap(noMouse: Boolean = false, hooks: GameHooks = GameHooks()) = mapLoop(noMouse, hooks) { run ->
+        run.loadSave("0.CSV")
+        run.m.state().setLegionStatus(0, 0)
+        redrawMap(run.m, 0xFF)
+    }
+
+    /** A point of [loc] off its anchor, so a warp to the anchor is visible. */
+    private fun GameMachine.offAnchor(loc: Int): Pair<Int, Int> {
+        val (x, y) = anchor(ds, loc)
+        return listOf(3 to 2, -3 to 2, 3 to -2, -3 to -2, 2 to 0, 0 to 2).map { (dx, dy) -> x + dx to y + dy }
+            .first { (px, py) -> locationAt(px, py) == loc }
+    }
+
+    private fun GameMachine.pointer() = ds.u16(0xB6) to ds.u16(0xB8)
+
+    /** Pixels within 10 of [loc]'s anchor (the mark, sprite #3 hotspot (2,9), lies inside). */
+    private fun GameMachine.around(loc: Int) = anchor(ds, loc).let { (x, y) -> rect(x - 10, y - 10, x + 10, y + 10) }
+
+    /**
+     * 0.CSV, Pontus panel, 'l', 'm' -> `382A(0)`; click `anchor(9)` (Asia, status 1, no army): `3987..3A19` `+0E` = 1,
+     * `+0C` = 9, `494A(9)` (song 1). `4065` returns FFFF, `6CB8` leaves through `6EFB` `494A(8)`: pointer at
+     * `anchor(8)`, song 1 again, and 'b' no longer reaches the panel's Build Fleet.
+     */
+    @Test
+    fun moveWithinRome() {
+        val hooks = Rec()
+        val r = mapLoop(hooks = hooks) { run ->
+            run.loadSave("0.CSV")
+            redrawMap(run.m, 0xFF)
+        } ?: return
+        val m = r.m
+        val s = m.state()
+        assertEquals(listOf(8, 0, 1), listOf(s.legionLoc(0), s.legionStatus(0), s.provinceStatus(9)))
+        m.click(234, 90)
+        m.char('l')
+        m.char('m')
+        r.songs.clear()
+        val (x, y) = anchor(m.ds, 9)
+        m.click(x, y)
+        assertEquals(listOf(9, 1), listOf(s.legionLoc(0), s.legionStatus(0)))
+        assertEquals(listOf(1, 1), r.songs)
+        assertEquals(anchor(m.ds, 8), m.pointer())
+        m.char('b')
+        assertEquals(emptyList(), hooks.calls)
+    }
+
+    /** `08EF` chain, Esc in `382A` (`38FB`): exit `494A(FF)`, nothing written, pointer still at the right click. */
+    @Test
+    fun moveEsc() {
+        val hooks = Chain()
+        val m = (pontusMap(hooks = hooks) ?: return).m
+        val at = m.offAnchor(8)
+        m.click(at.first, at.second, 2)
+        assertEquals(31, m.ds.u16(0x1B52))
+        assertEquals(0, hooks.ended)
+        val saved = SaveChunks.gather(m.ds)
+        m.esc()
+        assertEquals(1, hooks.ended)
+        assertContentEquals(saved, SaveChunks.gather(m.ds))
+        assertEquals(listOf(8, 0), listOf(m.state().legionLoc(0), m.state().legionStatus(0)))
+        assertEquals(at, m.pointer())
+    }
+
+    /**
+     * `08EF` chain: Gaul (4, not a neighbour) and Mare (36, a sea neighbour with no free fleet) keep `382A` waiting;
+     * a click on Pontus itself (`3913`) ends it with `494A(FF)`: nothing written, pointer at the click.
+     */
+    @Test
+    fun moveIgnoresOthers() {
+        val hooks = Chain()
+        val m = (pontusMap(hooks = hooks) ?: return).m
+        assertEquals(listOf(36, 7, 9, 20, 0xFF, 0xFF, 0xFF, 0xFF), neighbours(m.ds, 8))
+        assertTrue((0 until 3).none { m.state().fleetLoc(it) == 36 })
+        val start = m.offAnchor(8)
+        m.click(start.first, start.second, 2)
+        val saved = SaveChunks.gather(m.ds)
+        for (loc in listOf(4, 36)) {
+            val (x, y) = anchor(m.ds, loc)
+            m.click(x, y)
+            assertEquals(0, hooks.ended, "click on $loc")
+        }
+        m.click(start.first, start.second)
+        assertEquals(1, hooks.ended)
+        assertContentEquals(saved, SaveChunks.gather(m.ds))
+        assertEquals(start, m.pointer())
+    }
+
+    /**
+     * MAIN right click on Pontus (`0863` -> `08EF`) with [GameHooks]: `3BAF(8, 0)` returns 0 at once, `3F23`,
+     * `3EA3(0)` (`1B52` 31), `382A` marks 7, 9 and 20 (not 36, a sea without a free fleet; not 4); Esc -> `494A(FF)`
+     * restores the box and the marks (the pointer is redrawn on the next `359B` pass, Q-BOOT-11).
+     */
+    @Test
+    fun rightClickChain() {
+        val m = (pontusMap() ?: return).m
+        val box = m.rect(2, 0, 317, 31)
+        val marked = listOf(7, 9, 20).map { m.around(it) }
+        val unmarked = listOf(36, 4).map { m.around(it) }
+        val (x, y) = anchor(m.ds, 8)
+        m.click(x, y, 2)
+        assertEquals(31, m.ds.u16(0x1B52))
+        assertEquals(0, m.ds.u16(0x1B90))
+        listOf(7, 9, 20).forEachIndexed { i, loc -> assertFalse(marked[i] == m.around(loc), "mark at $loc") }
+        listOf(36, 4).forEachIndexed { i, loc -> assertEquals(unmarked[i], m.around(loc), "no mark at $loc") }
+        assertFalse(box == m.rect(2, 0, 317, 31))
+        m.esc()
+        assertEquals(box, m.rect(2, 0, 317, 31))
+        listOf(7, 9, 20).forEachIndexed { i, loc -> assertEquals(marked[i], m.around(loc), "mark gone at $loc") }
+    }
+
+    /** Keypad until the pointer is within a step of [loc]'s anchor, on [loc]. */
+    private fun GameMachine.steer(loc: Int) {
+        val (x, y) = anchor(ds, loc)
+        hold(if (ds.s16(0xB6) < x) 1 else 2, 60, true) { kotlin.math.abs(ds.s16(0xB6) - x) < 8 }
+        hold(if (ds.s16(0xB8) < y) 4 else 8, 60, true) { kotlin.math.abs(ds.s16(0xB8) - y) < 8 }
+        assertEquals(loc, locationAt(ds.s16(0xB6), ds.s16(0xB8)))
+    }
+
+    /** No driver: keypad to Pontus, Space (panel), 'l', 'm' (`494A(8)` warps), keypad to Asia, Space -> moved. */
+    @Test
+    fun nomouseMove() {
+        val m = (pontusMap(noMouse = true) ?: return).m
+        assertEquals(0, m.ds.u16(0xBA))
+        m.steer(8)
+        m.key(GameAction.Char(' '.code))
+        m.char('l')
+        m.char('m')
+        assertEquals(anchor(m.ds, 8), m.pointer())
+        m.steer(9)
+        m.key(GameAction.Char(' '.code))
+        assertEquals(listOf(9, 1), listOf(m.state().legionLoc(0), m.state().legionStatus(0)))
     }
 }

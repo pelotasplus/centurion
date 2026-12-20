@@ -18,6 +18,7 @@ import java.util.Locale
 import javax.imageio.ImageIO
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** Shared helpers for the Plan 3b panel tests (goldens, input, captures, `59D4` boxes). */
 
@@ -72,6 +73,23 @@ internal fun GameMachine.click(x: Int, y: Int, button: Int = 1) {
     tick()
     post(GameAction.PointerButton(button, false))
     repeat(3) { tick() }
+}
+
+/**
+ * Holds [bits] until [done], at most [limit] ticks (Q-INPUT-02: 8 px per 2 ticks), then releases. [repeat] sends the
+ * make code twice, as a typematic repeat: after a release `A5` is FF, so a single make leaves it 0 and `3603` drops
+ * the bit (`A2 ^= A3`) after one step.
+ */
+internal fun GameMachine.hold(bits: Int, limit: Int = 20, repeat: Boolean = false, done: GameMachine.() -> Boolean) {
+    post(GameAction.Direction(bits, true))
+    if (repeat) post(GameAction.Direction(bits, true))
+    var n = 0
+    while (!done()) {
+        assertTrue(n++ < limit, "pointer stalled at ${ds.u16(0xB6)},${ds.u16(0xB8)}")
+        tick()
+    }
+    post(GameAction.Direction(bits, false))
+    tick()
 }
 
 /** Scatters the save chunks of game file [file] into DS. */

@@ -13,5 +13,7 @@ open class GameHooks : StrategicHooks {
 
     override suspend fun GameScheduler.provinceList(m: GameMachine) = showProvinceList(m)
 
+    override suspend fun GameScheduler.localLegions(m: GameMachine, loc: Int) = localLegionMove(m, loc, this@GameHooks)
+
     override suspend fun GameScheduler.legionCommand(m: GameMachine) = legionMenu(m, this@GameHooks)
 }

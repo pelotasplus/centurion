@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.jvm
 
+import pl.pelotasplus.centurion.strategic.redrawMap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -40,6 +41,34 @@ class LegionGoldenTest {
         m.checkGolden("legion-rank-cap")
         capture("slice15/panels/legion-rank-cap.bin")?.let { cap ->
             assertEquals(listOf(cap.u16(0x0686), cap.u8(0x068A)), listOf(m.ds.u16(0x0686), m.ds.u8(0x068A)))
+        }
+    }
+
+    /**
+     * slice15 18-move-legion: 0.CSV, army 0 to Asia (`C113` = 9), the map redrawn, seed `F729/75A9`; Pontus (234,90),
+     * 'l', 'm' -> `4065` Move: `3F23`, `494A(8)`, `3EA3(0)`, `1CCE`, `382A(0)` waits with the marks at 7, 9 and 20
+     * (36 is sea, no free fleet). RNG `1E54/32A4`, `1B52` 31, `1B90` 0, `C080` 8, pointer (234,90) as move-legion.bin.
+     */
+    @Test
+    fun moveLegion() {
+        val r = mapLoop { run ->
+            run.loadSave("0.CSV")
+            run.m.ds.w8(0xC113, 9)
+            redrawMap(run.m, 0xFF)
+            run.m.rng.seed(0xF729, 0x75A9)
+        } ?: return
+        val m = r.m
+        m.click(234, 90)
+        m.char('l')
+        m.char('m')
+        m.checkGolden("move-legion")
+        assertEquals(0x1E54 to 0x32A4, m.rng.state())
+        val probe = listOf(0x1B52, 0x1B90, 0xB6, 0xB8)
+        assertEquals(listOf(31, 0, 234, 90), probe.map { m.ds.u16(it) })
+        assertEquals(8, m.ds.u8(0xC080))
+        capture("slice15/panels/move-legion.bin")?.let { cap ->
+            assertEquals(probe.map { cap.u16(it) } + cap.u8(0xC080), probe.map { m.ds.u16(it) } + m.ds.u8(0xC080))
+            assertEquals(cap.u16(0xC8) to cap.u16(0xCA), m.rng.state())
         }
     }
 }

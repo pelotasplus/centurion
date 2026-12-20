@@ -416,18 +416,6 @@ class PanelGoldenTest {
         }
     }
 
-    /** Holds [bits] until [done], at most 20 ticks (Q-INPUT-02: 8 px per 2 ticks), then releases. */
-    private fun GameMachine.hold(bits: Int, done: GameMachine.() -> Boolean) {
-        post(GameAction.Direction(bits, true))
-        var n = 0
-        while (!done()) {
-            assertTrue(n++ < 20, "pointer stalled at ${ds.u16(0xB6)},${ds.u16(0xB8)}")
-            tick()
-        }
-        post(GameAction.Direction(bits, false))
-        tick()
-    }
-
     /** No-mouse map-new: Right to x 133, Down to y 122 (location 0, nomouse-italia.bin `B6/B8`), Space (left). */
     private fun GameMachine.noMouseItalia() {
         assertEquals(125 to 114, ds.u16(0xB6) to ds.u16(0xB8))
