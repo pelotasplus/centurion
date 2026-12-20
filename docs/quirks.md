@@ -316,7 +316,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: read `ptrStr(0x7486, 4)`; no clamp
 - Owner discussion: 2026-12-20, Recommend value
-- Tests: `CityScreenTest.Q_PANEL_02_courageIndex4`
+- Tests: `CityScreenTest.Q_PANEL_02_courageIndex4`, `LegionFlowTest.Q_PANEL_02_legionCourageIndex4` (`3DB7` mode ≠ 0 via `3CB0`)
 - Status: decided
 
 ### Q-PANEL-03 Banner skipped if MNEGO fails to open

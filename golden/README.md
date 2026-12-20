@@ -119,6 +119,8 @@ cross-checks also need `CENTURION_RE_DIR=<RE repo>`. Rows are added by Tasks 6, 
 
 | golden | source | stop / seed | compared through |
 |---|---|---|---|
+| `legion-command` | raw shot `captures/slice15/screens/13-legion-command-raw.png` (copied byte for byte); DS `slice15/panels/legion-command.bin` (`1B84`/`1B52` 42, `1B8C` 1, `1B90` FFFF; legion 0 record = map-new.bin) | Task 5 `LegionFlowTest.localListGolden`: map-new, `3CB0(0, 1D58)`; box (2,0)-(317,42) only, 13,588/13,588. `tools/panel.py city legion-command.bin 13-legion-command-raw.png --legions` 64,000/64,000 (Task 6 compares the full screen) | DAC |
+| `move-legion` | raw shot `captures/slice15/screens/18-move-legion-raw.png` (copied byte for byte); DS `slice15/panels/move-legion.bin` (`1B52` 31, `1B90` 0) | Task 5 `LegionFlowTest.moveBoxGolden`: map-new with legion 0's record poked from move-legion.bin `1918..192B`, `3EA3(0)`; (2,0)-(317,31) only, 10,112/10,112 (`tools/panel.py move move-legion.bin 18-move-legion-raw.png 0` 10,112/10,112) | DAC |
 
 Provenance gap (owner captures C-13..C-19, not yet archived in the RE repo). Until they are, the assertions they unblock are DS-
 and text-level only, and the tests say so:
