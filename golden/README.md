@@ -103,8 +103,6 @@ Tests: `PanelGoldenTest` (helpers in `PanelTestKit.kt`). Run with `CENTURION_DAT
 | `nomouse-italia` | raw shot `captures/slice17/screens/20-nomouse-italia-raw.png` (copied byte for byte, RGBA, alpha 255); DS `slice17/panels/nomouse-italia.bin` (`00BA` 0, `B6/B8` (133,122), `3E40` 3E16) | no-mouse handoff (`noMouse = true`) through MAIN: Right held to x 133, Down to y 122 (Q-INPUT-02, location 0), Space (left, `3603`) -> `7366`; stop waiting in `54C8(5A30, 0)`, item 0 lit (`5901`), pointer hidden. `tools/panel.py city nomouse-italia.bin 20-nomouse-italia-raw.png --lit 5A30 0` 64,000/64,000 (without `--lit`, 89 px differ). RNG untouched by the panel (the dump's `1B0F/CBEA` is that session's seed). `nomouseList`: 's' from here draws the `provinces-P` box except its footer (`[3E40]`, `6A86`): `tools/panel.py provinces nomouse-italia.bin 06-provinces-P-raw.png` differs in 271 px, all in (109,105)-(209,113) | DAC |
 | `nomouse-msg` | raw shot `captures/slice17/screens/21-nomouse-msg-raw.png` (copied byte for byte, RGBA, alpha 255); DS `slice17/panels/nomouse-msg.bin` (`1218` "You cannot command any\nfleets at this rank") | `nomouse-italia`, 'b': Build Fleet (3) lit, `59D4(1218)` from a test `buildFleet` hook (`2458` is 3c), footer "Hit any key to continue" (`3E16`). `tools/panel.py city nomouse-msg.bin 21-nomouse-msg-raw.png --lit 5A30 3 --msg 1218` 64,000/64,000 | DAC |
 
-Rows are added by Plan 3b Tasks 4–7, 9, 12 and 13.
-
 Provenance gap (owner captures C-8..C-12, not yet archived in the RE repo). Until they are, the assertions they unblock are DS-
 and text-level only, and the tests say so:
 

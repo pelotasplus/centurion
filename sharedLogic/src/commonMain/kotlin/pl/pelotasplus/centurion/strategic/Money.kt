@@ -63,9 +63,12 @@ fun GameState.spectacle(p: Int, kind: Int) {
 internal const val AMPHITHEATRE = 0x154A
 private const val AMPHITHEATRE_15D2 = 0x15D2
 
+/** Amphitheatre price: `34AD` cmp `[634A]`, 32h (`jnb`) and `34CB` sub. */
+internal const val AMPHITHEATRE_COST = 0x32
+
 /** `017f:34CB..34D6`, "Spend 50 Talents?" yes: word treasury -= 0x32, `15D2` = `154A` = FFFF. */
 fun GameState.buyAmphitheatre() {
-    treasury = (treasury - 0x32) and 0xFFFF
+    treasury = (treasury - AMPHITHEATRE_COST) and 0xFFFF
     ds.w16(AMPHITHEATRE_15D2, 0xFFFF)
     ds.w16(AMPHITHEATRE, 0xFFFF)
 }

@@ -35,6 +35,7 @@ suspend fun GameScheduler.italiaPanel(m: GameMachine, hooks: StrategicHooks) {
                 2 -> if (italiaGames(m, hooks)) italiaScreen(m)
                 3 -> buildFleet(m, 0)
                 4 -> tributePolicy(m)
+                // `73F2`: call `69CC` direct; hooks.provinceList is the map 'P' key (`095B`) only.
                 5 -> showProvinceList(m)
             }
         }
@@ -86,6 +87,7 @@ suspend fun GameScheduler.provincePanel(m: GameMachine, p: Int, hooks: Strategic
                     redraw = true
                 }
                 5 -> {
+                    // `6EE1`: call `69CC` direct, not hooks.provinceList (map 'P' only).
                     showProvinceList(m)
                     m.gfx.unlightItem(d, 5)
                 }

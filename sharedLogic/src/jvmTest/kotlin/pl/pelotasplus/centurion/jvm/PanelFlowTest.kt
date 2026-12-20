@@ -590,13 +590,34 @@ class PanelFlowTest {
         assertEquals(emptyList(), shows)
     }
 
-    /** before-buy (`154A` 0, treasury 60), 'n' -> after-no. */
+    /**
+     * The `5C20` box is on screen: its rect (`DS:3E5A`) is [text]'s yes/no layout and, pixel for pixel, equals the
+     * raw shot `captures/[raw]` there.
+     */
+    private fun GameMachine.assertYesNo(text: String, raw: String) {
+        val r = TextLayout.rect(gfx.font(), text, 0x9F, 0x63, 1, 0x4A)
+        val box = List(4) { ds.u16(0x3E5A + 2 * it) }
+        assertEquals(listOf(r[0] - 7, r[1] - 7, r[2] + 7, r[3] + 7), box)
+        val img = ImageIO.read(File(TestData.reDirOrSkip()!!, "captures/$raw"))
+        val argb = display.screen.toArgb(display.dac.toPalette())
+        for (y in box[1]..box[3]) for (x in box[0]..box[2]) {
+            assertEquals(img.getRGB(x, y) and 0xFFFFFF, argb[y * 320 + x] and 0xFFFFFF, "$raw at $x,$y")
+        }
+    }
+
+    /**
+     * before-buy (`154A` 0, treasury 60), 'g' -> `5C20(164E)` "Spend 50 Talents?" as spend-50-raw (pointer moved to the
+     * shot's (155,92), above the Yes/No rows); 'n' -> after-no.
+     */
     @Test
     fun amphNo() {
         val before = capture("slice19/amph/before-buy.bin") ?: return
         val shows = mutableListOf<List<Int>>()
-        val m = amph(before, shows, 'g', 'n') ?: return
+        val m = amph(before, shows, 'g') ?: return
         assertEquals(0 to 60, before.u16(0x154A) to before.u16(0x634A))
+        m.moveTo(155, 92)
+        m.assertYesNo(m.ds.cstr(0x164E), "slice19/amph/spend-50-raw.png")
+        m.char('n')
         m.assertEnter(capture("slice19/amph/after-no.bin")!!)
         assertEquals(emptyList(), shows)
     }

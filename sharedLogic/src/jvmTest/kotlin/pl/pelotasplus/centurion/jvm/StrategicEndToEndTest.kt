@@ -233,13 +233,19 @@ class StrategicEndToEndTest {
         assertNull(r.outcome)
     }
 
+    /**
+     * [italiaReplay]'s log, then [gaulReplay]'s, twice: same DS, screen and songs. The whole log runs on 0.CSV because
+     * the Gaul half needs it. Italia leaves tribute rate 2; the Gaul draw leaves RNG F729/75A9 (gaul.bin).
+     */
     @Test
     fun deterministicPanels() {
         val dir = TestData.dataDirOrSkip() ?: return
-        val s = Script().click(145, 117).char('t').char('i').char('c').move(125, 114)
-            .click(75, 75).esc().move(125, 114)
+        val s = Script().click(145, 117).char('t').char('i').char('c').move(125, 114).click(75, 75)
+        assertEquals(0xF729 to 0x75A9, panels(dir, s.at(), "0.CSV").m.rng.state())
+        s.esc().move(125, 114)
         val a = panels(dir, s.at(), "0.CSV")
         val b = panels(dir, s.at(), "0.CSV")
+        assertEquals(2, GameState(a.m.ds).tributeRate(0))
         assertEquals(a.m.snapshot(), b.m.snapshot())
         assertEquals(a.songs, b.songs)
     }

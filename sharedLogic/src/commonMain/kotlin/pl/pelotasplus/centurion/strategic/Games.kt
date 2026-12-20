@@ -47,9 +47,8 @@ private const val SHOW = 1
 private const val LAST_SHOW = 0x154C
 private const val LAST_RACE = 0x154E
 
-/** u16 treasury floors of the race (`jb`) and the amphitheatre (`jnb`). */
+/** u16 treasury floors of the race (`jb`) and the amphitheatre ([AMPHITHEATRE_COST], `jnb`). */
 private const val RACE_COST = 5
-private const val AMPHITHEATRE_COST = 0x32
 
 /**
  * Strings: "Only One Race Per Turn", "You cannot afford to\nenter a chariot race.", "You need an amphitheatre\nand
