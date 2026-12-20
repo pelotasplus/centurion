@@ -1,5 +1,7 @@
 package pl.pelotasplus.centurion.jvm
 
+import pl.pelotasplus.centurion.data.Sha256
+import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
@@ -411,6 +413,111 @@ class PanelGoldenTest {
         capture("slice15/panels/hold-games.bin")?.let { cap ->
             assertEquals(cap.u16(0xB6) to cap.u16(0xB8), m.ds.u16(0xB6) to m.ds.u16(0xB8))
             assertEquals(listOf(cap.u16(0x686), cap.u8(0x68A)), listOf(m.ds.u16(0x686), m.ds.u8(0x68A)))
+        }
+    }
+
+    /** Holds [bits] until [done], at most 20 ticks (Q-INPUT-02: 8 px per 2 ticks), then releases. */
+    private fun GameMachine.hold(bits: Int, done: GameMachine.() -> Boolean) {
+        post(GameAction.Direction(bits, true))
+        var n = 0
+        while (!done()) {
+            assertTrue(n++ < 20, "pointer stalled at ${ds.u16(0xB6)},${ds.u16(0xB8)}")
+            tick()
+        }
+        post(GameAction.Direction(bits, false))
+        tick()
+    }
+
+    /** No-mouse map-new: Right to x 133, Down to y 122 (location 0, nomouse-italia.bin `B6/B8`), Space (left). */
+    private fun GameMachine.noMouseItalia() {
+        assertEquals(125 to 114, ds.u16(0xB6) to ds.u16(0xB8))
+        hold(1) { ds.u16(0xB6) == 133 }
+        hold(4) { ds.u16(0xB8) == 122 }
+        assertEquals(133 to 122, ds.u16(0xB6) to ds.u16(0xB8))
+        key(GameAction.Char(' '.code))
+    }
+
+    /** No-mouse [mapLoop] into Italia: `54C8(5A30)` lights item 0 (`5901`), pointer hidden; Italia draws no RNG. */
+    private fun noMouseItaliaPanel(hooks: GameHooks = GameHooks()): MapRun? {
+        val r = mapLoop(noMouse = true, hooks = hooks) ?: return null
+        val m = r.m
+        assertEquals(0, m.ds.u16(0xBA))
+        val rng = m.rng.state()
+        m.noMouseItalia()
+        assertEquals(rng, m.rng.state())
+        assertFalse(m.cursor.visible)
+        return r
+    }
+
+    /** slice17 20-nomouse-italia: no driver, Italia by keys, item 0 lit. */
+    @Test
+    fun nomouseItalia() {
+        val m = noMouseItaliaPanel()?.m ?: return
+        m.checkGolden("nomouse-italia")
+        capture("slice17/panels/nomouse-italia.bin")?.let { cap ->
+            assertEquals(cap.u16(0xBA), m.ds.u16(0xBA))
+            assertEquals(cap.u16(0xB6) to cap.u16(0xB8), m.ds.u16(0xB6) to m.ds.u16(0xB8))
+        }
+    }
+
+    /**
+     * slice17 21-nomouse-msg: 'b' lights Build Fleet (3); the hook shows `59D4(1218)` (`2458` is 3c). Space closes it;
+     * 'c' -> `494A(0)`, pointer at `anchor(0)`.
+     */
+    @Test
+    fun nomouseMsg() {
+        val hooks = object : GameHooks() {
+            override suspend fun GameScheduler.buildFleet(m: GameMachine, loc: Int) = messageBox(m, m.ds.cstr(0x1218))
+        }
+        val r = noMouseItaliaPanel(hooks) ?: return
+        val m = r.m
+        m.char('b')
+        assertEquals("You cannot command any\nfleets at this rank", m.ds.cstr(0x1218))
+        assertFalse(m.cursor.visible)
+        m.checkGolden("nomouse-msg")
+        capture("slice17/panels/nomouse-msg.bin")?.let { cap ->
+            assertEquals(cap.cstr(0x1218), m.ds.cstr(0x1218))
+            assertEquals(cap.u16(0xB6) to cap.u16(0xB8), m.ds.u16(0xB6) to m.ds.u16(0xB8))
+        }
+        m.key(GameAction.Char(' '.code))
+        r.songs.clear()
+        m.char('c')
+        assertEquals(listOf(1), r.songs)
+        assertEquals(anchor(m.ds, 0), m.ds.u16(0xB6) to m.ds.u16(0xB8))
+    }
+
+    /**
+     * Lists close on Space/Enter without a driver (`35F9` -> `3603`): no-mouse Italia, 's' -> `69CC`, box (24,64)-(295,117).
+     * Its footer is `[3E40]` (`6A86`), "Hit any key to continue" (`3E16`) without a driver, so it matches provinces-P
+     * ("Click to continue") outside rows 105..113 only. The whole box: SHA-256 of `tools/panel.py`'s `province_list`
+     * on `slice17/panels/nomouse-italia.bin` (`3E40` = 3E16); `panel.py provinces nomouse-italia.bin
+     * 06-provinces-P-raw.png` differs in 271 px, all in (109,105)-(209,113).
+     */
+    @Test
+    fun nomouseList() {
+        val m = noMouseItaliaPanel()?.m ?: return
+        assertEquals("Hit any key to continue", m.ds.cstr(m.ds.u16(0x3E40)))
+        capture("slice17/panels/nomouse-italia.bin")?.let { cap -> assertEquals(0x3E16, cap.u16(0x3E40)) }
+        for (close in listOf(GameAction.Confirm, GameAction.Char(' '.code))) {
+            val before = m.display.screen.pixels.copyOf()
+            m.char('s')
+            assertFalse(m.cursor.visible)
+            m.checkGoldenRect("provinces-P", 24, 64, 295, 104)
+            m.checkGoldenRect("provinces-P", 24, 114, 295, 117)
+            val fb = m.display.screen
+            assertEquals(
+                "eec48dc183da45f4dd4220189f08f79aeb95bcfa5dfc9c2c30e1db756bdaedfe",
+                Sha256.hex(ByteArray(272 * 54) { fb.get(24 + it % 272, 64 + it / 272).toByte() }),
+            )
+            m.key(close)
+            // First pass: `7385..73A2` redraws the menu and `54C8(5A30, [bp-4] = 5)` lights item 5 (`5901`), whose row
+            // (y 102..111) differed before 's' (item 0 lit); the second pass starts with item 5 lit.
+            val skip = if (close == GameAction.Confirm) 102..111 else IntRange.EMPTY
+            assertEquals(!skip.isEmpty(), skip.any { y -> (24..295).any { x -> before[y * 320 + x] != fb.get(x, y).toByte() } })
+            for (y in 64..117) for (x in 24..295) {
+                if (y in skip) continue
+                assertEquals(before[y * 320 + x], m.display.screen.pixels[y * 320 + x], "$close at $x,$y")
+            }
         }
     }
 
