@@ -1,23 +1,28 @@
 package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.cstr
+import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.MenuDesc
+import pl.pelotasplus.centurion.strategic.redrawMap
+import pl.pelotasplus.centurion.strategic.showManpower
 import pl.pelotasplus.centurion.strategic.localLegionList
 import pl.pelotasplus.centurion.strategic.moveLegionBox
 import pl.pelotasplus.centurion.strategic.pickLegion
 import pl.pelotasplus.centurion.strategic.restoreListBox
 import pl.pelotasplus.centurion.strategic.showTalents
 import pl.pelotasplus.centurion.strategic.waitInput
+import pl.pelotasplus.centurion.timing.GameScheduler
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
-/** Local legion lists, the picker `3BAF`, Move Legion's box and `8AF2` (Task 5). */
+/** Local legion lists, the picker `3BAF`, Move Legion's box and `8AF2` (Task 5); the command menu `4065` (Task 6). */
 class LegionFlowTest {
     private class Pick(val r: MapRun, val result: () -> Int?)
 
@@ -228,5 +233,206 @@ class LegionFlowTest {
         }
         val drawn = (0xA8..0xB0).flatMap { y -> (0xD3..0x10A).map { x -> y * 320 + x } }
         assertFalse(drawn.all { m.display.screen.pixels[it] == background[it] }, "\"7\" drawn")
+    }
+
+    /** GameHooks with Build Fleet recorded: 'b' in a panel's `54C8` proves the panel menu is waiting again. */
+    private class Rec : GameHooks() {
+        val calls = mutableListOf<String>()
+        override suspend fun GameScheduler.buildFleet(m: GameMachine, loc: Int) { calls += "buildFleet($loc)" }
+    }
+
+    private class Cmd(val m: GameMachine, val hooks: Rec)
+
+    /** MAIN's loop after [setup]; a click at ([x], [y]) opens the panel, 'l' -> `4065`, waiting in `54C8(1C0A, 0)`. */
+    private fun command(x: Int = 145, y: Int = 117, setup: suspend GameScheduler.(MapRun) -> Unit = {}): Cmd? {
+        val hooks = Rec()
+        val r = mapLoop(hooks = hooks) { setup(it) } ?: return null
+        r.m.click(x, y)
+        r.m.char('l')
+        return Cmd(r.m, hooks)
+    }
+
+    /** 0.CSV with [poke], the map redrawn; Pontus (8) at (234,90). */
+    private fun pontus(poke: (GameMachine) -> Unit = {}) = command(234, 90) { run ->
+        run.loadSave("0.CSV")
+        poke(run.m)
+        redrawMap(run.m, 0xFF)
+    }
+
+    /** 'c' is Continue in `1C0A` (`41F7`, false return): then 'b' reaches the panel's Build Fleet. */
+    private fun Cmd.assertContinueToPanel(loc: Int) {
+        m.char('c')
+        m.char('b')
+        assertEquals(listOf("buildFleet($loc)"), hooks.calls)
+    }
+
+    private fun GameMachine.rank(r: Int) = ds.w8(0x5971, r)
+
+    /** Pixels of the inclusive rect. */
+    private fun GameMachine.rect(x1: Int, y1: Int, x2: Int, y2: Int) =
+        (y1..y2).flatMap { y -> (x1..x2).map { x -> display.screen.get(x, y) } }
+
+    /** `8AF2` rects of `44E5` (0xD3, 0xA7, w 0x37) and `4510` (0xE1, 0x80, w 0x18), yoff(' ') 1, H 8. */
+    private fun GameMachine.talentsRect() = rect(0xD3, 0xA8, 0x10A, 0xB0)
+    private fun GameMachine.manpowerRect() = rect(0xE1, 0x81, 0xF9, 0x89)
+
+    /** The two number boxes equal [showTalents] / [showManpower]([manpower]) drawn on a copy of this machine. */
+    private fun GameMachine.assertNumbers(manpower: Int) {
+        val copy = GameMachine(DsImage(ds.bytes.copyOf()), assets, strategic = strategic)
+        display.screen.pixels.copyInto(copy.display.screen.pixels)
+        copy.start { showTalents(copy); showManpower(copy, manpower) }
+        copy.tick()
+        assertEquals(copy.talentsRect(), talentsRect())
+        assertEquals(copy.manpowerRect(), manpowerRect())
+    }
+
+    /**
+     * Map-new, rank 1 (`595E[1]` 2 > `A6AE` 1), seed `1B0F/E6F9`: Italia, 'l', 'r', 'i' -> `4392(0, 0)`. The `4733` box
+     * (`480B`) shows while the treasury is still 20 (`44AE` charges after it); then the Task 3 `raiseNewGame` vector,
+     * treasury 0, and `44CA..44D8` redraw talents "0" and manpower 800. 'c' -> `4230` returns 0: Italia's menu again.
+     */
+    @Test
+    fun raiseInfantry() {
+        val c = command { it.m.rank(1); it.m.rng.seed(0x1B0F, 0xE6F9) } ?: return
+        val m = c.m
+        val s = m.state()
+        m.char('r')
+        m.char('i')
+        m.assertBox("Fabius Hirrus is assigned\nto command II Ital")
+        assertEquals(20, s.treasury)
+        m.click(160, 100)
+        assertEquals(
+            listOf(0, 2, 4200, 0, 75, 2, 0, 12, 0, 800, 0),
+            listOf(
+                s.legionType(1), s.legionNumber(1), s.infantry(1), s.cavalry(1), s.legionCourage(1), s.legionStatus(1),
+                s.legionLoc(1), s.commander(1), s.commanderState(12), s.manpower(0), s.treasury,
+            ),
+        )
+        assertEquals(" Ital", s.legionName(1))
+        m.assertNumbers(800)
+        c.assertContinueToPanel(0)
+    }
+
+    /** Rank 1: 'c' -> `412E` box `1D9E`; 'a' -> `411E` box `1DD0` (rank < 6); 'n' -> `4148`, back in `1C0A`. */
+    @Test
+    fun raiseGates() {
+        val c = command { it.m.rank(1) } ?: return
+        val m = c.m
+        val saved = SaveChunks.gather(m.ds)
+        m.char('r')
+        m.char('c')
+        m.assertBox(m.ds.cstr(0x1D9E))
+        m.click(160, 100)
+        m.char('a')
+        m.assertBox(m.ds.cstr(0x1DD0))
+        m.click(160, 100)
+        m.char('n')
+        assertContentEquals(saved, SaveChunks.gather(m.ds))
+        c.assertContinueToPanel(0)
+    }
+
+    /** Esc in `1C1C` (0xFF -> `4148`) leaves the sub-menu; Esc in `1C0A` (`4095` -> `41F7`) leaves `4065`. Nothing written. */
+    @Test
+    fun raiseEsc() {
+        val c = command { it.m.rank(1) } ?: return
+        val m = c.m
+        val saved = SaveChunks.gather(m.ds)
+        m.char('r')
+        m.esc()
+        m.esc()
+        m.char('b')
+        assertEquals(listOf("buildFleet(0)"), c.hooks.calls)
+        assertContentEquals(saved, SaveChunks.gather(m.ds))
+    }
+
+    /** `40CA`: `A6AE` == 12 -> `59D4(1C9C)`. */
+    @Test
+    fun allRaised() {
+        val c = command { run -> (0 until 12).forEach { run.m.state().setLegionType(it, 0) } } ?: return
+        c.m.char('r')
+        assertEquals(12, c.m.ds.u8(0xA6AE))
+        c.m.assertBox("All legions have been raised")
+    }
+
+    /**
+     * 0.CSV, Pontus (8): legion 0 type 1, status 0. Rank 5: 'u' -> `3F97` `400F` box `1DD0`. Rank 6, treasury 150:
+     * 'u' -> type 2, treasury 120, box name + `1E26`. 's' -> `453B` (6600 full: cavAdd 350, infAdd 1535; courage
+     * 515950 / 6335 = 81; cost 1885·60 / 6600 = 17). Full case (type 1, 4200 / 300) -> box `1E74`, nothing written.
+     */
+    @Test
+    fun strengthenAndUpgrade() {
+        val c = pontus { it.state().setLegionStatus(0, 0); it.rank(5) } ?: return
+        val m = c.m
+        val s = m.state()
+        assertEquals(listOf(1, 8, 150), listOf(s.legionType(0), s.legionLoc(0), s.treasury))
+        m.char('u')
+        m.assertBox(m.ds.cstr(0x1DD0))
+        m.click(160, 100)
+        assertEquals(1, s.legionType(0))
+        m.rank(6)
+        m.char('u')
+        m.assertBox(s.legionName(0) + m.ds.cstr(0x1E26))
+        assertEquals(listOf(2, 120), listOf(s.legionType(0), s.treasury))
+        m.click(160, 100)
+        assertEquals(listOf(4200, 250, 99, 1885, 40), listOf(s.infantry(0), s.cavalry(0), s.legionCourage(0), s.manpower(8), s.courage(8)))
+        m.char('s')
+        assertEquals(
+            listOf(5735, 600, 81, 0, 103, 2),
+            listOf(s.infantry(0), s.cavalry(0), s.legionCourage(0), s.manpower(8), s.treasury, s.legionStatus(0)),
+        )
+        m.assertNumbers(0)
+
+        s.setLegionType(0, 1)
+        s.setInfantry(0, 4200)
+        s.setCavalry(0, 300)
+        s.setLegionStatus(0, 0)
+        val saved = SaveChunks.gather(m.ds)
+        m.char('s')
+        m.assertBox(m.ds.cstr(0x1E74))
+        m.click(160, 100)
+        assertContentEquals(saved, SaveChunks.gather(m.ds))
+        c.assertContinueToPanel(8)
+    }
+
+    /**
+     * `4594 -> 4708`: the full case draws no number boxes. Treasury and manpower poked to 999 after the panel: 's'
+     * leaves both rects as they were; control: 'u' (rank 5, box `1DD0`) then `4057` redraws the talents.
+     */
+    @Test
+    fun strengthenFullNoNumbers() {
+        val c = pontus {
+            val s = it.state()
+            s.setLegionStatus(0, 0)
+            s.setCavalry(0, 300)
+            it.rank(5)
+        } ?: return
+        val m = c.m
+        val s = m.state()
+        s.treasury = 999
+        s.setManpower(8, 999)
+        val talents = m.talentsRect()
+        val manpower = m.manpowerRect()
+        m.char('s')
+        m.assertBox(m.ds.cstr(0x1E74))
+        m.click(160, 100)
+        assertEquals(talents, m.talentsRect())
+        assertEquals(manpower, m.manpowerRect())
+        m.char('u')
+        m.click(160, 100)
+        assertFalse(talents == m.talentsRect())
+    }
+
+    /** 'l' in `1C0A` -> `41EF`: `3F23`, `4280` (the legions-L box), click -> `41C3` `3CB0(0, 1D58)`; `1C0A` still waits. */
+    @Test
+    fun legionListFromMenu() {
+        val c = command() ?: return
+        val m = c.m
+        m.char('l')
+        m.checkGoldenRect("legions-L", 2, 76, 317, 123)
+        m.click(145, 117)
+        assertEquals(0xFFFF, m.ds.u16(0x1B90))
+        m.checkGoldenRect("legion-command", 2, 0, 317, 42)
+        assertEquals(0xFFFF, MenuDesc(m.ds, 0x1C0A).active)
+        c.assertContinueToPanel(0)
     }
 }

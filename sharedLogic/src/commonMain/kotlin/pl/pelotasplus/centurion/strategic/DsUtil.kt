@@ -77,6 +77,10 @@ internal const val NO_RECRUITS = 0x1E98
 internal const val NO_TALENTS = 0x1D6A
 internal const val FULL_STRENGTH = 0x1E74
 
+/** "You cannot command a\nCavalry Legion at this rank" / "… Consular Army …" (`3F97`, `412E` / `411E`). */
+internal const val CAVALRY_RANK = 0x1D9E
+internal const val CONSULAR_RANK = 0x1DD0
+
 internal const val LEGION_SLOTS = 12
 internal const val ROME_FLEETS = 3
 internal const val SHIP_KINDS = 3

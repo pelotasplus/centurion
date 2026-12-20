@@ -114,12 +114,13 @@ and text-level only, and the tests say so:
 
 ## Legions and fleets (Plan 3c)
 
-Tests: `LegionGoldenTest` / `FleetGoldenTest` (helpers in `PanelTestKit.kt`). Run with `CENTURION_DATA_DIR=<game dir>`; DS
-cross-checks also need `CENTURION_RE_DIR=<RE repo>`. Rows are added by Tasks 6, 7, 12 and 13.
+Tests: `LegionGoldenTest` and `LegionFlowTest` (helpers in `PanelTestKit.kt`). Run with `CENTURION_DATA_DIR=<game dir>`; DS
+cross-checks also need `CENTURION_RE_DIR=<RE repo>`.
 
 | golden | source | stop / seed | compared through |
 |---|---|---|---|
-| `legion-command` | raw shot `captures/slice15/screens/13-legion-command-raw.png` (copied byte for byte); DS `slice15/panels/legion-command.bin` (`1B84`/`1B52` 42, `1B8C` 1, `1B90` FFFF; legion 0 record = map-new.bin) | Task 5 `LegionFlowTest.localListGolden`: map-new, `3CB0(0, 1D58)`; box (2,0)-(317,42) only, 13,588/13,588. `tools/panel.py city legion-command.bin 13-legion-command-raw.png --legions` 64,000/64,000 (Task 6 compares the full screen) | DAC |
+| `legion-command` | raw shot `captures/slice15/screens/13-legion-command-raw.png` (copied byte for byte); DS `slice15/panels/legion-command.bin` (`1B84`/`1B52` 42, `1B8C` 1, `1B90` FFFF; legion 0 record = map-new.bin) | Task 5 `LegionFlowTest.localListGolden`: map-new, `3CB0(0, 1D58)`; box (2,0)-(317,42) only, 13,588/13,588. Task 6 `LegionGoldenTest.legionCommand`: map-new through MAIN, click (145,117) (`7366`), 'l' -> `4065`: `4710` draws `1C0A` and `3CB0(0, 1D58)`, stop waiting in `54C8(1C0A, 0)`, pointer shown at (145,117) (`068A` 3); full screen 64,000/64,000. `tools/panel.py city legion-command.bin 13-legion-command-raw.png --legions` 64,000/64,000 | DAC |
+| `legion-rank-cap` | raw shot `captures/slice15/screens/14-legion-rank-cap-raw.png` (copied byte for byte); DS `slice15/panels/legion-rank-cap.bin` (rank 0, `A6AE` 1, `0686` 0, `068A` 3) | `legion-command`, then 'r': `40DB` `595E[0]` 1 ≤ `A6AE` 1 -> `59D4(1CBA)`; Raise Legion stays lit (`54C8`), pointer hidden. Full screen 64,000/64,000. `tools/panel.py city legion-rank-cap.bin 14-legion-rank-cap-raw.png --legions --lit 1C0A 0 --msg 1CBA` 64,000/64,000 | DAC |
 | `move-legion` | raw shot `captures/slice15/screens/18-move-legion-raw.png` (copied byte for byte); DS `slice15/panels/move-legion.bin` (`1B52` 31, `1B90` 0) | Task 5 `LegionFlowTest.moveBoxGolden`: map-new with legion 0's record poked from move-legion.bin `1918..192B`, `3EA3(0)`; (2,0)-(317,31) only, 10,112/10,112 (`tools/panel.py move move-legion.bin 18-move-legion-raw.png 0` 10,112/10,112) | DAC |
 
 Provenance gap (owner captures C-13..C-19, not yet archived in the RE repo). Until they are, the assertions they unblock are DS-

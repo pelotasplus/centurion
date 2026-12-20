@@ -5,9 +5,7 @@ import pl.pelotasplus.centurion.state.Rng
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.state.ptrStr
 
-/** `3F97` texts: rank too low for Cavalry / Consular, "Consular Armies may not be upgraded", upgraded suffixes. */
-private const val CAVALRY_RANK = 0x1D9E
-private const val CONSULAR_RANK = 0x1DD0
+/** `3F97` texts: "Consular Armies may not be upgraded", upgraded suffixes. */
 private const val CONSULAR_MAX = 0x1E02
 private const val UPGRADED_CAVALRY = 0x1E4C
 private const val UPGRADED_CONSULAR = 0x1E26
