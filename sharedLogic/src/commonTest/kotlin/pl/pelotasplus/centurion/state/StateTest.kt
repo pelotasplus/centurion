@@ -1,6 +1,7 @@
 package pl.pelotasplus.centurion.state
 
 import pl.pelotasplus.centurion.archive.ArchiveFormatException
+import pl.pelotasplus.centurion.strategic.strcpy
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -94,5 +95,63 @@ class StateTest {
         ds.w16(0x00C8, 0x1234)
         ds.w16(0x00CA, 0x5678)
         assertEquals(37, Rng(ds).next(100))
+    }
+
+    /** Province fields at `DS:526C + 32p` (widths: listing `3DB7`, `6DB2..6E4D`). */
+    @Test
+    fun provinceFieldsRoundTrip() {
+        val ds = DsImage(ByteArray(0x10000))
+        val s = GameState(ds)
+        val b = GameState.PROVINCES + 32 * 3
+        ds.w16(0x5222 + 6, 0x8000)
+        ds.strcpy(0x8000, "Gallia")
+        assertEquals("Gallia", s.provinceName(3))
+        ds.w16(b + 0x08, 0x1234); assertEquals(0x1234, s.manpower(3))
+        ds.w8(b + 0x0E, 0xC8); assertEquals(0xC8, s.courage(3))
+        ds.w8(b + 0x11, 0xF6); assertEquals(-10, s.awe(3))
+        ds.w8(b + 0x14, 0xE0); assertEquals(-32, s.loyalty(3))
+        ds.w8(b + 0x15, 0x90); assertEquals(0x90, s.lastTax(3))
+        s.setUnrest(3, -20)
+        assertEquals(0xEC, ds.u8(b + 0x12))
+        assertEquals(-20, s.unrest(3))
+        s.setWealth(3, 0xAB); assertEquals(0xAB, ds.u8(b + 0x13)); assertEquals(0xAB, s.wealth(3))
+        s.setTributeRate(3, 0x9C); assertEquals(0x9C, ds.u8(b + 0x16)); assertEquals(0x9C, s.tributeRate(3))
+        s.setPlunder(3, 0xC8); assertEquals(0xC8, ds.u8(b + 0x18)); assertEquals(0xC8, s.plunder(3))
+        // Neighbouring bytes untouched by the byte setters.
+        assertEquals(0, ds.u8(b + 0x17))
+        assertEquals(0, ds.u8(b + 0x19))
+    }
+
+    /** Legion fields at `DS:1918 + 20k` (listing `3DB7`). */
+    @Test
+    fun legionFieldsRoundTrip() {
+        val ds = DsImage(ByteArray(0x10000))
+        val s = GameState(ds)
+        val b = GameState.LEGIONS + 20 * 2
+        ds.strcpy(b, "Prima")
+        assertEquals("Prima", s.legionName(2))
+        ds.w16(b + 0x06, 0x0BB8); assertEquals(3000, s.infantry(2))
+        ds.w16(b + 0x08, 0x01F4); assertEquals(500, s.cavalry(2))
+        ds.w8(b + 0x0A, 7); assertEquals(7, s.legionNumber(2))
+        ds.w8(b + 0x0B, 0xC8); assertEquals(0xC8, s.legionCourage(2))
+        ds.w8(b + 0x0D, 0xFF); assertEquals(0xFF, s.legionType(2))
+        ds.w8(b + 0x0E, 3); assertEquals(3, s.legionStatus(2))
+        ds.w8(b + 0x11, 0xFF); assertEquals(0xFF, s.legionFleet(2))
+    }
+
+    /** `634A` u16; `634E` u8 (`6DF6` `D0 2E 4E 63` byte shr). */
+    @Test
+    fun treasuryAndPopularityWrite() {
+        val ds = DsImage(ByteArray(0x10000))
+        val s = GameState(ds)
+        s.treasury = 0xBEEF
+        assertEquals(0xBEEF, ds.u16(0x634A))
+        assertEquals(0xBEEF, s.treasury)
+        s.popularity = 0x7F
+        assertEquals(0x7F, ds.u8(0x634E))
+        assertEquals(0, ds.u8(0x634F))
+        assertEquals(0x7F, s.popularity)
+        assertEquals(0x5FC0, GameState.TRIBUTE_POLICY)
+        assertEquals(0xC09A, GameState.PLUNDER_TOTAL)
     }
 }

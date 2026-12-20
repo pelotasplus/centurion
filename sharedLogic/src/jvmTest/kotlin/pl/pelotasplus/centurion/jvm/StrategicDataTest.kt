@@ -21,7 +21,9 @@ import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.OvlDgroup
 import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.strategic.PictureCache
+import pl.pelotasplus.centurion.strategic.coast
 import pl.pelotasplus.centurion.strategic.floodFill
+import pl.pelotasplus.centurion.strategic.mood
 import pl.pelotasplus.centurion.strategic.strategic
 import java.io.File
 import kotlin.test.Test
@@ -191,5 +193,21 @@ class StrategicDataTest {
             stats.map { it.written },
         )
         assertEquals(8, stats.maxOf { it.maxRing })
+    }
+
+    /**
+     * `2A07` on slice15 map-new.bin: `DS:50EC` first neighbours
+     * [32,30,27,28,35,19,27,36,36,28,27,0,35,31,36,33,33,29,2,5,36,31,32,35,33,36,36], land for 5, 11, 18, 19.
+     * `6C26`: Italia 0 - 10 + 10 = 0 ("The people are Rebellious", 03-italia-panel-raw.png); gaul.bin Gallia 32 - 51 + 100 = 81.
+     */
+    @Test
+    fun coastAndMood() {
+        val re = TestData.reDirOrSkip() ?: return
+        fun panel(name: String) = GameState(DsImage(File(re, "captures/slice15/panels/$name.bin").readBytes()))
+        val map = panel("map-new")
+        assertEquals(setOf(5, 11, 18, 19), (0 until 27).filter { map.coast(it) == 0xFF }.toSet())
+        assertEquals(listOf(32, 30, 27, 28, 35), (0..4).map { map.coast(it) })
+        assertEquals(0, map.mood(0))
+        assertEquals(3, panel("gaul").mood(4))
     }
 }
