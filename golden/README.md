@@ -82,3 +82,22 @@ The eight `ControlMenuGoldenTest` shots were RGBA with every alpha 255 and were 
 pixels outside the box differ from `map-new`, so the test scatters about.bin's save chunks before drawing.
 Fine Tuning's area menu `DS:05DC` has no capture; `ControlMenuGoldenTest.fineTuningSetsOneArea` checks it via DS
 (`048E..0491`, `A64C`) and the lit label only.
+
+## City screen, lists, money (Plan 3b)
+
+Tests: filled in by the tasks that add the goldens. Run with `CENTURION_DATA_DIR=<game dir>`; DS cross-checks also need
+`CENTURION_RE_DIR=<RE repo>`.
+
+| golden | source | stop / seed | compared through |
+|---|---|---|---|
+
+Rows are added by Plan 3b Tasks 4–7, 9, 12 and 13.
+
+Provenance gap (owner captures C-8..C-12, not yet archived in the RE repo). Until they are, the assertions they unblock are DS-
+and text-level only, and the tests say so:
+
+- C-8: 0.CSV, map, `P`, click once: raw shot + DS (province list page 2, Thracia only).
+- C-9: legion poked into Gaul (0.CSV), panel, Plunder, Yes: raw shot of the box + DS before/after.
+- C-10: Gaul panel, Hold Games, Bestiarii: raw shot of the box + DS before/after.
+- C-11: 0.CSV, click Alpes (101,81): panel raw shot + DS (Build Fleet dimmed, Q-MENU-01).
+- C-12 (optional): Italia's "Only One Race Per Turn" and "You cannot afford to enter a chariot race." boxes: raw + DS.

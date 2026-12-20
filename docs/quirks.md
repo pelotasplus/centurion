@@ -222,11 +222,11 @@ This file is the source of truth for tests and debug behaviour.
 - Subsystem: menu engine
 - Proof: `54C8` / `552B` / `5593` never test the item flag
 - Observed: a click or hotkey on a dimmed item runs it
-- Test vector: 3b: Build Fleet dimmed but pickable
+- Test vector: 3b: Build Fleet dimmed but pickable in Alpes (p 11)
 - Decision: faithful
 - Rationale: original gameplay; callers guard where it matters
 - Owner discussion: 2026-12-19, faithful
-- Tests: `MenuTest.Q_MENU_01_disabledPickable`
+- Tests: `MenuTest.Q_MENU_01_disabledPickable`, `PanelGoldenTest.Q_MENU_01_buildFleetAlpes`
 - Status: decided
 
 ### Q-INPUT-01 `066A` warps the pointer to a location anchor
@@ -293,6 +293,96 @@ This file is the source of truth for tests and debug behaviour.
 - Rationale: removed; frozen-interface exception
 - Owner discussion: 2026-12-19, remove
 - Tests: `SchedulerTest` (input-API tests removed with it)
+- Status: decided
+
+## City screen, lists, money (Plan 3b)
+
+### Q-PANEL-01 Banner RNG on each province panel open
+- Subsystem: city banner `708A`
+- Proof: `70BA`: `rand(100)` always for p ≠ 0; `rand(4)` when `DS:58A6[p] ≤ r` (sky)
+- Observed: the RNG stream depends on how often panels are opened; Italia (`p = 0`, `ROME.CBM`) draws none
+- Test vector: 0.CSV (`RNG 1B0F/E6F9`), Gaul: `rand(100) = 49 ≥ 40`, `rand(4) = 2` → `sky2.cbm`, `negbgB.cbm`, `negfgD.cbm`; RNG after = `F729/75A9` (gaul.bin)
+- Decision: faithful
+- Rationale: RNG stream parity with the original; replays stay deterministic via `m.rng`
+- Owner discussion: 2026-12-20, Recommend value
+- Tests: `PanelGoldenTest.Q_PANEL_01_gaulBannerRng`
+- Status: decided
+
+### Q-PANEL-02 Courage word index past the table
+- Subsystem: city screen state block `6F0C` / legion list `3DB7`
+- Proof: `6F0C`: `DS:7486[u8 +0x0E / 25]`; `3DB7` mode ≠ 0: `7486[u8 legion +0x0B / 25]`; `[4]` = ptr `0x007C`
+- Observed: courage 100 prints the bytes at `DS:007C` (map-new.bin: ten `0xFF`, then `0x06`)
+- Test vector: province `+0x0E` is never written directly (reads in MAIN at `443F`, `4696`, `4F12`, `4FFD`, `6FE7`, `7C2E` and in overlays at ovl0:`0313`, ov2:`DF7D`, ov5:`B1AE`, `B21C`); max 90 in NEWGAME and 0/1/2.CSV, so it is unreachable without a debug edit
+- Decision: faithful
+- Rationale: read `ptrStr(0x7486, 4)`; no clamp
+- Owner discussion: 2026-12-20, Recommend value
+- Tests: `CityScreenTest.Q_PANEL_02_courageIndex4`
+- Status: decided
+
+### Q-PANEL-03 Banner skipped if MNEGO fails to open
+- Subsystem: city banner `708A`
+- Proof: `708A`: `00F7B(7, buf)` fails → nothing drawn, not even `71BB`
+- Observed: depends on the floppy/host
+- Test vector: n/a
+- Decision: deterministic-default
+- Rationale: never fails; a missing MNEGO is a load error, as for MMAP
+- Owner discussion: 2026-12-20, Recommend value
+- Tests: none (no failure path modelled)
+- Status: decided
+
+### Q-PANEL-04 Plunder with nothing to plunder still punishes
+- Subsystem: Plunder `6DB2`
+- Proof: `6DE5..6E44`: popularity and unrest change before `t == 0` is tested
+- Observed: "There's nothing to plunder" after the yes, with popularity halved or quartered
+- Test vector: status 1, popularity 100, unrest 40, plunder 0 → popularity 50, unrest 80, treasury unchanged, box `DS:5834`
+- Decision: faithful
+- Rationale: original gameplay
+- Owner discussion: 2026-12-20, Recommend value
+- Tests: `MoneyTest.Q_PANEL_04_plunderNothing`
+- Status: decided
+
+### Q-PANEL-05 Hold Games affordability
+- Subsystem: Provincial Hold Games `3342`
+- Proof: `3342`: only `15D4[0] = 15` is checked before the menu; a pick costing more than the treasury → box `[15D8]`, return
+- Observed: an unaffordable pick closes the Games menu instead of letting you choose again
+- Test vector: treasury 20, pick Gladiator (30) → box "You don't have enough Talents\nfor such a spectacle", no state change, back in the panel
+- Decision: faithful
+- Rationale: original gameplay
+- Owner discussion: 2026-12-20, Recommend value
+- Tests: `PanelFlowTest.Q_PANEL_05_unaffordablePick`
+- Status: decided
+
+### Q-PANEL-06 Plunder's "no legion" box suppressed after an earlier plunder attempt
+- Subsystem: province panel loop `6CB8` / Plunder `6DB2`
+- Proof: `6CB8` keeps `[bp-8]` for the whole panel: 0 at `6CE2`, `FFFF` at `6EA1` once a legion was found; the box at `6EA6` shows only while it is 0
+- Observed: after a plunder attempt with a legion, a later attempt in the same panel with no legion shows no box, just unlights the item; reachable once a legion command (3c) moves the legion and returns 0
+- Test vector: 0.CSV, legion 0 poked to loc 4; Gaul, 'p', 'n'; a `legionCommand` that moves legion 0 to loc 8 and returns false; 'p' → no box, item 1 unlit
+- Decision: faithful
+- Rationale: found in pre-flight; faithful is the Decisions default
+- Owner discussion: 2026-12-20, pre-flight, faithful by default
+- Tests: `PanelFlowTest.Q_PANEL_06_plunderFlagSticks`
+- Status: decided
+
+### Q-TEXT-01 "Provincal Games" [sic]
+- Subsystem: Provincial Hold Games `3342`
+- Proof: `DS:15B0` title string (map-new.bin)
+- Observed: typo in the shipped title
+- Test vector: title text == "Provincal Games"
+- Decision: faithful
+- Rationale: keep as shipped; runtime strings come from the DGROUP
+- Owner discussion: 2026-12-20, Recommend value
+- Tests: `PanelFlowTest.Q_TEXT_01_provincalGames`
+- Status: decided
+
+### Q-TOUCH-01 L / P touch buttons
+- Subsystem: touch overlay (modern layer)
+- Proof: n/a (modern layer)
+- Observed: touch players reach the lists only through the panel item "See Province List"
+- Test vector: `overlayActions(StrategicMap)` unchanged
+- Decision: faithful
+- Rationale: no new buttons in 3b. The touch overlay is context-blind, so a P button would also send 'P' (Plunder) inside a panel. Revisit when panels get their own `InputContext` (Plan 6/7)
+- Owner discussion: 2026-12-20, Recommend value
+- Tests: `OverlayStateTest.Q_TOUCH_01_noListButtons`
 - Status: decided
 
 ## Pending
