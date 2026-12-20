@@ -10,7 +10,7 @@ This file is the source of truth for tests and debug behaviour.
 - `Decision` is one of:
   - `faithful`: original behaviour.
   - `fixed`: corrected; `Rationale` says why and what changed.
-  - `deterministic-default`: the original depends on host timing or uninitialised state; the port picks one fixed value.
+  - `deterministic-default`: the original depends on host timing, uninitialised state, or a crash; the port picks one fixed value.
 - Tests are named after the ID (class or method name contains it, e.g. `q_boot_07_elapsedHighWordChange`).
 - Addresses: `ov1:XXXX` = overlay-1 code at `017f:B0E0 + OVL0 file offset`; `chani Lnnnn` = `centurion.chani` line; `captures/...` = private RE repo.
 - Entry fields: `ID`, `Subsystem`, `Title`, `Proof`, `Observed`, `Test vector`, `Decision`, `Rationale`, `Owner discussion`, `Tests`, `Status` (`decided` | `pending (Plan N)`).
@@ -391,7 +391,7 @@ This file is the source of truth for tests and debug behaviour.
 - Subsystem: Strengthen `453B`
 - Proof: `46CD..46E7`: `treasury −= (added·cost) / full` (u32, `9D04` then `A048`)
 - Observed: small reinforcements are free
-- Test vector: type 0 (cap 4200/0, cost 20), inf 4000, province manpower 5000, treasury 20 → inf 4200, treasury 20 (200·20/4200 = 0)
+- Test vector: type 0 (cap 4200/0, cost 20), inf 4000, province manpower 5000, treasury 20 → inf 4200, treasury 20 (200·20/4200 = 0); inf 200, same otherwise → inf 4200, manpower 1000, treasury 1 (4000·20/4200 = 80000/4200 = 19; a 16-bit product gives 14464/4200 = 3, divide-first gives 0). Caps `1AAC[0]` 4200, `1AB2[0]` 0, cost `1EC8[0]` 20; cost ≤ treasury (`45B5`) so avail = manpower
 - Decision: faithful
 - Rationale: original gameplay; the u32 multiply-then-divide order is kept
 - Owner discussion: 2026-12-20, Recommend value adopted
@@ -444,9 +444,9 @@ This file is the source of truth for tests and debug behaviour.
 
 ### Q-FLEET-03 Marauding Fleet with zero ships
 - Subsystem: army → fleet `531F`
-- Proof: `531F`: `men / 8EDE[kind]` can be 0, then `men / ships` divides by zero at `53AF`
-- Observed: the original crashes (DOS divide error)
-- Test vector: army with inf 40, cav 0, elephants 0, `rand(3)` = 0 → ships 0, `+0A` = 0, no crash
+- Proof: `531F`: men = 8·elephants + 4·cavalry + infantry (`5339..5349`, army `+0A`/`+04`/`+06`); q = men / `8EDE[kind]` (50/100/200, `rand(3)`, `5353..535B`); ships = q + q/8 (`535D..5363`); men < `8EDE[kind]` → ships 0, then `+0A` = men / ships divides by zero at `53AF`
+- Observed: the original crashes (DOS divide error) (inferred, listing; no capture)
+- Test vector: army with inf 40, cav 0, elephants 0, `rand(3)` = 0 → ships 0; inf 10, cav 5, elephants 2, `rand(3)` = 0 → men 46 → ships 0 (swapped cav/inf weights give 61 → 1 ship), `+0A` = 0, no crash
 - Decision: deterministic-default
 - Rationale: ships 0, `+0A` = 0, no crash. The original crashes, so any value is a choice; 0 keeps the slot dead-looking and the duel hook sees no ships
 - Owner discussion: 2026-12-20, Recommend value adopted
