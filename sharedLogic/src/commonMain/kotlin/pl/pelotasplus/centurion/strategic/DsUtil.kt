@@ -69,6 +69,9 @@ internal const val SHORT_NAMES = 0x1C2E
 /** Men per ship by kind (u8). */
 internal const val SHIP_MEN = 0x8EDE
 
+/** Fleets allowed by rank (u8): 0 0 1 1 2 2 3 3 3. */
+internal const val FLEET_LIMIT = 0x5968
+
 /** Box texts: "There are not enough recruits…", "You do not have enough talents…", "Legion is already at full strength". */
 internal const val NO_RECRUITS = 0x1E98
 internal const val NO_TALENTS = 0x1D6A
@@ -76,6 +79,7 @@ internal const val FULL_STRENGTH = 0x1E74
 
 internal const val LEGION_SLOTS = 12
 internal const val ROME_FLEETS = 3
+internal const val SHIP_KINDS = 3
 
 /** All 8 bytes at `50EC + 8·loc`, 0xFF included. */
 internal fun neighbours(ds: DsImage, loc: Int): List<Int> = List(8) { ds.u8(NEIGHBOURS + 8 * loc + it) }
