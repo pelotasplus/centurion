@@ -36,6 +36,10 @@ object Bindings {
             Binding("no mouse: arrows", "move the pointer"),
             Binding("no mouse: Space, Insert", "left click"),
             Binding("no mouse: Enter, +", "right click"),
+            Binding("panel: letter or click", "menu item"),
+            Binding("panel, no mouse: Enter, Space", "lit item"),
+            Binding("panel: Esc, C", "leave panel"),
+            Binding("lists: click, no mouse: Space", "continue"),
         )
     }
 }

@@ -33,8 +33,12 @@ class OverlayStateTest {
         assertTrue("Type answer" in overlayActions(InputContext.CopyProtection, touch = true))
         assertTrue("OK" in overlayActions(InputContext.CopyProtection, touch = true))
         assertEquals(emptyList(), overlayActions(InputContext.CopyProtection, touch = false))
-        assertEquals(listOf("Right click", "Menu"), overlayActions(InputContext.StrategicMap, touch = true))
         assertEquals(emptyList(), overlayActions(InputContext.StrategicMap, touch = false))
+    }
+
+    @Test
+    fun Q_TOUCH_01_noListButtons() {
+        assertEquals(listOf(RIGHT_CLICK, MENU), overlayActions(InputContext.StrategicMap, touch = true))
     }
 
     @Test
@@ -201,6 +205,7 @@ class OverlayStateTest {
         val actions = Bindings.forContext(InputContext.StrategicMap).map { it.action }
         assertTrue("End Turn" in actions)
         assertTrue("Game Control Menu" in actions)
+        assertTrue(Binding("panel: Esc, C", "leave panel") in Bindings.forContext(InputContext.StrategicMap))
     }
 
     @Test
