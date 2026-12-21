@@ -633,15 +633,66 @@ This file is the source of truth for tests and debug behaviour.
 - Tests: `NegoReplayTest.Q_GALLERY_02_bargeBlinks`, `NegoReplayTest.Q_GALLERY_02_firstDrawAt73`, `NegoReplayTest.Q_GALLERY_02_keyDuringBlink`, `NegoReplayTest.Q_GALLERY_02_clickExits`, `NegoReplayTest.Q_GALLERY_02_noMouseKey`
 - Status: decided
 
+## Save / Load (Plan 3f)
+
+### Q-SAVE-01 Unsaved fields kept across Load (`DS:3D9C`, RNG, `DS:800D`, cats 10..12, fleet slot 6, garrison slot 12, race `DS:892E`)
+- Subsystem: save / load (`75A3`/`75E8`, `7737`)
+- Proof: `75A3`/`75E8` (`75B0..7624`) copies only the 24 chunks at `DS:5BDE..5C41` (`5BDE..5C3D` + `0/0` at `5C3E`, loop bound `dx < 5C44`; 1,780 bytes, `tools/save.py layout`); `7737` calls `75E8` (`7771`) and touches no other DS range; chani L841–844, L965, L993, L1026, L1083–1092, L1134, L6358
+- Observed: loading a save replaces the 24 chunks and keeps the running session's RNG (`DS:00C8..00CB`), invasion chance (`DS:3D9C`), arena accumulator (`DS:800D`), cats 10..12 (`DS:7EA2..7EBF`), Marauding Fleet (`DS:1156..1161`), Rome garrison (`DS:1A08..1A1B`), and race byte (`DS:892E`)
+- Test vector: poke `3D9C = 40`, RNG `1234/5678`, `800D = 25`, `7EA2 = 0x42`, `1156 = 7`, `1A18 = 5`, `892E = 3`; load `0.CSV` → all 24 chunks equal `0.CSV` (1,780/1,780) while all 7 unsaved locations keep their poked values
+- Decision: faithful
+- Rationale: `75E8` writes only the 24 chunks; unsaved fields keep current memory values, keeping original DS parity and gameplay
+- Owner discussion: 2026-12-21, Recommend value adopted (pre-decided)
+- Tests: `SaveLoadTest.Q_SAVE_01_unsavedFieldsKeptOnLoad`, `StrategicEndToEndTest.saveAndLoadRoundTripFromMap`
+- Status: decided
+
+### Q-SAVE-02 `7A54` clear loop uses uninitialised `[bp-2]`, `7996` returns 0 for both 0 and 1 files, and `7A54` ignores short-read byte counts
+- Subsystem: slot scan (`7996`/`7A54`)
+- Proof: `7A5C..7A75`: loop increments `si` 0..8 but writes `""` (`5CEA`) to `0xA6C0 + 0x31 * [bp-2]` (`7A65 imul word ptr [bp-2]`, never written in `7A54`; inherits `7996`'s `[bp-2]` = count ≥ 1, or uninitialised stack word on 0 files); `799E..79B2` & `7A4A`: 0 matches returns `di = 0`, same as 1 match, so `7A54` (`7B0B..7B11` signed `jg`) still runs index 0 on stale `A87A`; `7AA4..7AB6`: checks only DOS error code, not `[bp-8]` bytes read, so a 0-byte file (`captures/slice78/save-write-error-empty.csv`) reuses stale `"10A\0"` in `A922`
+- Observed: deleting a save leaves a stale description in `DS:A6C0`; 0 `.csv` files writes NUL to an arbitrary DS offset and tries to open stale `A87A`; a 0-byte `.csv` after a valid save passes the `"10A"` version check via stale `A922`
+- Test vector: 0 files with stale `"Old"` in `A6C0` and `"0.CSV"` in `A87A` → all 9 `A6C0` slots empty, `A87A` empty, 0 reads; scan 3 files then delete slot 1 and rescan → slot 1 is `""`; 0-byte / 3-byte / 40-byte / `"10B\0"` files → skipped (`A6C0` stays `""`)
+- Decision: fixed
+- Rationale: avoids uninitialised stack corruption and stale slot entries; clear all 9 `A6C0` and `A87A` slots cleanly, skip the read loop when 0 files exist, and require ≥ 52 bytes with header `0..3 == "10A\0"` in `7A54`
+- Owner discussion: 2026-12-21, Recommend value adopted (pre-decided)
+- Tests: `SaveLoadTest.Q_SAVE_02_zeroFilesClearsStale`, `Q_SAVE_02_deletedSlotCleared`, `Q_SAVE_02_shortAndBadVersionSkipped`
+- Status: decided
+
+### Q-SAVE-03 `7A54` maps any `*.csv` by its first char only, and `7737` scatters without checking read success or file length
+- Subsystem: slot scan `7A54` / load file `7737`
+- Proof: `799E..79E9` globs `*.csv` (`5CD4`/`5CE4`), `7ABF..7ACC` maps `si = s8([di]) - 0x30` (`cbw; sub si, 30h; js; cmp si, 9; jge`), so `"0extra.csv"` fills slot 0 while `76C2` (`7710`) loads `"0.csv"`; `7752..7774` gathers current DS into `AC60`, calls `9EBE` ignoring return code and `[bp-4]` bytes read, then scatters `AC60` unconditionally
+- Observed: stray `*.csv` files corrupt slot labels; a read failure or truncated `< 1,780`-byte save mixes the old game's tail from `AC60` into live game state
+- Test vector: storage with `"0.CSV"`, `"0extra.csv"`, `"9.csv"`, `"foo.csv"` → only canonical `"0.csv".."8.csv"` (case-insensitive) populate slots 0..8; 100-byte file starting `"10A\0Trunc"` shows `"Trunc"` in list, then Load shows `5CB4` `"Load Failed\nCould not open file"` with game state unchanged
+- Decision: fixed
+- Rationale: prevents partial-load state corruption and stray-filename confusion; accept canonical slots `0..8` (`"0.csv".."8.csv"`, case-insensitive) only, and require `SaveReadResult.Ok` with exact length 1,780 in `7737` before updating `AC60` and scattering, else show `DS:5CB4`
+- Owner discussion: 2026-12-21, Recommend value adopted (pre-decided)
+- Tests: `SaveStorageTest.Q_SAVE_03_slotFromFileName`, `FileSaveStorageTest.fileStorageRoundTripAndCanonicalFilter`, `SaveLoadTest.Q_SAVE_03_onlyCanonicalSlots`, `SaveLoadTest.Q_SAVE_03_shortFileRejectedOnLoad`
+- Status: decided
+
+### Q-SAVE-04 Floppy-swap prompts (`7B1E`, `DS:0698`) and DOS drive switching (`0373`/`0363`)
+- Subsystem: save / load (`762D`, `76C2`, `7B1E`)
+- Proof: `7635..764F`, `76A7..76B9`, `76C9..76E3`, `771D..772F`, `7B1E..7B53`: gated on `DS:0698 != 0` (floppy boot only; `MainStartup.apply` sets `DS:0698 = 0`, `DS:0696 = 0`; `captures/slice87/`)
+- Observed: on hard-disk DOS (`DS:0698 == 0`), diskette prompts and drive switches never run
+- Test vector: `DS:0698 == 0` after startup; even with `DS:0698` poked to 1, `saveGame` and `loadGame` skip `7B1E` and open the slot menu directly
+- Decision: fixed
+- Rationale: floppy prompts `7B1E` and DOS drive switches (`0373`/`0363`) are omitted on modern hosts per `design.md`; `DS:0698` stays 0
+- Owner discussion: 2026-12-21, Recommend value adopted (pre-decided)
+- Tests: `SaveLoadTest.Q_SAVE_04_floppyPromptsDisabled`
+- Status: decided
+
+### Q-SAVE-05 Description entry (`7852`/`36ED`): Escape leaves edits in `DS:A8F0`, empty Enter stores `"Untitled"` without redrawing, 48 narrow chars fill chunk 1 with no NUL
+- Subsystem: save description entry (`7852`/`36ED`)
+- Proof: `7859..7875` zeroes 48 bytes at `A8F0..A91F` and copies `A6C0[slot]`; `78BC` calls `36ED(A8F0, (0x41, 0x3F + 10*slot), 0x30, 0xD5)` editing `A8F0` live (`37A2`/`37F4`) with width guard `(0xD5 - mW + 0x41 - 1) and 0xFFFF > cx` (`378B..3797`, 270 > cx, i.e. 205 px on font 0); `78C3..78DF` copies `5CDB` `"Untitled"` on empty Enter without redrawing (`captures/slice74/save-failed.png` + `.bin`, 64,000/64,000); Escape (`3755..375A`, `3820`, `78BF..78C1`, `78E6`) returns `0xFF` without restoring `A8F0`
+- Observed: typing `"abc"` then Esc leaves `"abc"` in `A8F0` without saving; empty Enter writes `"Untitled"` in `A8F0` while the slot row still shows only the white cursor bar; 48 `'i'`s (96 px < 205) fill `A8F0..A91F` with no NUL inside the 48-byte chunk (`DS:A920` stays 0; `A6C0 + 0x30` stays 0)
+- Test vector: empty slot + `"abc"` + Esc → not saved, `cstr(A8F0) == "abc"`; empty slot + Enter → `cstr(A8F0) == "Untitled"`, white cursor bar remains on screen (`save-failed` golden); font 0: 50 `'i'`s → 48 chars (`A920 == 0`), 45 `'a'`s → 41 chars (205 px), 30 `'M'`s → 26 chars (208 px; 27th rejected since `cx = 273 >= 270`)
+- Decision: faithful
+- Rationale: original behaviour and pixel parity with `slice74/save-failed.png`; `readLine` writes at most `maxChars` bytes `0..47` so `DS:A920` stays 0, and `scanSlots` keeps `A6C0 + 0x31*k + 0x30 == 0`
+- Owner discussion: 2026-12-21, Recommend value adopted (pre-decided)
+- Tests: `SaveLoadTest.Q_SAVE_05_full48CharDescription`, `SaveLoadTest.Q_SAVE_05_enterDescriptionEdges`, `SaveLoadGoldenTest.Q_SAVE_05_realFontWidthCapsAndClip`
+- Status: decided
+
 ## Pending
 
 Stubs from design candidates. No decision yet; complete the entry with the owner before the subsystem is implemented.
-
-### Plan 3 (strategic map, End Turn, save)
-
-#### Q-SAVE-01 Unsaved fields (`DS:3D9C`, RNG, `DS:800D`, cats 10..12, fleet slot 6)
-- Subsystem: save/load
-- Status: pending (Plan 3)
 
 ### Plan 4 (battles, arena, race, gallery)
 

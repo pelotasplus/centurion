@@ -167,3 +167,25 @@ and text-level only, and the tests say so:
 - C-30: popularity poked 102, Carthago, Diplomatic at state 1 (→ 13): DS + screen, or the crash (Q-NEGO-02/03 live).
 - C-31: a hotkey typed during the 72-tick pause; log `0143`/`3603` (Q-NEGO-05 live).
 - C-32: `--args k` parley: raw shots of a `5901` menu with the lit item and of "Hit any key to continue" (no-mouse goldens).
+
+## Save / Load (Plan 3f)
+
+Tests: `SaveLoadGoldenTest` and `StrategicEndToEndTest` (helpers in `PanelTestKit.kt`). Run with `CENTURION_DATA_DIR=<game dir>`;
+DS cross-checks and `slice4` `.csv` parity also need `CENTURION_RE_DIR=<RE repo>`. All six PNGs are byte copies of verified
+320×200 8-bit sRGB RGBA captures with alpha 255 everywhere, verified 64,000/64,000 against `tools/panel.py` + `mapview.py`.
+
+| golden | source | stop / seed | compared through |
+|---|---|---|---|
+| `save-slots` | raw shot `captures/slice16/screens/19-save-slots-raw.png` (copied byte for byte, RGBA, alpha 255); DS `slice16/panels/save-slots.bin` | 2.CSV map, Esc, `'s'`: `5BCC` titled `5B18` ("Select a Save Position"), descriptions from shipped `0/1/2.CSV`, pointer `(125,114)` | DAC |
+| `load-slots` | raw shot `captures/slice17/screens/01-load-slots-raw.png` (copied byte for byte, RGBA, alpha 255); DS `slice17/panels/load-slots.bin` | map-new, Esc, `'l'`: `5BCC` titled `5B4A` ("Select a Game to Load"), descriptions from shipped `0/1/2.CSV`, pointer `(125,114)` | DAC |
+| `save-failed` | raw shot `captures/slice74/save-failed.png` (copied byte for byte, RGBA, alpha 255); DS `slice74/save-failed.bin` | map-new, Esc, `'s'`, `'4'`, Enter, `CreateFailed` → `59D4(5C72)` ("Save Failed\nCould not create file"), `"Enter a Game Description"` + white cursor bar at slot 4, cursor hidden | DAC |
+| `save-write-error` | raw shot `captures/slice78/save-write-error.png` (copied byte for byte, RGBA, alpha 255); DS `slice78/save-write-error.bin` | map-new + slot 3 `"test"`, Esc, `'s'`, `'4'`, `"test"`, Enter, `WriteFailed` → `59D4(5C51)` ("Save Failed\nCould not write file"), cursor hidden | DAC |
+| `load-no-saved` | raw shot `captures/slice83/load-no-saved.png` (copied byte for byte, RGBA, alpha 255); DS `slice83/load-no-saved.bin` | map-new, Esc, `'l'`, `'4'`, empty slot → `59D4(5C95)` ("No saved game\nat that position"), cursor hidden | DAC |
+| `load-failed` | raw shot `captures/slice83/load-failed.png` (copied byte for byte, RGBA, alpha 255); DS `slice83/load-failed.bin` | map-new, Esc, `'l'`, `'1'`, `OpenFailed` → `59D4(5CB4)` ("Load Failed\nCould not open file"), cursor hidden | DAC |
+
+Provenance gap (owner captures C-33..C-35, not yet archived in the RE repo). Until they are, the assertions they unblock are DS-,
+text-, and unit-level only, and the tests say so:
+
+- C-33: Map, Esc, S, key 4 (empty slot) and key 1 (occupied `"Falcon2"`): raw shots of `"Enter a Game Description"` waiting in `36ED` + DS; plus a 48-`'M'` description clipped at `DS:5C42` `(36,46)-(284,153)` (standalone `7852`/`36ED` & `5C42` clip goldens; today `7852` is verified behind the error boxes in `slice74`/`slice78`).
+- C-34: `--args k` (no mouse): Esc, Enter (Save slots), raw shot + DS of `5BCC` with sprite #1 marks and lit slot 1; plus Load empty slot 4 `"Hit any key to continue"` box (no-mouse Save/Load slot & error box goldens).
+- C-35: Save slot 4, delete `3.csv` outside DOS, reopen Load slots; and boot with 0 `.csv` files, open Load slots, logging `7996` return and `7A54` `[bp-2]` (live confirmation of Q-SAVE-02, proven by listing `7A5C..7A75` & `799E..7A4A`).
