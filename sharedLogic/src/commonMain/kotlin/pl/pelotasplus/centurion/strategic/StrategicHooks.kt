@@ -38,6 +38,9 @@ interface StrategicHooks {
     /** Victory `017f:1E21` + `B092` [3d]. */
     suspend fun GameScheduler.victory(m: GameMachine) {}
 
+    /** The victory parade `ov4:BDA4`, `BF6A(1)`, `C2C2` [Plan 4]. */
+    suspend fun GameScheduler.parade(m: GameMachine) {}
+
     /** Legion command `017f:4065` for `DS:C080` [3c]; true leaves the panel. */
     suspend fun GameScheduler.legionCommand(m: GameMachine): Boolean = false
 

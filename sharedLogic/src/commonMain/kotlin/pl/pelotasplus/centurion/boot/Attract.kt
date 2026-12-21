@@ -9,7 +9,8 @@ import pl.pelotasplus.centurion.timing.GameScheduler
 
 private const val LEGEND = 0x6A5C
 private const val BOX = 0x6A6C
-private const val CREDITS = 0x6A6E
+/** Credits pages: (title, names) pointer pairs, 11 in the attract, 18 + the ides page (`6AB6`) at the victory. */
+internal const val CREDITS = 0x6A6E
 private const val PAGES = 11
 
 /**
@@ -31,11 +32,7 @@ suspend fun GameScheduler.attract(m: GameMachine) {
     m.music.play(0)
 
     fun read() = m.keyboard.read() != 0
-    // ov1:B8B7.
-    fun poll(): Boolean {
-        if (ds.u16(0x9B26) == 2) PaletteCycle.step(ds, t, m.display.dac)
-        return read()
-    }
+    fun poll() = creditsPoll(m)
 
     var k = wait({ t.elapsed0() >= 0x1F8 }, ::read)
     if (!k) {
@@ -69,26 +66,38 @@ suspend fun GameScheduler.attract(m: GameMachine) {
     m.music.stop()
 }
 
-/** `ov1:B970` with pages `ov1:B9D3(page, 0x120)`; a key ends the pages. */
+/** `ov1:B970`: pages `ov1:B9D3(page, 0x120)`; a key ends the pages. */
 private suspend fun GameScheduler.credits(m: GameMachine, poll: () -> Boolean) {
+    m.gfx.carvedFrame(0x54, 0x28, m.assets.mmenu)
+    for (n in 0 until PAGES) if (creditsPage(m, CREDITS + 4 * n, 0x120, poll)) return
+}
+
+/** `ov1:B8B7`: the VGA palette cycle (`DS:9B26 == 2`), then the key read (chani L4246–4247); true on a key. */
+internal fun creditsPoll(m: GameMachine): Boolean {
+    if (m.ds.u16(0x9B26) == 2) PaletteCycle.step(m.ds, m.timer, m.display.dac)
+    return m.keyboard.read() != 0
+}
+
+/**
+ * `ov1:B9D3(page, ticks)`: the (title, names) pair at [at], title in colour 1 at y 47, names in colour 0 centred on
+ * (159, 99); [ticks] on slot 1 or [poll]; then the text area from y 47 down cleared. True on a key.
+ */
+internal suspend fun GameScheduler.creditsPage(m: GameMachine, at: Int, ticks: Int, poll: () -> Boolean): Boolean {
     val ds = m.ds
     val g = m.gfx
-    g.carvedFrame(0x54, 0x28, m.assets.mmenu)
-    for (n in 0 until PAGES) {
-        val title = ds.ptrStr(CREDITS, 2 * n)
-        val names = ds.ptrStr(CREDITS, 2 * n + 1)
-        val font = g.font()
-        val r = TextLayout.rect(font, names, 0x9F, 0x63, 0, TextLayout.measure(font, title))
-        ds.w16(0x9B69, 1)
-        g.textCentred(title, 0x9F, 0x2F)
-        ds.w16(0x9B69, 0)
-        g.textCentred(names, 0x9F, r[1])
-        ds.w16(0x9AFA, ds.u16(0x6346))
-        m.timer.mark(1)
-        val key = wait({ m.timer.elapsed(1) >= 0x120 }, poll)
-        g.fill(r[0], 0x2F, r[2], r[3])
-        if (key) return
-    }
+    val title = ds.ptrStr(at, 0)
+    val names = ds.ptrStr(at, 1)
+    val font = g.font()
+    val r = TextLayout.rect(font, names, 0x9F, 0x63, 0, TextLayout.measure(font, title))
+    ds.w16(0x9B69, 1)
+    g.textCentred(title, 0x9F, 0x2F)
+    ds.w16(0x9B69, 0)
+    g.textCentred(names, 0x9F, r[1])
+    ds.w16(0x9AFA, ds.u16(0x6346))
+    m.timer.mark(1)
+    val key = wait({ m.timer.elapsed(1) >= ticks }, poll)
+    g.fill(r[0], 0x2F, r[2], r[3])
+    return key
 }
 
 /** Busy wait: threshold first, then input, then one tick; true when [key] fired. */

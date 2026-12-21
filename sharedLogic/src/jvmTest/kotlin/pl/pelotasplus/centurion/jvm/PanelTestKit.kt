@@ -51,6 +51,10 @@ internal open class ScriptedHooks(
         calls += "parley($p,$legion)"
         return talk(p, legion)
     }
+
+    override suspend fun GameScheduler.parade(m: GameMachine) {
+        calls += "parade"
+    }
 }
 
 /** [ScriptedHooks] whose `08EF` chain counts its returns: [ended] stays 0 while `382A` waits. */

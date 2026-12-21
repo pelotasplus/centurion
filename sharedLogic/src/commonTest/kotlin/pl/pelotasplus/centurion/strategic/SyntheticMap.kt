@@ -85,6 +85,7 @@ class RecordingHooks(
     override suspend fun GameScheduler.save(m: GameMachine) { calls += "save" }
     override suspend fun GameScheduler.load(m: GameMachine) { calls += "load" }
     override suspend fun GameScheduler.victory(m: GameMachine) { calls += "victory" }
+    override suspend fun GameScheduler.parade(m: GameMachine) { calls += "parade" }
     override suspend fun GameScheduler.legionCommand(m: GameMachine): Boolean {
         calls += "legionCommand"
         return legionCommandResult
