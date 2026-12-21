@@ -90,4 +90,22 @@ class ShellStateTest {
         assertEquals("No empty slots to import (1\u20133 already exist or missing).", state.importStatus)
         assertContentEquals(player0, assertIs<SaveReadResult.Ok>(saves.read(0)).bytes)
     }
+
+    @Test
+    fun hasShippedSavesCachesDirectoryListing() {
+        var listCalls = 0
+        val counting = object : DataSource {
+            override fun read(name: String): ByteArray? = null
+            override fun list(): List<String> {
+                listCalls++
+                return listOf("0.CSV")
+            }
+        }
+        val state = ShellState(counting, "./game-data") { LoadResult.Ready(emptyMap()) }
+        assertEquals(0, listCalls)
+        assertTrue(state.hasShippedSaves())
+        assertTrue(state.hasShippedSaves())
+        assertTrue(state.hasShippedSaves())
+        assertEquals(1, listCalls)
+    }
 }

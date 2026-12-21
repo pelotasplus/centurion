@@ -76,7 +76,7 @@ fun CenturionApp(
     onClose: (() -> Unit)? = null,
     saves: SaveStorage? = null,
 ) {
-    val saveStorage = saves ?: remember { platformSaveStorage() }
+    val saveStorage = remember(saves) { saves ?: platformSaveStorage() }
     val state = remember(dataSource, dataLocationLabel, saveStorage) {
         ShellState(dataSource, dataLocationLabel, touchControls, saves = saveStorage)
     }
@@ -263,6 +263,7 @@ private fun Modifier.gamePointer(session: GameSession, buttons: PointerButtons, 
 
 @Composable
 private fun SettingsPanel(state: ShellState) {
+    val hasShipped = remember(state) { state.hasShippedSaves() }
     Surface(Modifier.widthIn(max = 320.dp), tonalElevation = 4.dp, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Settings", style = MaterialTheme.typography.titleMedium)
@@ -271,7 +272,7 @@ private fun SettingsPanel(state: ShellState) {
                 Switch(state.touchControls, { state.toggleTouchControls() })
                 Text("Touch controls")
             }
-            if (state.hasShippedSaves()) {
+            if (hasShipped) {
                 Button({ state.importShipped() }) { Text("Import shipped saves") }
             }
             state.importStatus?.let { Text(it) }

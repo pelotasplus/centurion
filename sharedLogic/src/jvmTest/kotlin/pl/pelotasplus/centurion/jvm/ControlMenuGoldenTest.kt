@@ -127,13 +127,6 @@ class ControlMenuGoldenTest {
         m.check("nomouse-control")
     }
 
-    /** One step per tap: press (A5 = 1 on the first), release next tick, then 10 ticks (the `5901` step period). */
-    private fun GameMachine.tap(bits: Int) {
-        post(GameAction.Direction(bits, true)); tick()
-        post(GameAction.Direction(bits, false))
-        repeat(11) { tick() }
-    }
-
     /** The lit item's 5x3 mark (`585B`, no mouse): colour 8 at (x1 + 6 + 2, y1 + 23 + 10k + 3). */
     private fun GameMachine.lit(): List<Int> = (0 until 7).filter { display.screen.get(89, 105 + 10 * it) == 8 }
 

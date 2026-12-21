@@ -263,19 +263,21 @@ class OverlayStateTest {
         assertEquals(20, sanitizeFieldEdit(TextFieldValue("a".repeat(100))).text.length)
     }
 
+    private fun saveDescDs(initial: String) = TestSessions.keypadDs().apply {
+        w16(0x9B56, 0x2000)
+        w16(0x9B58, 0x2060)
+        w16(0x9B5A, 0x2100)
+        w8(0x9B5C, 8)
+        w8(0x9B5D, 3)
+        w8(0x9B5E, 1)
+        w8(0x9B5F, 0)
+        for (i in 0 until 96) w8(0x2000 + i, 7)
+        "$initial\u0000".forEachIndexed { i, c -> w8(0xA8F0 + i, c.code) }
+    }
+
     @Test
     fun saveDescriptionOverlayDrivesReadLineViaPostTick() {
-        val ds = TestSessions.keypadDs().apply {
-            w16(0x9B56, 0x2000)
-            w16(0x9B58, 0x2060)
-            w16(0x9B5A, 0x2100)
-            w8(0x9B5C, 8)
-            w8(0x9B5D, 3)
-            w8(0x9B5E, 1)
-            w8(0x9B5F, 0)
-            for (i in 0 until 96) w8(0x2000 + i, 7)
-            "Falcon\u0000".forEachIndexed { i, c -> w8(0xA8F0 + i, c.code) }
-        }
+        val ds = saveDescDs("Falcon")
         var readResult: Int? = null
         val session = GameSession(
             LoadResult.Ready(emptyMap()),
@@ -328,6 +330,9 @@ class OverlayStateTest {
         val pasteActions = textEntryActions("Falc", pasted.text)
         assertEquals(List(40) { GameAction.Char('M'.code) }, pasteActions)
         pasteActions.forEach(session::post)
+        assertFalse(m.inputIdle)
+        assertEquals("Falc", ds.cstr(0xA8F0))
+        assertEquals(pasted, reconcileField(pasted, m.lineInput, m.inputIdle))
         field = pasted
         drain()
         val expectedCapped = "Falc" + "M".repeat(22)
@@ -340,6 +345,48 @@ class OverlayStateTest {
         session.post(GameAction.Confirm)
         drain()
         assertEquals(-1, readResult)
+        assertNull(m.lineInput)
+        assertEquals(0, m.lineMaxChars)
+    }
+
+    @Test
+    fun saveDescriptionOverlayCancelViaPostTick() {
+        val ds = saveDescDs("Falcon")
+        var readResult: Int? = null
+        val session = GameSession(
+            LoadResult.Ready(emptyMap()),
+            BootOptions(biosTicks = 4),
+            machineFactory = { _, _ -> GameMachine(ds, TestSessions.assets) },
+            script = { m ->
+                m.context = InputContext.SaveDescription
+                readResult = readLine(m, StringBuilder("Falcon"), 0x41, 0x3F, 48, 0xD5, dsAddr = 0xA8F0)
+                BootOutcome.Exit(0)
+            },
+        )
+        val m = session.machine
+        var nowMs = 0L
+        session.onFrame(nowMs)
+        fun drain() {
+            var frames = 0
+            while (!m.inputIdle && frames < 60) {
+                nowMs += 14L
+                session.onFrame(nowMs)
+                frames++
+            }
+            assertTrue(m.inputIdle, "expected queued input to drain within 60 frames")
+        }
+
+        assertEquals(InputContext.SaveDescription, m.context)
+        assertEquals(TextFieldValue("Falcon", TextRange(6)), reconcileField(TextFieldValue(), m.lineInput, m.inputIdle))
+
+        textEntryActions("Falcon", "Falc").forEach(session::post)
+        drain()
+        assertEquals("Falc", ds.cstr(0xA8F0))
+
+        session.post(GameAction.Cancel)
+        drain()
+        assertEquals(0, readResult)
+        assertEquals("Falc", ds.cstr(0xA8F0))
         assertNull(m.lineInput)
         assertEquals(0, m.lineMaxChars)
     }

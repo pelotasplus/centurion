@@ -21,6 +21,10 @@ class ShellState(
     loader: (DataSource) -> LoadResult = { GameDataLoader.validate(it) },
 ) {
     val load: LoadResult = loader(dataSource)
+    private val shippedSavesPresent: Boolean by lazy {
+        val names = dataSource.list()
+        GameDataManifest.optionalSaves.any { findCaseInsensitive(names, it) != null }
+    }
 
     var helpOpen by mutableStateOf(false)
         private set
@@ -38,10 +42,7 @@ class ShellState(
     fun toggleSettings() { settingsOpen = !settingsOpen }
     fun toggleTouchControls() { touchControls = !touchControls }
 
-    fun hasShippedSaves(): Boolean {
-        val names = dataSource.list()
-        return GameDataManifest.optionalSaves.any { findCaseInsensitive(names, it) != null }
-    }
+    fun hasShippedSaves(): Boolean = shippedSavesPresent
 
     fun importShipped(): List<Int> =
         importShippedSaves(dataSource, saves).also { slots ->

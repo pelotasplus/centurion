@@ -3,14 +3,13 @@ package pl.pelotasplus.centurion.jvm
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
-import pl.pelotasplus.centurion.state.MemorySaveStorage
 import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.SaveReadResult
 import pl.pelotasplus.centurion.state.SaveStorage
 import pl.pelotasplus.centurion.state.SaveWriteResult
 import pl.pelotasplus.centurion.state.cstr
-import pl.pelotasplus.centurion.state.importShippedSaves
 import pl.pelotasplus.centurion.strategic.CLIP_RECT
 import pl.pelotasplus.centurion.strategic.FOOTER
 import pl.pelotasplus.centurion.strategic.LOAD_EMPTY_ERR
@@ -39,26 +38,47 @@ import kotlin.test.assertTrue
  * parity, real OVL0 font 0 width caps & `DS:5C42` clip, and no-mouse Save/Load end-to-end data test.
  */
 class SaveLoadGoldenTest {
-    private fun shippedSaves(dir: File): MemorySaveStorage =
-        MemorySaveStorage().also { importShippedSaves(TestData.source(dir), it) }
-
     private fun makeSave(desc: String): ByteArray = ByteArray(SaveChunks.SIZE).apply {
         SaveStorage.VERSION_MAGIC.forEachIndexed { i, c -> this[i] = c.code.toByte() }
         desc.take(SAVE_DESC_LEN).forEachIndexed { i, c -> this[4 + i] = c.code.toByte() }
-    }
-
-    /** One step per tap: press (A5 = 1 on the first), release next tick, then 11 ticks (`5901` step period). */
-    private fun GameMachine.tap(bits: Int) {
-        post(GameAction.Direction(bits, true))
-        tick()
-        post(GameAction.Direction(bits, false))
-        repeat(11) { tick() }
     }
 
     private fun GameMachine.type(text: String) {
         for (c in text) {
             post(GameAction.Char(c.code))
             tick()
+        }
+    }
+
+    private fun assertSlotMenuDs(ds: DsImage, expectedTitle: Int, capturePath: String) {
+        assertEquals(expectedTitle, ds.u16(SLOT_MENU + 0x0C))
+        assertEquals(listOf(0, 0, 319, 199), List(4) { ds.s16(CLIP_RECT + 2 * it) })
+        assertEquals(listOf("Falcon2", "Falcon", "Sky"), (0..2).map { ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * it) })
+        assertEquals(listOf("0.CSV", "1.CSV", "2.CSV"), (0..2).map { ds.cstr(SLOT_FILES + SLOT_FILE_STRIDE * it) })
+        assertEquals("10A", ds.cstr(SAVE_VER_BUF))
+        assertEquals(0xFFFF, ds.u16(0x0686))
+        assertEquals(3, ds.u16(0x068A))
+
+        capture(capturePath)?.let { cap ->
+            assertEquals(cap.u16(SLOT_MENU + 0x0C), ds.u16(SLOT_MENU + 0x0C), "DS:5BD8")
+            assertEquals(List(4) { cap.s16(CLIP_RECT + 2 * it) }, List(4) { ds.s16(CLIP_RECT + 2 * it) }, "DS:C0DA..C0E0")
+            for (k in 0 until SaveStorage.SLOTS) {
+                assertEquals(
+                    cap.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * k),
+                    ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * k),
+                    "DS:A6C0[$k]",
+                )
+            }
+            for (k in 0..2) {
+                assertEquals(
+                    cap.cstr(SLOT_FILES + SLOT_FILE_STRIDE * k),
+                    ds.cstr(SLOT_FILES + SLOT_FILE_STRIDE * k),
+                    "DS:A87A[$k]",
+                )
+            }
+            assertEquals((0 until 4).map { cap.u8(SAVE_VER_BUF + it) }, (0 until 4).map { ds.u8(SAVE_VER_BUF + it) }, "DS:A922")
+            assertEquals(cap.u16(0x0686), ds.u16(0x0686), "DS:0686")
+            assertEquals(cap.u16(0x068A), ds.u16(0x068A), "DS:068A")
         }
     }
 
@@ -71,41 +91,12 @@ class SaveLoadGoldenTest {
             redrawMap(run.m, 0xFF)
         } ?: return
         val m = r.m
-        val ds = m.ds
 
         m.esc()
         m.char('s')
 
         m.checkGolden("save-slots")
-        assertEquals(SAVE_TITLE, ds.u16(SLOT_MENU + 0x0C))
-        assertEquals(listOf(0, 0, 319, 199), List(4) { ds.s16(CLIP_RECT + 2 * it) })
-        assertEquals(listOf("Falcon2", "Falcon", "Sky"), (0..2).map { ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * it) })
-        assertEquals(listOf("0.CSV", "1.CSV", "2.CSV"), (0..2).map { ds.cstr(SLOT_FILES + SLOT_FILE_STRIDE * it) })
-        assertEquals("10A", ds.cstr(SAVE_VER_BUF))
-        assertEquals(0xFFFF, ds.u16(0x0686))
-        assertEquals(3, ds.u16(0x068A))
-
-        capture("slice16/panels/save-slots.bin")?.let { cap ->
-            assertEquals(cap.u16(0x5BD8), ds.u16(0x5BD8), "DS:5BD8")
-            assertEquals(List(4) { cap.s16(CLIP_RECT + 2 * it) }, List(4) { ds.s16(CLIP_RECT + 2 * it) }, "DS:C0DA..C0E0")
-            for (k in 0 until SaveStorage.SLOTS) {
-                assertEquals(
-                    cap.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * k),
-                    ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * k),
-                    "DS:A6C0[$k]",
-                )
-            }
-            for (k in 0..2) {
-                assertEquals(
-                    cap.cstr(SLOT_FILES + SLOT_FILE_STRIDE * k),
-                    ds.cstr(SLOT_FILES + SLOT_FILE_STRIDE * k),
-                    "DS:A87A[$k]",
-                )
-            }
-            assertEquals((0 until 4).map { cap.u8(SAVE_VER_BUF + it) }, (0 until 4).map { ds.u8(SAVE_VER_BUF + it) }, "DS:A922")
-            assertEquals(cap.u16(0x0686), ds.u16(0x0686), "DS:0686")
-            assertEquals(cap.u16(0x068A), ds.u16(0x068A), "DS:068A")
-        }
+        assertSlotMenuDs(m.ds, SAVE_TITLE, "slice16/panels/save-slots.bin")
     }
 
     /** `slice17/screens/01-load-slots-raw.png` + `slice17/panels/load-slots.bin`. */
@@ -114,41 +105,12 @@ class SaveLoadGoldenTest {
         val dir = TestData.dataDirOrSkip() ?: return
         val r = mapLoop(saves = shippedSaves(dir)) ?: return
         val m = r.m
-        val ds = m.ds
 
         m.esc()
         m.char('l')
 
         m.checkGolden("load-slots")
-        assertEquals(LOAD_TITLE, ds.u16(SLOT_MENU + 0x0C))
-        assertEquals(listOf(0, 0, 319, 199), List(4) { ds.s16(CLIP_RECT + 2 * it) })
-        assertEquals(listOf("Falcon2", "Falcon", "Sky"), (0..2).map { ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * it) })
-        assertEquals(listOf("0.CSV", "1.CSV", "2.CSV"), (0..2).map { ds.cstr(SLOT_FILES + SLOT_FILE_STRIDE * it) })
-        assertEquals("10A", ds.cstr(SAVE_VER_BUF))
-        assertEquals(0xFFFF, ds.u16(0x0686))
-        assertEquals(3, ds.u16(0x068A))
-
-        capture("slice17/panels/load-slots.bin")?.let { cap ->
-            assertEquals(cap.u16(0x5BD8), ds.u16(0x5BD8), "DS:5BD8")
-            assertEquals(List(4) { cap.s16(CLIP_RECT + 2 * it) }, List(4) { ds.s16(CLIP_RECT + 2 * it) }, "DS:C0DA..C0E0")
-            for (k in 0 until SaveStorage.SLOTS) {
-                assertEquals(
-                    cap.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * k),
-                    ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * k),
-                    "DS:A6C0[$k]",
-                )
-            }
-            for (k in 0..2) {
-                assertEquals(
-                    cap.cstr(SLOT_FILES + SLOT_FILE_STRIDE * k),
-                    ds.cstr(SLOT_FILES + SLOT_FILE_STRIDE * k),
-                    "DS:A87A[$k]",
-                )
-            }
-            assertEquals((0 until 4).map { cap.u8(SAVE_VER_BUF + it) }, (0 until 4).map { ds.u8(SAVE_VER_BUF + it) }, "DS:A922")
-            assertEquals(cap.u16(0x0686), ds.u16(0x0686), "DS:0686")
-            assertEquals(cap.u16(0x068A), ds.u16(0x068A), "DS:068A")
-        }
+        assertSlotMenuDs(m.ds, LOAD_TITLE, "slice17/panels/load-slots.bin")
     }
 
     /** `slice74/save-failed.png` + `slice74/save-failed.bin` (CreateFailed before gather). */

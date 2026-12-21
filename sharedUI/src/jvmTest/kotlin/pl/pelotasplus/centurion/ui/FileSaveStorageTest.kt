@@ -20,15 +20,19 @@ import pl.pelotasplus.centurion.strategic.loadGame
 import pl.pelotasplus.centurion.strategic.saveGame
 import pl.pelotasplus.centurion.util.findCaseInsensitive
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class FileSaveStorageTest {
@@ -107,6 +111,7 @@ class FileSaveStorageTest {
         val slot2Updated = sampleSave(3)
         assertEquals(SaveWriteResult.Ok, storage.write(2, slot2Updated))
         assertContentEquals(slot2Updated, assertIs<SaveReadResult.Ok>(storage.read(2)).bytes)
+        assertEquals(emptyList(), nested.listFiles()?.filter { it.name.endsWith(".tmp") }.orEmpty())
     }
 
     @Test
@@ -132,23 +137,63 @@ class FileSaveStorageTest {
         assertEquals(SaveWriteResult.CreateFailed, storage.write(-1, bytes))
         assertEquals(SaveWriteResult.CreateFailed, storage.write(9, bytes))
 
-        // Injected openOutput throwing IOException on open -> CreateFailed.
+        // Seed slot 1 with a valid prior save; neither CreateFailed nor WriteFailed may corrupt it or leave .tmp files.
+        val existing = sampleSave(99)
+        assertEquals(SaveWriteResult.Ok, storage.write(1, existing))
+
+        // Injected openOutput throwing IOException on open -> CreateFailed, existing slot intact, no .tmp left.
         val failingOpen = FileSaveStorage(savesDir) { throw IOException("open denied") }
         assertEquals(SaveWriteResult.CreateFailed, failingOpen.write(1, bytes))
+        assertContentEquals(existing, assertIs<SaveReadResult.Ok>(storage.read(1)).bytes)
+        assertEquals(emptyList(), savesDir.listFiles()?.filter { it.name.endsWith(".tmp") }.orEmpty())
 
-        // Injected openOutput returning OutputStream whose write throws IOException -> WriteFailed.
-        val failingWrite = FileSaveStorage(savesDir) {
+        // Injected openOutput wrapping a real FileOutputStream that truncates/writes partially then throws -> WriteFailed,
+        // existing slot must survive intact and no .tmp files may remain.
+        val failingWrite = FileSaveStorage(savesDir) { file ->
+            val real = FileOutputStream(file)
             object : OutputStream() {
                 override fun write(b: Int) {
+                    real.write(b)
                     throw IOException("disk full")
                 }
 
                 override fun write(b: ByteArray, off: Int, len: Int) {
+                    real.write(b, off, minOf(len, 16))
+                    real.flush()
                     throw IOException("disk full")
                 }
+
+                override fun close() = real.close()
             }
         }
         assertEquals(SaveWriteResult.WriteFailed, failingWrite.write(1, bytes))
+        assertContentEquals(existing, assertIs<SaveReadResult.Ok>(storage.read(1)).bytes)
+        assertEquals(emptyList(), savesDir.listFiles()?.filter { it.name.endsWith(".tmp") }.orEmpty())
+
+        // Failed writeMeta over an existing sidecar preserves the old sidecar and leaves no .tmp files.
+        storage.writeMeta(1, SaveMeta(debugModified = true))
+        val metaBefore = File(savesDir, "1.csv.meta").readText()
+        failingWrite.writeMeta(1, SaveMeta(debugModified = true))
+        assertEquals(metaBefore, File(savesDir, "1.csv.meta").readText())
+        assertEquals(SaveMeta(debugModified = true), storage.readMeta(1))
+        assertEquals(emptyList(), savesDir.listFiles()?.filter { it.name.endsWith(".tmp") }.orEmpty())
+    }
+
+    @Test
+    fun atomicMoveFallsBackWhenAtomicUnsupported() = withTempDir { root ->
+        val src = File(root, ".0.csv.tmp").apply { writeText("new") }
+        val dst = File(root, "0.csv").apply { writeText("old") }
+        var attempts = 0
+        moveAtomically(src.toPath(), dst.toPath()) { from, to, opts ->
+            attempts++
+            if (StandardCopyOption.ATOMIC_MOVE in opts) {
+                throw AtomicMoveNotSupportedException(from.toString(), to.toString(), "simulated")
+            }
+            Files.move(from, to, *opts)
+        }
+        assertEquals(2, attempts)
+        assertFalse(src.exists())
+        assertEquals("new", dst.readText())
     }
 
     @Test
@@ -186,6 +231,7 @@ class FileSaveStorageTest {
         storage.writeMeta(2, null)
         assertFalse(upperMeta.exists())
         assertNull(storage.readMeta(2))
+        assertEquals(emptyList(), savesDir.listFiles()?.filter { it.name.endsWith(".tmp") }.orEmpty())
     }
 
     @Test
@@ -209,19 +255,26 @@ class FileSaveStorageTest {
             val saves = FileSaveStorage(tempDir)
             assertEquals(listOf(0, 1, 2), importShippedSaves(source, saves))
 
-            val m1 = GameSession.bootMachine(ready, BootOptions(biosTicks = 4), saves)
             var step = 0
-            m1.start {
-                assertEquals(BootOutcome.EnterStrategicMap, bootInit(m1, attract = {}))
-                GameState(m1.ds).turn = 12
-                GameState(m1.ds).treasury = 456
-                m1.debugModified = true
-                saveGame(m1)
-                step = 1
-                nextTick()
-                loadGame(m1)
-                step = 2
-            }
+            val session1 = GameSession(
+                ready,
+                BootOptions(biosTicks = 4),
+                script = { m ->
+                    assertEquals(BootOutcome.EnterStrategicMap, bootInit(m, attract = {}))
+                    GameState(m.ds).turn = 12
+                    GameState(m.ds).treasury = 456
+                    m.debugModified = true
+                    saveGame(m)
+                    step = 1
+                    nextTick()
+                    loadGame(m)
+                    step = 2
+                    BootOutcome.Exit(0)
+                },
+                saves = saves,
+            )
+            assertSame(saves, session1.machine.saves)
+            val m1 = session1.machine
 
             // Pass copy protection and complete bootInit -> enters saveGame slot menu.
             m1.post(GameAction.Confirm)
@@ -243,6 +296,7 @@ class FileSaveStorageTest {
             assertTrue(csvFile.isFile, "3.csv must exist on disk")
             assertEquals(SaveChunks.SIZE.toLong(), csvFile.length(), "3.csv must be strictly 1,780 bytes")
             assertTrue(metaFile.isFile, "3.csv.meta sidecar must exist on disk")
+            assertEquals(emptyList(), tempDir.listFiles()?.filter { it.name.endsWith(".tmp") }.orEmpty())
             val savedBytes = csvFile.readBytes()
             assertContentEquals(SaveChunks.gather(m1.ds), savedBytes)
 
@@ -255,15 +309,22 @@ class FileSaveStorageTest {
             assertEquals(150, GameState(m1.ds).treasury)
             assertFalse(m1.debugModified)
 
-            // Cold reload from disk on a second FileSaveStorage and freshly bootInit-ed GameMachine.
+            // Cold reload from disk on a second FileSaveStorage and freshly bootInit-ed GameSession (default factory).
             val saves2 = FileSaveStorage(tempDir)
-            val m2 = GameSession.bootMachine(ready, BootOptions(biosTicks = 4), saves2)
             var reloaded = false
-            m2.start {
-                assertEquals(BootOutcome.EnterStrategicMap, bootInit(m2, attract = {}))
-                loadGame(m2)
-                reloaded = true
-            }
+            val session2 = GameSession(
+                ready,
+                BootOptions(biosTicks = 4),
+                script = { m ->
+                    assertEquals(BootOutcome.EnterStrategicMap, bootInit(m, attract = {}))
+                    loadGame(m)
+                    reloaded = true
+                    BootOutcome.Exit(0)
+                },
+                saves = saves2,
+            )
+            assertSame(saves2, session2.machine.saves)
+            val m2 = session2.machine
             m2.post(GameAction.Confirm)
             m2.tick()
             m2.post(GameAction.Char('4'.code))

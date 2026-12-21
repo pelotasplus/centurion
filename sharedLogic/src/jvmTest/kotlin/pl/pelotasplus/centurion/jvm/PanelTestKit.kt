@@ -10,6 +10,7 @@ import pl.pelotasplus.centurion.state.MemorySaveStorage
 import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.SaveStorage
 import pl.pelotasplus.centurion.state.cstr
+import pl.pelotasplus.centurion.state.importShippedSaves
 import pl.pelotasplus.centurion.strategic.EndTurn
 import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.Parley
@@ -166,6 +167,14 @@ internal fun GameMachine.char(c: Char) = key(GameAction.Char(c.code))
 
 internal fun GameMachine.esc() = key(GameAction.Cancel)
 
+/** One step per tap: press (A5 = 1 on the first), release next tick, then 11 ticks (`5901` step period). */
+internal fun GameMachine.tap(bits: Int) {
+    post(GameAction.Direction(bits, true))
+    tick()
+    post(GameAction.Direction(bits, false))
+    repeat(11) { tick() }
+}
+
 internal fun GameMachine.moveTo(x: Int, y: Int) {
     post(GameAction.PointerMove(x, y))
     tick()
@@ -222,6 +231,10 @@ internal fun GameMachine.noMouseItalia() {
 
 /** Scatters the save chunks of game file [file] into DS. */
 internal fun MapRun.loadSave(file: String) = SaveChunks.scatter(m.ds, TestData.readGameFile(dir, file))
+
+/** Memory save storage pre-populated with the shipped `0/1/2.CSV` saves from [dir]. */
+internal fun shippedSaves(dir: File): MemorySaveStorage =
+    MemorySaveStorage().also { importShippedSaves(TestData.source(dir), it) }
 
 /** `captures/[path]` of the RE repo, or null (SKIPPED) without it. */
 internal fun capture(path: String): DsImage? =

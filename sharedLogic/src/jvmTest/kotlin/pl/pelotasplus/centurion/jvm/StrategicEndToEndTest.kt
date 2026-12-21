@@ -24,12 +24,12 @@ import pl.pelotasplus.centurion.state.SaveMeta
 import pl.pelotasplus.centurion.state.SaveReadResult
 import pl.pelotasplus.centurion.state.SaveStorage
 import pl.pelotasplus.centurion.state.cstr
-import pl.pelotasplus.centurion.state.importShippedSaves
 import pl.pelotasplus.centurion.strategic.ALLIANCES
 import pl.pelotasplus.centurion.strategic.END_TURN_RECT
 import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.INVASION_ODDS
 import pl.pelotasplus.centurion.strategic.LEGION_SLOTS
+import pl.pelotasplus.centurion.strategic.MESSAGE
 import pl.pelotasplus.centurion.strategic.MenuDesc
 import pl.pelotasplus.centurion.strategic.MapOutcome
 import pl.pelotasplus.centurion.strategic.NEGO_MENU
@@ -663,9 +663,6 @@ class StrategicEndToEndTest {
         assertEquals(a.songs, b.songs)
     }
 
-    private fun shippedSaves(dir: File): MemorySaveStorage =
-        MemorySaveStorage().also { importShippedSaves(TestData.source(dir), it) }
-
     private fun runSaveLoadRoundTrip(dir: File, s: Script): Pair<Run, MemorySaveStorage> {
         val saves = shippedSaves(dir)
         val r = replay(dir, BOOT + s.log, s.t, hooks = GameHooks(), saves = saves) { m ->
@@ -689,7 +686,7 @@ class StrategicEndToEndTest {
         runSaveLoadRoundTrip(dir, s).first.let { r ->
             val st = GameState(r.m.ds)
             assertEquals(1, st.turn)
-            assertEquals("274 BC", r.m.ds.cstr(0xAC60))
+            assertEquals("274 BC", r.m.ds.cstr(MESSAGE))
             assertEquals(28, st.treasury)
             assertEquals(5175, st.manpower(0))
             assertEquals(108L, r.m.ds.dword(TRIBUTE_TOTAL))
@@ -700,7 +697,7 @@ class StrategicEndToEndTest {
         runSaveLoadRoundTrip(dir, s).first.let { r ->
             assertEquals(2, GameState(r.m.ds).tributeRate(0))
             assertEquals(125 to 114, r.m.pointer())
-            assertEquals("274 BC", r.m.ds.cstr(0xAC60))
+            assertEquals("274 BC", r.m.ds.cstr(MESSAGE))
         }
 
         // Step 3: Esc, 's', '4', type "Turn1", Confirm -> saved slot 3 (1,780 bytes), back on map "274 BC", song 1.
@@ -708,7 +705,7 @@ class StrategicEndToEndTest {
         val slot3Bytes = runSaveLoadRoundTrip(dir, s).let { (r, saves) ->
             val bytes = assertIs<SaveReadResult.Ok>(saves.read(3)).bytes
             assertEquals(SaveChunks.SIZE, bytes.size)
-            assertEquals("274 BC", r.m.ds.cstr(0xAC60))
+            assertEquals("274 BC", r.m.ds.cstr(MESSAGE))
             assertEquals(1, r.songs.last())
             assertEquals(InputContext.StrategicMap, r.m.context)
             bytes
@@ -721,7 +718,7 @@ class StrategicEndToEndTest {
             val m = r.m
             val st = GameState(m.ds)
             assertEquals(37, st.turn)
-            assertEquals("238 BC", m.ds.cstr(0xAC60))
+            assertEquals("238 BC", m.ds.cstr(MESSAGE))
             assertEquals(150, st.treasury)
             assertEquals(5, st.rank)
             assertEquals(15, (0 until GameState.PROVINCE_COUNT).count { st.provinceStatus(it) != 0 })
@@ -738,7 +735,7 @@ class StrategicEndToEndTest {
         val st = GameState(m.ds)
         val storedSlot3 = assertIs<SaveReadResult.Ok>(finalSaves.read(3)).bytes
         assertContentEquals(slot3Bytes, storedSlot3)
-        assertEquals("274 BC", m.ds.cstr(0xAC60))
+        assertEquals("274 BC", m.ds.cstr(MESSAGE))
         assertEquals(1, st.turn)
         assertEquals(28, st.treasury)
         assertEquals(2, st.tributeRate(0))

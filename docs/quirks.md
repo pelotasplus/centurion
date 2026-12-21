@@ -654,7 +654,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: fixed
 - Rationale: avoids uninitialised stack corruption and stale slot entries; clear all 9 `A6C0` and `A87A` slots cleanly, skip the read loop when 0 files exist, and require ≥ 52 bytes with header `0..3 == "10A\0"` in `7A54`
 - Owner discussion: 2026-12-21, Recommend value adopted (pre-decided)
-- Tests: `SaveLoadTest.Q_SAVE_02_zeroFilesClearsStale`, `Q_SAVE_02_deletedSlotCleared`, `Q_SAVE_02_shortAndBadVersionSkipped`
+- Tests: `SaveLoadTest.Q_SAVE_02_zeroFilesClearsStale`, `SaveLoadTest.Q_SAVE_02_deletedSlotCleared`, `SaveLoadTest.Q_SAVE_02_shortAndBadVersionSkipped`
 - Status: decided
 
 ### Q-SAVE-03 `7A54` maps any `*.csv` by its first char only, and `7737` scatters without checking read success or file length

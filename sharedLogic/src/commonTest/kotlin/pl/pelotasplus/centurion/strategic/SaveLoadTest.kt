@@ -396,6 +396,7 @@ class SaveLoadTest {
         s.rank = 1
         s.setProvinceStatus(4, 0)
         m.ds.strcpy(SAVE_DESC, "Other")
+        m.ds.strcpy(SAVE_FILENAME, "0.csv")
         m.ds.bytes.fill(0, MESSAGE, MESSAGE + SaveChunks.SIZE)
 
         m.tick() // advance past nextTick() into loadGame
@@ -580,6 +581,7 @@ class SaveLoadTest {
             assertMessageBox(m, "No saved game\nat that position")
             dismissBox(m)
             assertTrue(done)
+            assertEquals("0.csv", m.ds.cstr(SAVE_FILENAME))
         }
 
         // 4. Load OpenFailed on slot 0 (scan's first read succeeds, loadFile's second read returns OpenFailed).

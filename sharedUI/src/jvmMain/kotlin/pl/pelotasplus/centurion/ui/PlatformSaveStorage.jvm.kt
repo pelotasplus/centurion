@@ -10,6 +10,23 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.CopyOption
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+
+internal fun moveAtomically(
+    src: Path,
+    dst: Path,
+    move: (Path, Path, Array<out CopyOption>) -> Path = Files::move,
+) {
+    try {
+        move(src, dst, arrayOf(StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE))
+    } catch (_: AtomicMoveNotSupportedException) {
+        move(src, dst, arrayOf(StandardCopyOption.REPLACE_EXISTING))
+    }
+}
 
 fun desktopSavesDir(
     osName: String = System.getProperty("os.name").orEmpty(),
@@ -74,9 +91,20 @@ class FileSaveStorage internal constructor(
         }
         val fileName = SaveStorage.fileName(slot)
         val target = findEntry(fileName, filesOnly = false) ?: File(dir, fileName)
-        val stream = try {
-            if (target.isDirectory) return SaveWriteResult.CreateFailed
-            openOutput(target)
+        val tmp: File
+        val stream: OutputStream
+        try {
+            if (target.isDirectory || (target.exists() && !target.canWrite())) return SaveWriteResult.CreateFailed
+            tmp = Files.createTempFile(dir.toPath(), ".${target.name}.", ".tmp").toFile()
+            stream = try {
+                openOutput(tmp)
+            } catch (_: IOException) {
+                runCatching { tmp.delete() }
+                return SaveWriteResult.CreateFailed
+            } catch (_: SecurityException) {
+                runCatching { tmp.delete() }
+                return SaveWriteResult.CreateFailed
+            }
         } catch (_: IOException) {
             return SaveWriteResult.CreateFailed
         } catch (_: SecurityException) {
@@ -86,9 +114,15 @@ class FileSaveStorage internal constructor(
             stream.use {
                 it.write(bytes)
                 it.flush()
+                (it as? FileOutputStream)?.fd?.sync()
             }
+            moveAtomically(tmp.toPath(), target.toPath())
             SaveWriteResult.Ok
         } catch (_: IOException) {
+            runCatching { tmp.delete() }
+            SaveWriteResult.WriteFailed
+        } catch (_: SecurityException) {
+            runCatching { tmp.delete() }
             SaveWriteResult.WriteFailed
         }
     }
@@ -121,15 +155,25 @@ class FileSaveStorage internal constructor(
             }
             return
         }
+        var tmp: File? = null
         try {
             if (!dir.exists()) dir.mkdirs()
             if (!dir.isDirectory) return
             val target = findEntry(metaName, filesOnly = false) ?: File(dir, metaName)
-            if (target.isDirectory) return
-            target.writeText(formatSaveMeta(meta), Charsets.UTF_8)
+            if (target.isDirectory || (target.exists() && !target.canWrite())) return
+            val temp = Files.createTempFile(dir.toPath(), ".${target.name}.", ".tmp").toFile()
+            tmp = temp
+            openOutput(temp).use {
+                it.write(formatSaveMeta(meta).toByteArray(Charsets.UTF_8))
+                it.flush()
+                (it as? FileOutputStream)?.fd?.sync()
+            }
+            moveAtomically(temp.toPath(), target.toPath())
         } catch (_: IOException) {
+            tmp?.let { runCatching { it.delete() } }
             // Best-effort sidecar write; never alters the .csv save.
         } catch (_: SecurityException) {
+            tmp?.let { runCatching { it.delete() } }
             // Best-effort sidecar write.
         }
     }
