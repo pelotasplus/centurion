@@ -49,6 +49,7 @@ import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.machine.BootOptions
+import pl.pelotasplus.centurion.state.SaveStorage
 
 /** Placeholder for targets without a data source yet (web, Android). */
 @Composable
@@ -73,17 +74,27 @@ fun CenturionApp(
     touchControls: Boolean = false,
     newOptions: () -> BootOptions = { options },
     onClose: (() -> Unit)? = null,
+    saves: SaveStorage? = null,
 ) {
-    val state = remember(dataSource, dataLocationLabel) { ShellState(dataSource, dataLocationLabel, touchControls) }
+    val saveStorage = saves ?: remember { platformSaveStorage() }
+    val state = remember(dataSource, dataLocationLabel, saveStorage) {
+        ShellState(dataSource, dataLocationLabel, touchControls, saves = saveStorage)
+    }
     var generation by remember { mutableStateOf(0) }
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
             when (val load = state.load) {
                 is LoadResult.Invalid -> SetupScreen(load, dataLocationLabel)
                 is LoadResult.Ready -> {
-                    val session = remember(load, options, generation) {
+                    val session = remember(load, options, generation, saveStorage) {
                         try {
-                            Result.success(GameSession(load, if (generation == 0) options else newOptions()))
+                            Result.success(
+                                GameSession(
+                                    load,
+                                    if (generation == 0) options else newOptions(),
+                                    saves = saveStorage,
+                                ),
+                            )
                         } catch (e: ArchiveFormatException) {
                             Result.failure(e)
                         }
@@ -188,7 +199,12 @@ private fun Shell(
         ) {
             if (GameSession.Pause.UserPaused in session.pauses) Panel("Paused", "Press Pause to continue.")
             if (state.helpOpen) KeyboardHelpOverlay(context)
-            if (state.debugOpen) Panel("Debug", "tick $frame\ncontext $context")
+            if (state.debugOpen) {
+                Panel(
+                    "Debug",
+                    "tick $frame\ncontext $context" + if (machine.debugModified) "\ndebug-modified" else "",
+                )
+            }
             if (state.settingsOpen) SettingsPanel(state)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(state::toggleHelp) { Text("Help") }
@@ -255,6 +271,10 @@ private fun SettingsPanel(state: ShellState) {
                 Switch(state.touchControls, { state.toggleTouchControls() })
                 Text("Touch controls")
             }
+            if (state.hasShippedSaves()) {
+                Button({ state.importShipped() }) { Text("Import shipped saves") }
+            }
+            state.importStatus?.let { Text(it) }
         }
     }
 }

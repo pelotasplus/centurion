@@ -4,6 +4,7 @@ import pl.pelotasplus.centurion.machine.BootOptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 
 class DataDirArgTest {
     @Test
@@ -41,5 +42,15 @@ class DataDirArgTest {
     fun rejectsBadSeed() {
         for (args in listOf(arrayOf("--seed"), arrayOf("--seed", "x"), arrayOf("--seed=-1"), arrayOf("--seed", "1573040"), arrayOf("--seed=")))
             assertFailsWith<IllegalArgumentException>(args.joinToString()) { bootOptionsArg(args) { 0 } }
+    }
+
+    @Test
+    fun parsesSavesDirArg() {
+        assertNull(savesDirArg(arrayOf()))
+        assertNull(savesDirArg(arrayOf("--data-dir", "/x")))
+        assertEquals("/s", savesDirArg(arrayOf("--saves-dir", "/s")))
+        assertEquals("/t", savesDirArg(arrayOf("--saves-dir=/t")))
+        for (args in listOf(arrayOf("--saves-dir"), arrayOf("--saves-dir", " "), arrayOf("--saves-dir="), arrayOf("--saves-dir=  ")))
+            assertFailsWith<IllegalArgumentException>(args.joinToString()) { savesDirArg(args) }
     }
 }

@@ -5,13 +5,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.GameDataLoader
+import pl.pelotasplus.centurion.data.GameDataManifest
 import pl.pelotasplus.centurion.data.LoadResult
+import pl.pelotasplus.centurion.state.MemorySaveStorage
+import pl.pelotasplus.centurion.state.SaveStorage
+import pl.pelotasplus.centurion.state.importShippedSaves
+import pl.pelotasplus.centurion.util.findCaseInsensitive
 
 /** Shell UI state; validates [dataSource] once on construction. [touchControls]: initial setting. */
 class ShellState(
-    dataSource: DataSource,
+    private val dataSource: DataSource,
     val dataLocationLabel: String,
     touchControls: Boolean = false,
+    val saves: SaveStorage = MemorySaveStorage(),
     loader: (DataSource) -> LoadResult = { GameDataLoader.validate(it) },
 ) {
     val load: LoadResult = loader(dataSource)
@@ -24,11 +30,27 @@ class ShellState(
         private set
     var touchControls by mutableStateOf(touchControls)
         private set
+    var importStatus by mutableStateOf<String?>(null)
+        private set
 
     fun toggleHelp() { helpOpen = !helpOpen }
     fun toggleDebug() { debugOpen = !debugOpen }
     fun toggleSettings() { settingsOpen = !settingsOpen }
     fun toggleTouchControls() { touchControls = !touchControls }
+
+    fun hasShippedSaves(): Boolean {
+        val names = dataSource.list()
+        return GameDataManifest.optionalSaves.any { findCaseInsensitive(names, it) != null }
+    }
+
+    fun importShipped(): List<Int> =
+        importShippedSaves(dataSource, saves).also { slots ->
+            importStatus = if (slots.isEmpty()) {
+                "No empty slots to import (1–3 already exist or missing)."
+            } else {
+                "Imported slots ${slots.joinToString { (it + 1).toString() }}."
+            }
+        }
 }
 
 /** Help, debug and settings panels pause the game; touch controls and text entry do not. */

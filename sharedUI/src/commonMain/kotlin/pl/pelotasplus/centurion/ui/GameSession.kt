@@ -13,7 +13,9 @@ import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.MainStartup
+import pl.pelotasplus.centurion.state.MemorySaveStorage
 import pl.pelotasplus.centurion.state.OvlDgroup
+import pl.pelotasplus.centurion.state.SaveStorage
 import pl.pelotasplus.centurion.strategic.strategic
 import pl.pelotasplus.centurion.timing.GameScheduler
 import pl.pelotasplus.centurion.timing.VirtualClock
@@ -27,9 +29,10 @@ class GameSession(
     ready: LoadResult.Ready,
     options: BootOptions,
     private val clock: VirtualClock = VirtualClock(),
-    machineFactory: (LoadResult.Ready, BootOptions) -> GameMachine = ::bootMachine,
+    machineFactory: ((LoadResult.Ready, BootOptions) -> GameMachine)? = null,
     entry: StrategicEntry = StrategicMapEntry(),
     script: suspend GameScheduler.(GameMachine) -> BootOutcome = { play(it, entry) },
+    saves: SaveStorage = MemorySaveStorage(),
 ) {
     enum class Pause { FocusLost, HelpOpen, DebugOpen, SettingsOpen, UserPaused }
 
@@ -37,7 +40,10 @@ class GameSession(
     var outcome by mutableStateOf<BootOutcome?>(null)
         private set
 
-    val machine: GameMachine = machineFactory(ready, options).also { m -> m.start { outcome = script(m) } }
+    val machine: GameMachine =
+        (machineFactory?.invoke(ready, options) ?: bootMachine(ready, options, saves)).also { m ->
+            m.start { outcome = script(m) }
+        }
 
     /** Canvas re-upload key; equals [GameMachine.ticks] after each frame. */
     var frameVersion by mutableStateOf(machine.ticks)
@@ -104,10 +110,14 @@ class GameSession(
     }
 
     companion object {
-        fun bootMachine(ready: LoadResult.Ready, options: BootOptions): GameMachine {
+        fun bootMachine(
+            ready: LoadResult.Ready,
+            options: BootOptions,
+            saves: SaveStorage = MemorySaveStorage(),
+        ): GameMachine {
             val ds = OvlDgroup.load(ready.files.getValue("OVL0.OVL"))
             MainStartup.apply(ds, options)
-            return GameMachine(ds, GameAssets.boot(ready), strategic = GameAssets.strategic(ready))
+            return GameMachine(ds, GameAssets.boot(ready), strategic = GameAssets.strategic(ready), saves = saves)
         }
     }
 }
