@@ -422,7 +422,7 @@ This file is the source of truth for tests and debug behaviour.
 
 ### Q-FLEET-01 Dead slot keeps its ships
 - Subsystem: Build Fleet `2458`
-- Proof: `257B..258D` reads the slot's ships as "old"; `2642`: a new fleet comes alive when Σships ≠ 0, with no purchase needed; `5244`'s nowhere-to-retreat path `52FE` sets `+08` = FF and keeps the ships (`captures/slice21/cross2`: `+08` FF with 11 ships); storm loss `1F4B`: `x = (n·pct and 0xFFFF)/100`, 1 → 2, pct ≤ 19
+- Proof: `257B..258D` reads the slot's ships as "old"; `2642`: a new fleet comes alive when Σships ≠ 0, with no purchase needed; `5244`'s nowhere-to-retreat path `52FE` sets `+08` = FF and keeps the ships (`captures/slice21/cross2`: `+08` FF with 11 ships); storm loss `1F34..2155` (`2089`): `x = (n·pct and 0xFFFF)/100`, 1 → 2, pct ≤ 19
 - Observed: rebuilding in a slot left dead with ships (`5244` nowhere-to-retreat `52FE` writes only `+08`; duels) revives them; a storm never empties a kind (pct ≤ 19)
 - Test vector: fleet 0 alive at 33 (not Italia's sea 32), fleet 1 dead with ships 5/0/0, fleet 2 dead, rank 4 (`5968[4]` = 2 > count 1; at rank 2 gate 5 refuses with `1244`) → `shipyard(0)` = `Open(1, false)`; Continue → fleet 1 alive, status 2, ships 5/0/0, loc `coast(0)` = 32, home 0, treasury unchanged
 - Decision: faithful
@@ -529,7 +529,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: deterministic-default
 - Rationale: the original reads stack leftovers. The port uses the captured value / DX model, so a replay is deterministic. The march itself is faithful; the first-move dest defaults to 0x0FE2, the captured word, and the `ghostDest` seam reproduces other interrupt captures
 - Owner discussion: 2026-12-20, Recommend value adopted
-- Tests: `ForeignArmiesTest.Q_TURN_06_ghostFirstMove`, `ForeignArmiesTest.Q_TURN_06_ghostSeam`, `TurnReplayTest.Q_TURN_06_ghostLegion`, `TurnReplayTest.Q_TURN_06_ghostFirst`, `TurnReplayTest.seaDuels` (37/ghost)
+- Tests: `ForeignArmiesTest.Q_TURN_06_ghostFirstMove`, `ForeignArmiesTest.Q_TURN_06_ghostSeam`, `ForeignArmiesTest.Q_TURN_06_dfaaCopy`, `ForeignArmiesTest.Q_TURN_06_ghostSeaFleet`, `TurnReplayTest.Q_TURN_06_ghostLegion`, `TurnReplayTest.Q_TURN_06_ghostFirst`, `TurnReplayTest.seaDuels` (37/ghost)
 - Status: decided
 
 ### Q-TURN-07 Stale rebel slot
@@ -538,9 +538,9 @@ This file is the source of truth for tests and debug behaviour.
 - Observed: a rebel army respawns in an active army's slot (0..10), overwriting it
 - Test vector: slots 7..10 active, DX 5, seed `8534/CFFA` → army 5 refilled at 6, trace `["the stale slot 5", "rebels: army 5 in 6"]`; DX 0xFFFF → nothing, no draw (a signed compare would take slot −1); seam word 640 → nothing, no draw. `captures/slice24/stale-slot`, `slice39/march5`, `slice40/invasion`, slices 42–49, `slice71/wiped`
 - Decision: deterministic-default
-- Rationale: the original reads stack leftovers. The port uses the captured value / DX model, so a replay is deterministic. DX values `tools/turn.py` leaves unknown (after DFAA, after an outcome-2/3 duel) default to 0; the `staleWord` / `refusedDx` seams reproduce interrupt captures
+- Rationale: the original reads stack leftovers. The port uses the captured value / DX model, so a replay is deterministic. DX values `tools/turn.py` leaves unknown (after DFAA, after an outcome-2/3 duel) default to 0; B0C2 refused (0) leaves 1 with a mouse, 0 without (seam `refusedDx`; slices 45, 49); the `staleWord` / `refusedDx` seams reproduce interrupt captures
 - Owner discussion: 2026-12-20, Recommend value adopted
-- Tests: `ForeignArmiesTest.Q_TURN_07_staleSlot`, `ForeignArmiesTest.Q_TURN_07_staleFFFF`, `ForeignArmiesTest.Q_TURN_07_staleWordSeam`, `TurnReplayTest.landArmies` (24/stale-slot, 39/march5, 40/invasion), `TurnReplayTest.seaDuels` (42–49)
+- Tests: `ForeignArmiesTest.Q_TURN_07_staleSlot`, `ForeignArmiesTest.Q_TURN_07_staleFFFF`, `ForeignArmiesTest.Q_TURN_07_staleWordSeam`, `TurnReplayTest.landArmies` (24/stale-slot, 39/march5, 40/invasion), `TurnReplayTest.seaDuels` (42–49), `ForeignArmiesTest.atSeaRefusedDx`, `TurnReplayTest.fullSingles` (71/wiped)
 - Status: decided
 
 ### Q-TURN-08 Disease strikes legion slot 0's place

@@ -137,7 +137,7 @@ class EndTurn(val m: GameMachine, val hooks: StrategicHooks) {
      * `B06E(p, k, enemy)` through [StrategicHooks.landBattle]; DX 0 after it (Q-TURN-07). An ended army (`+08` 0,
      * Q-TURN-06, the ghost) never reaches the hook: `ov2:DF24..DFAA` stops the song (`df31` 5D20), writes the
      * legion's commander to `C28C`, counts a battle (`C0F8` u16 + 1), copies the army's `+02..+0D` to `C29A..C2A5`,
-     * finds `C2A0` (its `+08`) 0 and returns a Roman win; DX 0 (`df37` mul, `1D55(0)`). EndTurn.battle owns only
+     * finds `C2A0` (its `+08`) 0 and returns a Roman win; DX 0 (the Q-TURN-07 default). EndTurn.battle owns only
      * the ended-army early return. Plan 4's landBattle still performs DF24..DFAA's setup (song stop, C28C, C0F8+1,
      * enemy record) for live armies and rebels.
      */
@@ -145,7 +145,7 @@ class EndTurn(val m: GameMachine, val hooks: StrategicHooks) {
         if (enemy != NONE && !s.armyActive(enemy)) {
             val ds = m.ds
             m.music.stop()
-            ds.w16(BATTLES_WON, (ds.u16(BATTLES_WON) + 1) and 0xFFFF)
+            ds.w16(BATTLES_FOUGHT, (ds.u16(BATTLES_FOUGHT) + 1) and 0xFFFF)
             ds.w8(BATTLE_COMMANDER, s.commander(k))
             ds.bytes.copyInto(ds.bytes, BATTLE_ENEMY, GameState.ARMIES + 14 * enemy + 2, GameState.ARMIES + 14 * enemy + 14)
             dx = 0
@@ -235,8 +235,9 @@ class EndTurn(val m: GameMachine, val hooks: StrategicHooks) {
     /**
      * `51C5..523A`, an army onto a sea: `+01` = [sea]'s low byte. Fleets 0..2 in order, each starting with DX 0
      * (`51E6` imul): alive and `+06` (zero-extended, `51F4`) = [sea] → the `4BAC` box (`ptr 1100[f]`), `531F`,
-     * `B0C2(6, f)` ([StrategicHooks.seaDuel]): bit 2 sinks the army, stop; 0 (refused) leaves B0C2's DX
-     * ([refusedDx], else 1 with a mouse, 0 without: slices 45, 49), 1 and 4 leave 0; 4 → [retreat].
+     * `B0C2(6, f)` ([StrategicHooks.seaDuel]): value 2 (`and 2`) sinks the army, stop, DX 0 (Q-TURN-07 default);
+     * 0 (refused) leaves B0C2's DX ([refusedDx], else 1 with a mouse, 0 without: slices 45, 49, the Q-TURN-07
+     * default); 1 and 4 leave 0; value 4 (`and 4`) → [retreat].
      */
     internal suspend fun GameScheduler.atSea(a: Int, sea: Int) {
         val ds = m.ds
@@ -334,7 +335,14 @@ class EndTurn(val m: GameMachine, val hooks: StrategicHooks) {
             messageBox(m, it)
             trace += if (ds.u16(SHOW_DEMAND) != 0) "show" else "governor"
         }
-        if (ds.u16(SHOW_DEMAND) != 0 || ds.u16(DEMAND) != 0 || m.rng.next(100) >= EVENT_ODDS) return
+        if (ds.u16(SHOW_DEMAND) != 0 || ds.u16(DEMAND) != 0) return
+        event(income)
+    }
+
+    /** `1EB9..`, [randomEvent] once nothing is demanded: the `rand(100)` draw on. */
+    internal suspend fun GameScheduler.event(income: Int) {
+        val ds = m.ds
+        if (m.rng.next(100) >= EVENT_ODDS) return
         var n: Int
         do {
             n = m.rng.next(EVENT_COUNT)

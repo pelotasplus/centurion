@@ -17,8 +17,7 @@ private const val SHIPS_LOST = 0xC08E
 private const val BETS = 0xC096
 private const val PLUNDER = 0xC09A
 
-/** Career words after [BATTLES_WON]: battles fought won, fleet battles, fleet battles won, [GAMES_HELD], races, races won, alliances. */
-private const val BATTLES_FOUGHT_WON = 0xC0FA
+/** Career words after [BATTLES_WON]: fleet battles, fleet battles won, [GAMES_HELD], races, races won, alliances. */
 private const val FLEET_BATTLES = 0xC0FC
 private const val FLEET_WON = 0xC0FE
 private const val RACES = 0xC102
@@ -49,8 +48,8 @@ fun careerText(ds: DsImage): String = buildString {
         if (alliances != 1) s(0x8D26)
         s(0x8D28)
     }
-    val won = ds.cwd(BATTLES_FOUGHT_WON)
-    s(0x8D2B); n(won); s(0x8D30); n(ds.cwd(BATTLES_WON) - won)
+    val won = ds.cwd(BATTLES_WON)
+    s(0x8D2B); n(won); s(0x8D30); n(ds.cwd(BATTLES_FOUGHT) - won)
     s(0x8D43); n(ds.dword(KILLED)); s(0x8D57); n(ds.dword(SLAIN)); s(0x8D76)
     val fleet = ds.u16(FLEET_BATTLES)
     if (fleet != 0) {
@@ -101,7 +100,8 @@ suspend fun GameScheduler.careerBox(m: GameMachine, text: String) {
 /**
  * `ov4:DF58`: hide the pointer (`1D19`); the career record and the known-world boxes ([careerBox], built in `AC60`);
  * the parade; `ov1:B9A1` the end credits: the menu frame, 18 pages of 0xD8 ticks (a key ends them), then always the
- * ides page, 0x168 ticks or a key. Every wait runs [creditsPoll] (the palette cycle).
+ * ides page, 0x168 ticks or a key. Every wait runs [creditsPoll] (the palette cycle). `DF58`'s first call, `5D73(0)`
+ * (the song-0 preload), is left to Plan 4's [StrategicHooks.parade].
  */
 suspend fun GameScheduler.victory(m: GameMachine, hooks: StrategicHooks) {
     val ds = m.ds

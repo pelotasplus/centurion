@@ -64,7 +64,8 @@ private class ChainHooks(private val captures: File, private val base: String) :
         assertEquals(listOf(ai, player), listOf("ai_fleet", "player_fleet").map { jsonInt(args, it) }, "$d args")
         problems += m.ds.stateEquals(dump(d, "entry.bin")).map { "$d entry: $it" }
         if ("\"refused\": true" in args) {
-            turn.refusedDx = jsonInt(args, "dx") ?: 1
+            // No "dx" in args: the production default (MouseDriver.PRESENT; mapHandoff boots with a mouse) decides.
+            jsonInt(args, "dx")?.let { turn.refusedDx = it }
             return 0
         }
         val after = dump(d, "after.bin")

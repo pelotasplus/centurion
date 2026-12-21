@@ -150,7 +150,7 @@ class TurnReplayTest {
      * Armies at sea (`51C5`, `5244`): the sea single vectors, each duel's entry equal (`duelK` problems), state (no
      * events) and trace equal, duels as the dumps. NoEvents covers navies 3..5 (`541F`), legion `+0C/+0D` and the
      * commanders (`4816`) the Economy mask omits; 21/cross2 and 44/disband disband a legion aboard. Refused duels
-     * take their DX from args.json (48/low 138, 48/top 2, 49/keys 0; slice45 1); 45/refused-interrupted reads stale slot 3.
+     * take their DX from args.json (48/low 138, 48/top 2, 49/keys 0); slice45 has none and runs the production default (mouse → 1); 45/refused-interrupted reads stale slot 3.
      */
     @Test
     fun seaDuels() {

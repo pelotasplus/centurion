@@ -2,12 +2,15 @@ package pl.pelotasplus.centurion.strategic
 
 import pl.pelotasplus.centurion.audio.MusicSink
 import pl.pelotasplus.centurion.boot.SyntheticBoot
+import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.MainStartup
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.timing.GameScheduler
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * Data-free strategic map on top of [SyntheticBoot]: the shipped End Turn / date rects (`DS:3C42`, `3C4A`,
@@ -67,6 +70,31 @@ object SyntheticMap {
         s.forEachIndexed { i, c -> w8(at + i, c.code) }
         w8(at + s.length, 0)
     }
+}
+
+/** Runs [block] to its end, dismissing each `59D4` box with a key (else a click); exactly [clicks] boxes. */
+fun GameMachine.drive(clicks: Int, key: Boolean = false, block: suspend GameScheduler.() -> Unit) {
+    var done = false
+    start {
+        block()
+        done = true
+    }
+    tick()
+    var n = 0
+    while (!done) {
+        assertTrue(n++ < 10, "stalled after ${n - 1} boxes")
+        if (key) {
+            post(GameAction.Char('x'.code))
+            repeat(3) { tick() }
+        } else {
+            post(GameAction.PointerMove(160, 100))
+            post(GameAction.PointerButton(1, true))
+            tick()
+            post(GameAction.PointerButton(1, false))
+            repeat(3) { tick() }
+        }
+    }
+    assertEquals(clicks, n, "boxes")
 }
 
 /** Every hook call as "name(args)". */

@@ -306,14 +306,14 @@ class ForeignArmiesTest {
         ds.w8(BATTLE_ENEMY + 12, 0x5A)
         s.setLegionLoc(3, 7)
         s.setCommander(3, 0x11)
-        ds.w16(BATTLES_WON, 0xFFFF)
+        ds.w16(BATTLES_FOUGHT, 0xFFFF)
         turn.dx = 0x1234
         var won = false
         m.start { won = with(turn) { battle(7, 3, 0, "army 0 meets legion 3 in 7") } }
         m.tick()
         assertTrue(won)
         assertEquals(listOf("stop"), music)
-        assertEquals(0, ds.u16(BATTLES_WON))
+        assertEquals(0, ds.u16(BATTLES_FOUGHT))
         assertEquals(0x11, ds.u8(BATTLE_COMMANDER))
         assertEquals((2 until 14).map { ds.u8(army + it) }, (0 until 12).map { ds.u8(BATTLE_ENEMY + it) })
         assertEquals(0, ds.u16(BATTLE_ENEMY + 6))
@@ -343,30 +343,8 @@ class ForeignArmiesTest {
         assertEquals(listOf("seaDuel(2,6)"), other.hooks.calls)
     }
 
-    /** Runs [block] to its end, dismissing each `59D4` box with a key (else a click); exactly [clicks] boxes. */
-    private fun drive(clicks: Int, key: Boolean = false, block: suspend GameScheduler.() -> Unit) {
-        var done = false
-        m.start {
-            block()
-            done = true
-        }
-        m.tick()
-        var n = 0
-        while (!done) {
-            assertTrue(n++ < 10, "stalled after ${n - 1} boxes")
-            if (key) {
-                m.post(GameAction.Char('x'.code))
-                repeat(3) { m.tick() }
-            } else {
-                m.post(GameAction.PointerMove(160, 100))
-                m.post(GameAction.PointerButton(1, true))
-                m.tick()
-                m.post(GameAction.PointerButton(1, false))
-                repeat(3) { m.tick() }
-            }
-        }
-        assertEquals(clicks, n, "boxes")
-    }
+    private fun drive(clicks: Int, key: Boolean = false, block: suspend GameScheduler.() -> Unit) =
+        m.drive(clicks, key, block)
 
     /** Sea 30's `50EC` row [row] (FF-padded) and `3D55` weights. */
     private fun seaRow(row: List<Int>, weights: Map<Int, Int>) {
