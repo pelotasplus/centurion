@@ -390,4 +390,229 @@ class OverlayStateTest {
         assertNull(m.lineInput)
         assertEquals(0, m.lineMaxChars)
     }
+
+    @Test
+    fun landBattleTouchActionsAndBindings() {
+        assertEquals("Land battle", contextLabel(InputContext.LandBattle))
+        val bindings = helpBindings(InputContext.LandBattle)
+        assertTrue(Binding("F1", "help") in bindings)
+        assertTrue(Binding("S", "show all orders") in bindings)
+        assertTrue(Binding("M", "melee / release cohort") in bindings)
+        assertTrue(Binding("R", "retreat / run away") in bindings)
+        assertTrue(Binding("D, Esc", "done (resume battle)") in bindings)
+        assertTrue(Binding("no mouse: arrows", "move pointer / target") in bindings)
+        assertEquals(
+            listOf(COMMAND, ORDERS, MELEE, RETREAT, DONE),
+            overlayActions(InputContext.LandBattle, touch = true),
+        )
+        assertEquals(emptyList(), overlayActions(InputContext.LandBattle, touch = false))
+        assertTrue(touchUsesDirectDrag(InputContext.LandBattle))
+        assertFalse(touchUsesDirectDrag(InputContext.StrategicMap))
+        assertFalse(touchUsesDirectDrag(InputContext.Attract))
+        assertFalse(touchUsesDirectDrag(InputContext.CopyProtection))
+        assertFalse(touchUsesDirectDrag(InputContext.SaveDescription))
+    }
+
+    @Test
+    fun landBattleTouchButtonsFlowThroughPostTick() {
+        val s = session()
+        s.machine.context = InputContext.LandBattle
+        val actions = listOf(COMMAND, ORDERS, MELEE, RETREAT, DONE).map { label ->
+            requireNotNull(landBattleTouchAction(label)) { "missing action for $label" }
+        }
+        assertEquals(
+            listOf(
+                GameAction.Char(' '.code),
+                GameAction.Hotkey('S'),
+                GameAction.Hotkey('M'),
+                GameAction.Hotkey('R'),
+                GameAction.Hotkey('D'),
+            ),
+            actions,
+        )
+        actions.forEach(s::post)
+        // Nothing reaches PcKeyboard until ticks run (post -> tick() replay contract).
+        assertEquals(0, s.machine.keyboard.pending())
+        s.onFrame(0)
+        for (i in 1..actions.size) s.onFrame(i * 14L)
+        assertEquals(' '.code, s.machine.keyboard.read())
+        assertEquals('S'.code, s.machine.keyboard.read())
+        assertEquals('M'.code, s.machine.keyboard.read())
+        assertEquals('R'.code, s.machine.keyboard.read())
+        assertEquals('D'.code, s.machine.keyboard.read())
+        assertEquals(0, s.machine.keyboard.read())
+    }
+
+    @Test
+    fun landBattleDirectTouchDragAndContextTransitions() {
+        val buttons = PointerButtons()
+        val touch = TouchPress()
+
+        // 1. Direct touch-drag in LandBattle fires left press/release immediately without 500 ms hold.
+        assertEquals(
+            listOf(GameAction.PointerButton(1, true)),
+            routeTouchPointer(
+                InputContext.LandBattle,
+                pressed = true,
+                previousPressed = false,
+                inside = true,
+                uptimeMillis = 100L,
+                buttons = buttons,
+                touch = touch,
+            ),
+        )
+        assertNull(touch.dueAt)
+        assertEquals(
+            emptyList(),
+            routeTouchPointer(
+                InputContext.LandBattle,
+                pressed = true,
+                previousPressed = true,
+                inside = true,
+                uptimeMillis = 120L,
+                buttons = buttons,
+                touch = touch,
+            ),
+        )
+        assertEquals(
+            listOf(GameAction.PointerButton(1, false)),
+            routeTouchPointer(
+                InputContext.LandBattle,
+                pressed = false,
+                previousPressed = true,
+                inside = false,
+                uptimeMillis = 150L,
+                buttons = buttons,
+                touch = touch,
+            ),
+        )
+
+        // 2. Pending map long-press timeout firing after entering LandBattle is cleared (no spurious right-click).
+        assertEquals(
+            emptyList(),
+            routeTouchPointer(
+                InputContext.StrategicMap,
+                pressed = true,
+                previousPressed = false,
+                inside = true,
+                uptimeMillis = 1000L,
+                buttons = buttons,
+                touch = touch,
+            ),
+        )
+        val due = requireNotNull(touch.dueAt)
+        assertEquals(emptyList(), pollTouchTimeout(InputContext.LandBattle, due, touch))
+        assertNull(touch.dueAt)
+
+        // 3. Pending map press followed by touch event in LandBattle clears TouchPress and routes via PointerButtons.
+        routeTouchPointer(
+            InputContext.StrategicMap,
+            pressed = true,
+            previousPressed = false,
+            inside = true,
+            uptimeMillis = 2000L,
+            buttons = buttons,
+            touch = touch,
+        )
+        assertEquals(2500L, touch.dueAt)
+        assertEquals(
+            listOf(GameAction.PointerButton(1, true)),
+            routeTouchPointer(
+                InputContext.LandBattle,
+                pressed = true,
+                previousPressed = true,
+                inside = true,
+                uptimeMillis = 2100L,
+                buttons = buttons,
+                touch = touch,
+            ),
+        )
+        assertNull(touch.dueAt)
+
+        // 4. Finger held in LandBattle and released after returning to StrategicMap drains left button 1.
+        val s = TestSessions.session(TestSessions::keypadDs)
+        s.machine.context = InputContext.LandBattle
+        val b2 = PointerButtons()
+        val t2 = TouchPress()
+        routeTouchPointer(
+            InputContext.LandBattle,
+            pressed = true,
+            previousPressed = false,
+            inside = true,
+            uptimeMillis = 3000L,
+            buttons = b2,
+            touch = t2,
+        ).forEach(s::hostPointer)
+        s.onFrame(0); s.onFrame(14)
+        assertEquals(1, s.machine.mouse.buttons)
+
+        s.machine.context = InputContext.StrategicMap
+        val releaseEdges = routeTouchPointer(
+            InputContext.StrategicMap,
+            pressed = false,
+            previousPressed = true,
+            inside = true,
+            uptimeMillis = 3100L,
+            buttons = b2,
+            touch = t2,
+        )
+        assertEquals(listOf(GameAction.PointerButton(1, false)), releaseEdges)
+        releaseEdges.forEach(s::hostPointer)
+        s.onFrame(28)
+        assertEquals(0, s.machine.mouse.buttons)
+
+        // 5. StrategicMap long-press right-click (Q-INPUT-03) and short tap still work unchanged.
+        assertEquals(
+            emptyList(),
+            routeTouchPointer(
+                InputContext.StrategicMap,
+                pressed = true,
+                previousPressed = false,
+                inside = true,
+                uptimeMillis = 4000L,
+                buttons = b2,
+                touch = t2,
+            ),
+        )
+        assertEquals(
+            listOf(GameAction.PointerButton(2, true), GameAction.PointerButton(2, false)),
+            pollTouchTimeout(InputContext.StrategicMap, requireNotNull(t2.dueAt), t2),
+        )
+        assertEquals(
+            emptyList(),
+            routeTouchPointer(
+                InputContext.StrategicMap,
+                pressed = false,
+                previousPressed = true,
+                inside = true,
+                uptimeMillis = 4600L,
+                buttons = b2,
+                touch = t2,
+            ),
+        )
+        assertEquals(
+            emptyList(),
+            routeTouchPointer(
+                InputContext.StrategicMap,
+                pressed = true,
+                previousPressed = false,
+                inside = true,
+                uptimeMillis = 5000L,
+                buttons = b2,
+                touch = t2,
+            ),
+        )
+        assertEquals(
+            listOf(GameAction.PointerButton(1, true), GameAction.PointerButton(1, false)),
+            routeTouchPointer(
+                InputContext.StrategicMap,
+                pressed = false,
+                previousPressed = true,
+                inside = true,
+                uptimeMillis = 5100L,
+                buttons = b2,
+                touch = t2,
+            ),
+        )
+    }
 }

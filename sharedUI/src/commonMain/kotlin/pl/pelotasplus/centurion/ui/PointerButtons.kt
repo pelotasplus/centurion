@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import pl.pelotasplus.centurion.input.GameAction
+import pl.pelotasplus.centurion.input.InputContext
 
 /** Button bitmask (1 = left, 2 = right) -> edges; a press outside the image is dropped, releases always go out. */
 class PointerButtons {
@@ -83,4 +84,38 @@ class PointerMoves {
         last = at
         return GameAction.PointerMove(at.first, at.second)
     }
+}
+
+/** Direct touch-drag bypasses [TouchPress]'s 500 ms right-click hold so cohort drag / unit hold react at once. */
+fun touchUsesDirectDrag(context: InputContext): Boolean = context == InputContext.LandBattle
+
+/** Routes one non-mouse pointer event for [context] through direct drag ([buttons]) or [touch] (Q-INPUT-03). */
+internal fun routeTouchPointer(
+    context: InputContext,
+    pressed: Boolean,
+    previousPressed: Boolean,
+    inside: Boolean,
+    uptimeMillis: Long,
+    buttons: PointerButtons,
+    touch: TouchPress,
+): List<GameAction.PointerButton> = when {
+    touchUsesDirectDrag(context) -> {
+        touch.clear()
+        buttons.update(if (pressed) 1 else 0, inside = inside)
+    }
+    pressed && !previousPressed -> touch.press(uptimeMillis, inside = inside)
+    !pressed && previousPressed -> buttons.update(0, inside = false) + touch.release(uptimeMillis)
+    else -> touch.poll(uptimeMillis)
+}
+
+/** Handles a [TouchPress.dueAt] timeout for [context]; clears pending press instead of firing in direct-drag contexts. */
+internal fun pollTouchTimeout(
+    context: InputContext,
+    dueMillis: Long,
+    touch: TouchPress,
+): List<GameAction.PointerButton> = if (touchUsesDirectDrag(context)) {
+    touch.clear()
+    emptyList()
+} else {
+    touch.poll(dueMillis)
 }

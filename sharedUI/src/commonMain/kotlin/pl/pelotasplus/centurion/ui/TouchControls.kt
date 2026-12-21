@@ -18,6 +18,11 @@ const val OK = "OK"
 const val CANCEL = "Cancel"
 const val RIGHT_CLICK = "Right click"
 const val MENU = "Menu"
+const val COMMAND = "Command"
+const val ORDERS = "Orders"
+const val MELEE = "Melee"
+const val RETREAT = "Retreat"
+const val DONE = "Done"
 
 /** Touch buttons for [context]; none unless the touch-controls setting is on. */
 fun overlayActions(context: InputContext, touch: Boolean): List<String> = if (!touch) emptyList() else when (context) {
@@ -25,7 +30,17 @@ fun overlayActions(context: InputContext, touch: Boolean): List<String> = if (!t
     InputContext.CopyProtection -> listOf(TYPE_ANSWER, OK)
     InputContext.StrategicMap -> listOf(RIGHT_CLICK, MENU)
     InputContext.SaveDescription -> listOf(TYPE_DESCRIPTION, OK, CANCEL)
-    InputContext.LandBattle -> emptyList()
+    InputContext.LandBattle -> listOf(COMMAND, ORDERS, MELEE, RETREAT, DONE)
+}
+
+/** Semantic [GameAction] emitted by a LandBattle touch button, or null for non-battle buttons. */
+internal fun landBattleTouchAction(action: String): GameAction? = when (action) {
+    COMMAND -> GameAction.Char(' '.code)
+    ORDERS -> GameAction.Hotkey('S')
+    MELEE -> GameAction.Hotkey('M')
+    RETREAT -> GameAction.Hotkey('R')
+    DONE -> GameAction.Hotkey('D')
+    else -> null
 }
 
 /** [onTypeAnswer] focuses the text field (shows the soft keyboard); "Right click" arms [touchPress]'s next tap. */
@@ -53,6 +68,7 @@ fun TouchControls(
                         post(GameAction.Key(ScanCodes.ESC, 0x1B, pressed = true))
                         post(GameAction.Key(ScanCodes.ESC, 0x1B, pressed = false))
                     }
+                    else -> landBattleTouchAction(a)?.let(post)
                 }
             }) { Text(if (a == RIGHT_CLICK && touchPress.rightNext) "$a (next tap)" else a) }
         }

@@ -158,6 +158,10 @@ private fun Shell(
             focus.requestFocus()
         }
     }
+    // Entering a direct-drag context drops any pending map long-press so it cannot fire into LandBattle.
+    LaunchedEffect(session, context) {
+        if (touchUsesDirectDrag(context)) touch.clear()
+    }
 
     fun onKey(e: KeyEvent): Boolean {
         val pressed = when (e.type) {
@@ -224,7 +228,10 @@ private fun Shell(
     }
 }
 
-/** Canvas pointer -> game pixels and buttons; non-mouse presses go through [TouchPress] (Q-INPUT-03). */
+/**
+ * Canvas pointer -> game pixels and buttons; non-mouse presses go through [TouchPress] (Q-INPUT-03) except in
+ * direct-drag contexts ([touchUsesDirectDrag]), where they drive [PointerButtons] immediately.
+ */
 private fun Modifier.gamePointer(session: GameSession, buttons: PointerButtons, touch: TouchPress): Modifier =
     pointerInput(session, buttons, touch) {
         val moves = PointerMoves()
@@ -240,21 +247,28 @@ private fun Modifier.gamePointer(session: GameSession, buttons: PointerButtons, 
                 if (e == null) {
                     // Held without events until the long-press deadline.
                     lastUptime = due!!
-                    touch.poll(due).forEach(session::hostPointer)
+                    pollTouchTimeout(session.machine.context, due, touch).forEach(session::hostPointer)
                     continue
                 }
                 val c = e.changes.firstOrNull() ?: continue
                 lastUptime = c.uptimeMillis
                 val at = CanvasMapping.toGame(c.position.x, c.position.y, size.width.toFloat(), size.height.toFloat())
                 moves.update(at)?.let(session::hostPointer)
-                val edges = when {
-                    c.type == PointerType.Mouse -> buttons.update(
+                val edges = if (c.type == PointerType.Mouse) {
+                    buttons.update(
                         (if (e.buttons.isPrimaryPressed) 1 else 0) or (if (e.buttons.isSecondaryPressed) 2 else 0),
                         inside = at != null,
                     )
-                    c.pressed && !c.previousPressed -> touch.press(c.uptimeMillis, inside = at != null)
-                    !c.pressed && c.previousPressed -> touch.release(c.uptimeMillis)
-                    else -> touch.poll(c.uptimeMillis)
+                } else {
+                    routeTouchPointer(
+                        context = session.machine.context,
+                        pressed = c.pressed,
+                        previousPressed = c.previousPressed,
+                        inside = at != null,
+                        uptimeMillis = c.uptimeMillis,
+                        buttons = buttons,
+                        touch = touch,
+                    )
                 }
                 edges.forEach(session::hostPointer)
             }
