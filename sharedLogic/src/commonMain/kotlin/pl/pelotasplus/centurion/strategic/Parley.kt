@@ -1,6 +1,8 @@
 package pl.pelotasplus.centurion.strategic
 
+import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.machine.nextTick
 import pl.pelotasplus.centurion.picture.CbmDecoder
 import pl.pelotasplus.centurion.picture.Picture
 import pl.pelotasplus.centurion.state.GameState
@@ -101,8 +103,7 @@ class Parley(val m: GameMachine, val p: Int, val legion: Int, val hooks: Strateg
                     break
                 }
                 banquet()
-                state = 15
-            } else if (p == 2 && ending()) {
+            } else if (ending()) {
                 break
             }
         }
@@ -111,11 +112,125 @@ class Parley(val m: GameMachine, val p: Int, val legion: Int, val hooks: Strateg
         return result
     }
 
-    /** `62C2..6341`: Cleopatra's banquet (Task 7). */
-    internal suspend fun GameScheduler.banquet() {}
+    /** `62C2..6341`: Cleopatra's banquet (after `62C9`'s alliance prompt), then state 15. */
+    internal suspend fun GameScheduler.banquet() {
+        m.music.play(8)
+        gfx.sprite(love2[2], 0, 0)
+        ds.w16(FILL_COLOUR, ds.u16(GROUND_COLOUR))
+        gfx.fill(8, 0x97, 0x6B, 0xC6)
+        dialogue(m, ds.cstr(BANQUET), 0, 0)
+        blankLines(m, 1)
+        dialogue(m, ds.cstr(TARRY), 0, 0)
+        blankLines(m, 1)
+        waiting = NegoWait.Click
+        continuePrompt(m)
+        waiting = null
+        gfx.sprite(love2[1], 0, 0)
+        gfx.sprite(love2[0], 8, 0x4F)
+        state = 15
+    }
 
-    /** `6348..6366`: Cleopatra's post-banquet endings (Task 7). */
-    internal suspend fun GameScheduler.ending(): Boolean = false
+    /** `6348..6366`: Cleopatra's post-banquet endings (17..19 guards, 21 barge, 22 leave); closes on any ending. */
+    internal suspend fun GameScheduler.ending(): Boolean {
+        if (p != 2) return false
+        when (state) {
+            17, 18, 19 -> guards()
+            21 -> barge()
+            22 -> Unit
+            else -> return false
+        }
+        close()
+        return true
+    }
+
+    /** `636C..63AD`: Cleopatra's dismissal, 144-tick pause, guards text (`4D0C`) and click prompt. */
+    internal suspend fun GameScheduler.guards() {
+        val line = text.pick(ds, m.rng, state)
+        trace += line
+        dialogue(m, line, 0x0F, 0x22)
+        blankLines(m, 1)
+        pause(m, 144)
+        dialogue(m, ds.cstr(GUARDS), 0, 0)
+        waiting = NegoWait.Click
+        continuePrompt(m)
+        waiting = null
+    }
+
+    /** `6458..647C`: stops song 8 and ends with the alliance intact. */
+    private fun close() {
+        m.music.stop()
+        result = 0xFFFF
+        outcome = "ally"
+    }
+
+    /** `63B0..6455` (Q-GALLERY-02): dinner animation, portrait cleared, footer `[3E40]`, then blink loop until key or click. */
+    internal suspend fun GameScheduler.barge() {
+        blankLines(m, 2)
+        ds.w16(FILL_COLOUR, ds.u16(GROUND_COLOUR))
+        gfx.fill(8, 0x97, 0x6B, 0xC6)
+        dinner()
+        pause(m, 144)
+        ds.w16(FILL_COLOUR, ds.u16(GROUND_COLOUR))
+        gfx.fill(8, 0x4F, 0x69, 0x92)
+        gfx.sprite(love2[2], 0, 0)
+        ds.w16(TEXT_COLOUR, 4)
+        gfx.textCentred(ds.cstr(ds.u16(FOOTER)), 0xD4, 0xB8)
+        gfx.saveToBack(0, 0, 0x13F, 0xC7)
+        waiting = NegoWait.Key
+        m.mouse.poll()
+        blink()
+        while (ds.u16(MouseDriver.BUTTONS) == 0) {
+            nextTick()
+            if (m.keyboard.read() != 0) break
+            m.mouse.poll()
+            if (m.timer.elapsed0() > 72) {
+                m.timer.mark0()
+                if (m.rng.next(12) < 2) blink()
+            }
+        }
+        waiting = null
+        gfx.targetScreen()
+    }
+
+    /** `654B`: LOVE2 frame 3 at (0,0), 9-tick skippable pause, restore the top strip from the back buffer. */
+    internal suspend fun GameScheduler.blink() {
+        gfx.sprite(love2[3], 0, 0)
+        pause(m, 9)
+        gfx.copyBack(0, 0, 0x13F, 0x3F)
+    }
+
+    /** `4852`: the barge dinner animation — LOVE1 opening, 72-tick pause, 13 + 15 frames paced by [loveFrame]. */
+    internal suspend fun GameScheduler.dinner() {
+        gfx.targetBack()
+        gfx.sprite(love1[0], 0, 0)
+        gfx.sprite(love1[1], 0xE0, 0)
+        gfx.sprite(love1[2], ds.u8(LOVE_X), 0)
+        gfx.targetScreen()
+        gfx.copyBack(0, 0, 0x13F, 0x3F)
+        pause(m, 72)
+        for (j in 0..12) {
+            m.timer.mark0()
+            gfx.sprite(love1[3 + j], 0x55, 3)
+            loveFrame(j)
+        }
+        for (k in 13..27) {
+            m.timer.mark0()
+            loveFrame(k)
+        }
+    }
+
+    /** `48EF(k)`: redraws LOVE1 frame 1 & 2 at `LOVE_X[k]` when non-zero, then waits unskippably until `elapsed0 >= 14`. */
+    private suspend fun GameScheduler.loveFrame(k: Int) {
+        val x = ds.u8(LOVE_X + k)
+        if (x != 0) {
+            gfx.targetBack()
+            gfx.sprite(love1[1], 0xE0, 0)
+            gfx.sprite(love1[2], x, 0)
+            gfx.targetScreen()
+            gfx.copyBack(0xE0, 0, 0x13F, 0x3F)
+        }
+        while (m.timer.elapsed0() < 14) nextTick()
+    }
 
     /**
      * `6570`: the scenery and the portrait's backdrop (`950E`) and portrait in the back buffer, the text and sprite

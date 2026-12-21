@@ -247,3 +247,9 @@ internal const val GREETING = 0x5F06
 internal const val WEALTH_WORDS = 0x5F52
 internal const val ARMY_WORDS = 0x5F5A
 internal const val COURAGE_WORDS = 0x5F62
+
+/** Cleopatra's banquet (`62F9`, `630D`), guards (`639D`) texts, and `4852` / `48EF` sprite x positions (u8 ×28). */
+internal const val BANQUET = 0x4DD4
+internal const val TARRY = 0x4E28
+internal const val GUARDS = 0x4D0C
+internal const val LOVE_X = 0x3C26

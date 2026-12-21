@@ -34,6 +34,7 @@ internal class NegoRun(
     val hooks: NegoHooks,
     val problems: List<String>,
     val waits: List<NegoWait>,
+    val songs: List<Int>,
 )
 
 /**
@@ -54,13 +55,14 @@ internal fun replayNego(
     val after = DsImage(File(captures, v.after).readBytes())
     val hooks = NegoHooks(captures, v.battle)
     var done = false
-    val m = mapHandoff(noMouse) { run ->
+    val mapRun = mapHandoff(noMouse) { run ->
         run.m.ds.copyState(before)
         banner(run.m, v.panel)
         moveLegion(run.m, 0, hooks)
         done = true
         waitInput(run.m)
-    }?.m ?: return null
+    } ?: return null
+    val m = mapRun.m
 
     if (noMouse) {
         m.steer(v.prov)
@@ -90,7 +92,7 @@ internal fun replayNego(
             val w = hooks.parleys.last().waiting!!
             val index = waits.size
             waits += w
-            NegoRun(m, hooks, hooks.problems, waits).onWait(w, index)
+            NegoRun(m, hooks, hooks.problems, waits, mapRun.songs).onWait(w, index)
             if (done || hooks.parleys.last().waiting != w) continue
             val d = MenuDesc(m.ds, NEGO_MENU)
             when (w) {
@@ -134,5 +136,5 @@ internal fun replayNego(
     }
     assertEquals(v.outcome, portOutcome, "${v.name} outcome")
     assertEquals(v.lines, hooks.parleys.singleOrNull()?.trace ?: emptyList(), "${v.name} trace")
-    return NegoRun(m, hooks, problems, waits)
+    return NegoRun(m, hooks, problems, waits, mapRun.songs)
 }

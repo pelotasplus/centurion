@@ -118,7 +118,8 @@ internal class NegoHooks(val captures: File? = null, val battle: String? = null)
     override suspend fun GameScheduler.landBattle(m: GameMachine, p: Int, legion: Int, enemy: Int): Boolean {
         calls += "landBattle($p,$legion,$enemy)"
         val b = battle ?: return false
-        return chainBattle(m, File(captures!!, b), p, legion, enemy, problems, { stateEquals(it) }, { copyState(it) })
+        val dir = requireNotNull(captures) { "battle \"$b\" requires captures dir" }
+        return chainBattle(m, File(dir, b), p, legion, enemy, problems, { stateEquals(it) }, { copyState(it) })
     }
 }
 
