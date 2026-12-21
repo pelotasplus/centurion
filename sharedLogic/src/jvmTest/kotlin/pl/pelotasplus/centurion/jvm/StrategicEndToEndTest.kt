@@ -20,16 +20,19 @@ import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.OvlDgroup
 import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.cstr
+import pl.pelotasplus.centurion.strategic.ALLIANCES
 import pl.pelotasplus.centurion.strategic.END_TURN_RECT
 import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.LEGION_SLOTS
 import pl.pelotasplus.centurion.strategic.MenuDesc
 import pl.pelotasplus.centurion.strategic.MapOutcome
+import pl.pelotasplus.centurion.strategic.NEGO_MENU
 import pl.pelotasplus.centurion.strategic.NONE
 import pl.pelotasplus.centurion.strategic.RecordingHooks
 import pl.pelotasplus.centurion.strategic.StrategicHooks
 import pl.pelotasplus.centurion.strategic.anchor
 import pl.pelotasplus.centurion.strategic.strategic
+import pl.pelotasplus.centurion.timing.GameScheduler
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -492,6 +495,162 @@ class StrategicEndToEndTest {
         assertEquals(treasury, st.treasury)
         assertEquals(c092 + 108, r.m.ds.dword(0xC092))
         assertEquals(emptyList(), h.calls)
+    }
+
+    /** Click inside 1-based item [item] of `NEGO_MENU` (`DS:4080`), then wait [after] ticks. */
+    private fun Script.negoItem(d: MenuDesc, item: Int, after: Int = 80) = apply {
+        val i = item - 1
+        click(d.x1 + d.boxX1(i) + 1, d.y1 + d.boxY1(i) + 1).wait(after)
+    }
+
+    /** Click for a `7CB2` parley prompt (inside the confined menu range `(8..103, 151..197)`), then wait 5 ticks. */
+    private fun Script.negoPrompt(d: MenuDesc) = click(d.x1 + d.boxX1(0) + 1, d.y1 + d.boxY1(0) + 1).wait(5)
+
+    private fun runAllianceFromMap(dir: File, before: DsImage): Pair<Run, NegoHooks> {
+        val d = MenuDesc(before, NEGO_MENU)
+        val s = Script()
+            .click(234, 90).wait(5)
+            .char('l').wait(5)
+            .char('m').wait(5)
+            .click(275, 87).wait(5)
+            .negoPrompt(d)
+            .negoItem(d, 2)
+            .negoItem(d, 1)
+            .negoItem(d, 3)
+            .negoItem(d, 1)
+            .negoPrompt(d)
+        val hooks = NegoHooks()
+        return replay(dir, BOOT + s.log, s.t, hooks = hooks, poke = { it.ds.copyState(before) }) to hooks
+    }
+
+    /**
+     * `armenia2` end to end from boot through MAIN, Pontus panel (`6CB8(8)`), `4065` Move, `382A(0)`, `Parley.talk`
+     * (8 RNG draws: 1 Pontus panel, 2 Armenia scenery, 5 leader lines). `6EFB` exits `6CB8(8)` with `494A(8)` after
+     * `382A`'s `494A(20)`, restoring range `0,0,137,B9` and warping the pointer to Pontus `(234,90)` (matching
+     * `armenia2-after.bin` `DS:B6/B8`).
+     */
+    @Test
+    fun allianceFromMap() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val before = capture("slice11/nego/armenia2-before.bin") ?: return
+        val after = capture("slice11/nego/armenia2-after.bin") ?: return
+        val (r, hooks) = runAllianceFromMap(dir, before)
+        val m = r.m
+        val v = NEGO_VECTORS.first { it.name == "armenia2" }
+        assertEquals(emptyList(), m.ds.stateEquals(after))
+        assertEquals(v.lines, hooks.parleys.single().trace)
+        assertEquals("ally", hooks.parleys.single().outcome)
+        assertEquals(anchor(m.ds, 8), m.pointer())
+        assertEquals(after.u16(0xB6) to after.u16(0xB8), m.pointer())
+        assertEquals(listOf(0, 0, 0x137, 0xB9), listOf(0xBC, 0xBE, 0xC0, 0xC2).map { m.ds.u16(it) })
+        assertTrue(m.cursor.visible)
+        assertEquals(InputContext.StrategicMap, m.context)
+        assertNull(r.outcome)
+    }
+
+    /**
+     * `queen-guards` end to end from boot through MAIN, Syria panel (`6CB8(6)`), `4065` Move, `382A(0)`, Cleopatra's
+     * banquet (song 8) and guards dismissal (`pause(144)` then prompt), back to the map (`494A` -> song 1, Q-MAP-03).
+     */
+    @Test
+    fun queenGuardsFromMap() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val before = capture("slice20/nego/queen2-before.bin") ?: return
+        val after = capture("slice20/nego/queen2-after.bin") ?: return
+        val d = MenuDesc(before, NEGO_MENU)
+        val s = Script()
+            .click(280, 119).wait(5)
+            .char('l').wait(5)
+            .char('m').wait(5)
+            .click(265, 171).wait(5)
+            .negoPrompt(d) // scouts
+            .negoItem(d, 1)
+            .negoItem(d, 1)
+            .negoItem(d, 3)
+            .negoItem(d, 1)
+            .negoPrompt(d) // alliance (62C9)
+            .negoPrompt(d) // banquet (6321)
+            .negoItem(d, 3, after = 80 + 150) // 72-tick talk pause + 144-tick guards pause (6391)
+            .negoPrompt(d) // guards (63A5)
+        val hooks = NegoHooks()
+        val r = replay(dir, BOOT + s.log, s.t, hooks = hooks, poke = { it.ds.copyState(before) })
+        val m = r.m
+        val v = NEGO_VECTORS.first { it.name == "queen-guards" }
+        assertEquals(emptyList(), m.ds.stateEquals(after))
+        val song8 = r.songs.indexOf(8)
+        assertTrue(song8 >= 0 && r.songs.drop(song8 + 1).contains(1), "expected song 8 then 1 in ${r.songs}")
+        assertEquals(v.lines, hooks.parleys.single().trace)
+        assertEquals("ally", hooks.parleys.single().outcome)
+        assertEquals(anchor(m.ds, 6), m.pointer())
+        assertEquals(after.u16(0xB6) to after.u16(0xB8), m.pointer())
+        assertEquals(listOf(0, 0, 0x137, 0xB9), listOf(0xBC, 0xBE, 0xC0, 0xC2).map { m.ds.u16(it) })
+        assertTrue(m.cursor.visible)
+        assertEquals(InputContext.StrategicMap, m.context)
+        assertNull(r.outcome)
+    }
+
+    /**
+     * Default `GameHooks.parley` with a recording `landBattle` returning the default false (no Plan 4 yet): Pontus ->
+     * Armenia, Aggressive -> Go to War (`landBattle(20,0,255)`). Legion 0 stays at Pontus with `+0E` 1, Armenia stays
+     * status 0, prestige/alliances/fleets unchanged, map and pointer range restored.
+     */
+    @Test
+    fun warWithDefaultHooks() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val before = capture("slice11/nego/armenia1-before.bin") ?: return
+        val d = MenuDesc(before, NEGO_MENU)
+        val s = Script()
+            .click(234, 90).wait(5)
+            .char('l').wait(5)
+            .char('m').wait(5)
+            .click(275, 87).wait(5)
+            .negoPrompt(d) // scouts
+            .negoItem(d, 3) // Aggressive -> state 7
+            .negoItem(d, 1) // Go to War -> landBattle(20,0,255)
+        val hooks = object : GameHooks() {
+            val calls = mutableListOf<String>()
+            override suspend fun GameScheduler.landBattle(m: GameMachine, p: Int, legion: Int, enemy: Int): Boolean {
+                calls += "landBattle($p,$legion,$enemy)"
+                return false
+            }
+        }
+        val r = replay(dir, BOOT + s.log, s.t, hooks = hooks, poke = { it.ds.copyState(before) })
+        val baseline = Script().move(234, 90).let { b ->
+            replay(dir, BOOT + b.log, b.t, hooks = GameHooks(), poke = { it.ds.copyState(before) })
+        }
+        val m = r.m
+        val st0 = GameState(before)
+        val st = GameState(m.ds)
+        assertEquals(listOf("landBattle(20,0,255)"), hooks.calls)
+        assertEquals(8, st.legionLoc(0))
+        assertEquals(1, st.legionStatus(0))
+        assertEquals(0, st.provinceStatus(20))
+        assertEquals(st0.prestige, st.prestige)
+        assertEquals(before.u16(ALLIANCES), m.ds.u16(ALLIANCES))
+        assertEquals((0 until 6).map { st0.fleetStatus(it) }, (0 until 6).map { st.fleetStatus(it) })
+        assertContentEquals(baseline.m.display.screen.pixels, m.display.screen.pixels)
+        assertEquals("238 BC", m.ds.cstr(0xAC60))
+        assertEquals(1, r.songs.last())
+        assertEquals(anchor(m.ds, 8), m.pointer())
+        assertEquals(listOf(0, 0, 0x137, 0xB9), listOf(0xBC, 0xBE, 0xC0, 0xC2).map { m.ds.u16(it) })
+        assertTrue(m.cursor.visible)
+        assertEquals(InputContext.StrategicMap, m.context)
+        assertNull(r.outcome)
+    }
+
+    /** [allianceFromMap] run twice: equal DS snapshot, framebuffer and songs. */
+    @Test
+    fun deterministicParley() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val before = capture("slice11/nego/armenia2-before.bin") ?: return
+        val after = capture("slice11/nego/armenia2-after.bin") ?: return
+        val (a, ha) = runAllianceFromMap(dir, before)
+        val (b, hb) = runAllianceFromMap(dir, before)
+        assertEquals(emptyList(), a.m.ds.stateEquals(after))
+        assertEquals(ha.parleys.single().trace, hb.parleys.single().trace)
+        assertEquals(a.m.snapshot(), b.m.snapshot())
+        assertContentEquals(a.m.display.screen.pixels, b.m.display.screen.pixels)
+        assertEquals(a.songs, b.songs)
     }
 
     private companion object {
