@@ -769,6 +769,96 @@ This file is the source of truth for tests and debug behaviour.
 - Tests: `LegionRulesTest.Q_LEGION_03_zeroManStrengthenNoCrash`
 - Status: decided
 
+## Sea Duel (Plan 4b)
+
+### Q-NAVAL-02 Sea pass rate (host timing)
+- Subsystem: naval battle pass loop (`ov5:B248..B417`)
+- Proof: `ov5:B248..B417` loops unthrottled with no wait between passes. Every gameplay rate is strictly PIT-tick-gated: movement `ov5:B811..B81D` (`elapsed(8i+2) > DS:93FE[speed]`), turning `ov5:C3E5..C3F6` (`elapsed(8i+3) > DS:9828[kind]`), oars `ov5:C434..C445` (`elapsed(8i+4) > DS:982C[kind]`), fire-pot cooldown `ov5:C868..C86F` (`elapsed(8i+5) > 0x90`), arrow step `ov5:C9C0..C9C6` (`elapsed(8i+1) > 8`), fire-pot step `ov5:CB33..CB39` (`elapsed(8i+1) > 6`), in-combat fleet rolls `ov5:B2F4..B321` (`elapsed(8) > DS:C386`), and redraw `ov5:B324..B365` (`elapsed(0) > 2`, which runs burning `ov5:B96A`→`CD4B` and grapple `ov5:BA7A`). `launchArrow` (`ov5:C92B..C952`) is deterministic (`DIST < 0x5A`, no `rand(8)`). Only `readPlayerInput` (`ov5:C366`), `launchArrow` trigger polling, and `aiThink` (`ov5:B6A0`, overwriting `POAR[0]` with fresh i.i.d. `rand(2)`/`rand(3)` sampled only every 72–144 ticks) run per pass without a tick gate. On VGA (`DS:9B26 == 2`), `017f:689F` copies 64 KB via `017f:0494` without waiting for vblank (`017f:84BB` is only at `017f:68BB` for `DS:9B26 == 4`)
+- Observed: Measured across all 16 unthrottled multi-pass recordings (excluding pauses `dt > 5` ticks): 8 long duels (`slice6/duel1..3`, `slice14/duel4..6`, `slice70`, `slice73`): logged `17,282 / 13,971 = 1.237` passes/tick (`0.97–1.57`), executed incl. missed pass stops `17,389 / 13,971 = 1.245` passes/tick (`0.98–1.58`); all 16 unthrottled captures (adding `slice21/cross*`, `slice30/*`, `slice43/*`, `slice44/disband`): logged `18,685 / 15,038 = 1.242` passes/tick, executed `18,791 / 15,038 = 1.250` passes/tick, range `0.81–1.79` passes/tick (`dt = 0` on 72.9%, `dt = 3` on 23.2% from VGA 64 KB redraw CPU cycles; `slice35/drive` was debugger-throttled to `0.32` passes/tick). Because zero probabilistic gameplay rates depend on pass rate, a player perceives no difference between `1.00` and `1.24` passes/tick (marginal AI oar odds are identical; polling latency differs by `< 14 ms`)
+- Test vector: `SeaDuelTest.Q_NAVAL_02_onePassPerPitTick` runs 14 ticks of live `seaDuel` from fixed seed `0x1B0F/0xE6F9` with a fire-pot launched on tick 0, asserting exact `ticks == 14`, exact `rng.state()` (14 single-pass `aiThink` steps), 4 redraws (ticks 3, 6, 9, 12), and 2 pot steps (ticks 7 and 14, `elapsed(9) > 6`): 2 passes/tick diverges `rng.state()` on tick 1 (double `aiThink` draws); 1 pass/2 ticks diverges `rng.state()` on tick 1 and shifts redraw/pot steps from ticks 3/7 to 4/8
+- Decision: deterministic-default
+- Rationale: choose 1 pass per virtual PIT tick (`nextTick()` once per pass), squarely inside the measured `0.81–1.79` passes/tick range without overfitting Spice86's emulator speed for zero visible gain; capture replay harness uses recorded `t` directly
+- Owner discussion: 2026-12-21, Recommend value adopted
+- Tests: `SeaDuelTest.Q_NAVAL_02_onePassPerPitTick`
+- Status: decided
+
+### Q-NAVAL-03 Zero-ship fleet divide-by-zero in `boardFleet` (`017f:3B77`) and `storm` (`017f:20F2`)
+- Subsystem: boarding (`017f:3B39..3BA0`) / storm random event (`017f:205E..2107`, Plan 3d ruling folded here)
+- Proof: `017f:3B6B..3B83`: `boardFleet` computes `menPerShip = ((4 * cav + inf) and 0xFFFF) / total` via `div word ptr [bp-2]` at `017f:3B77`, writing legion `+08` (cav), `+06` (inf), fleet `+0A`, and province `+08` (`manpower += cut` capped); does NOT write fleet `+09` or legion `+11/+0C/+0E` (caller `017f:393D..397B` writes those). `017f:20E3..20F5`: `storm` fits an embarked Roman legion (`+09 != 0xFF`) at `loc < 0x22` and computes `menPerShip` via `div word ptr [bp-8]` at `017f:20F2`, writing fleet ship counts `0..2`, legion `+08/+06`, and fleet `+0A`; does NOT write fleet `+08` (stays alive), fleet `+09`, legion `+00/+0C/+11` (not disbanded), or province manpower (cut men drown)
+- Observed: DOS `INT 00h` divide error crash; JVM throws `ArithmeticException: / by zero` when boarding a 0-ship fleet or when a storm leaves a fleet carrying a legion with 0 ships (`Q-FLEET-03`/debug/high `pct`; note `stormLoss(1, 100) == 2` wraps `1 - 2 = 0xFFFF`, whereas `2/0/0 + storm(100)` gives `left = 0`)
+- Test vector: (1) `boardFleet`: fleet 0 with `0/0/0` ships + Legion 0 (`4200` inf, `250` cav) in loc 24 (`maxManpower >= 4450`) → `fitLegion` cuts all 4450 to manpower, `inf = 0`, `cav = 0`, `menPerShip = 0`, fleet `+09` and legion `+11/+0C/+0E` untouched, no crash; control `1/0/0` ships, `300` inf, `50` cav → `(4*50 + 300) / 1 = 500 & 0xFF = 244` (proves u8 truncation on non-zero). (2) `storm`: fleet 0 at sea 30 with `0/0/0` ships + Legion 0 (`100` inf, `10` cav), `storm(15)` → `inf = 0`, `cav = 0`, `menPerShip = 0`, returns `0`; fleet with `2/0/0` ships + `storm(100)` (`stormLoss(2, 100) == 2`, `left = 0`) → `inf = 0`, `cav = 0`, `menPerShip = 0`, fleet status stays active and legion not disbanded, province manpower untouched, returns `2`
+- Decision: deterministic-default
+- Rationale: store `setMenPerShip(f, 0)` when `total == 0` (`3B77`) or `left == 0` (`20F2`) instead of dividing by zero, matching `Q-FLEET-03` and `Q-LEGION-03`
+- Owner discussion: 2026-12-21, Recommend value adopted
+- Tests: `LegionRulesTest.Q_NAVAL_03_boardZeroShipFleetNoCrash`, `RandomEventTest.Q_NAVAL_03_stormZeroShipsLeftNoCrash`
+- Status: decided
+
+### Q-NAVAL-04 Ram damage unsigned-byte underflow at oar 0 and signed-byte hull clamp
+- Subsystem: naval battle / ramming & HUD clamp (`ov5:CDEB..CE64`, `ov5:C728..C785`)
+- Proof: `ov5:CDEB..CDFC`: `dmg = (rand(16) + power * oar - 8) & 0xFF` (`sub cl, 8` at `ov5:CDF9`, stored `[bp-1]` at `ov5:CDFC`); `ov5:CDFF..CE0B` halves unsigned (`shr byte ptr [bp-1], 1` at `ov5:CE0B`) when parallel (`angle <= 2 || angle >= 14`). `ov5:CE11` subtracts `dmg` mod 256 (`sub [si-3c72h], al`), healing hull at oar 0 (`45 - 253 = 48`), while `ov5:CE21` draws `rand(dmg)` victim crew losses (`ov5:CE4C`/`CE5D` repeat on rammer when head-on `6..10`). `ov5:C728..C734` and `ov5:C773..C77F` (`cmp byte ptr [0C38Eh/F], 0; jg`) test hull as signed byte (`<= 0` → zeroes both hull and crew `DS:C37E`/`C380`)
+- Observed: Proven live in `captures/slice35/oar0` (`rammer 1 oar 0 angle 4 rand(16) 5 dmg 253: hulls 45,60 -> 48,60; crews 100,100 -> 0,100; bits 2`) and `captures/slice35/drive` (`rammer 0 oar 3 angle 7 rand(16) 13 dmg 20: hulls 45,17 -> 25,253 -> 0; crews 22,0 -> 6,0; bits 3`)
+- Test vector: (1) `oar = 0, power = 8, angle = 4, rand(16) = 5`: `dmg = 253`, target hull `45 -> 48` (healed, stays `48 > 0`), crew draws `rand(253)`. (2) Parallel `oar = 0, angle = 1, rand(16) = 5`: unsigned `shr` gives `253 >>> 1 = 126` (separates `shr` from signed `sar` → `-2`). (3) `hull = 17, dmg = 20` → `253` (`s8 = -3 <= 0` → hull `0` and crew `0`); `hull = 200, dmg = 10` → `190` (`s8 = -66 <= 0` → hull `0` and crew `0`, separates signed `<= 0` from unsigned `== 0`)
+- Decision: faithful
+- Rationale: original gameplay, RNG stream parity, and exact replay match on `slice35/oar0` and `slice35/drive`
+- Owner discussion: 2026-12-21, Recommend value adopted
+- Tests: `NavalSimTest.Q_NAVAL_04_ramOar0UnderflowHealsHullAndDrawsHighCrew`, `NavalSimTest.Q_NAVAL_04_ramParallelUsesUnsignedShr`, `NavalSimTest.Q_NAVAL_04_signedHullClampAtC71B`, `NavalReplayTest.Q_NAVAL_04_slice35Oar0Replay`, `NavalReplayTest.Q_NAVAL_04_slice35DriveReplay`
+- Status: decided
+
+### Q-NAVAL-05 Zero-ship fleet entering `ov5:B12A`
+- Subsystem: naval battle / setup & flagship pick (`ov5:BDAF..BDDF`, `ov5:C274..C30E`, `ov5:B174`, `ov5:B1DE`)
+- Proof: `ov5:BDAF..BDDF` only writes `DS:C37A` for ship kinds with `count != 0`; if `fleet[ai]` has `0/0/0` ships (reachable via `Q-FLEET-03` Marauding Fleet of a 0-man army), `DS:C37A` keeps stale data and `ov5:B174` (`dec word ptr [bx+110eh]`) wraps `0 -> 0xFFFF`. `ov5:C274..C30E`: if `fleet[player]` has `0/0/0` (`DI == 0 <= 1`, `jbe 0C307h` at `ov5:C2D4`), `ov5:C307` (`mov al, [bp+si-8]`) reads uninitialised stack byte `[bp-8]` and `ov5:B1DE` (`dec word ptr [bx+110eh]`) wraps `0 -> 0xFFFF`
+- Observed: Uninitialised stack read (`ov5:C307`), stale `DS:C37A`, and 16-bit ship count wrap `0 -> 65535` (inferred from listing; owner capture C-45)
+- Test vector: (1) `ai` (slot 6 Marauding Fleet) `0/0/0`, `player` `1/0/0`: no menu/intro/combat/box/wrap; enemy `+08 = 0xFF`, riding army cleared, `DS:C0FE += 1` (matching `ov5:B618` on outcome `2`), `DS:C0FC` unchanged, returns `2`. (2) `player` `0/0/0`, `ai` `1/0/0`: player `+08 = 0xFF`, riding legion disbanded (`017f:4816`), `DS:C0FE`/`C0FC` unchanged, returns `1`. (3) Both `0/0/0`: both `+08 = 0xFF`, `DS:C0FE`/`C0FC` unchanged, returns `3`
+- Decision: deterministic-default
+- Rationale: if either fleet has 0 total ships on entry, skip menu/intro/combat and run empty-fleet writeback (`ov5:B4C6..B55A`, plus `DS:C0FE += 1` on outcome `2`) only; avoids uninitialised stack reads and ship-count underflow
+- Owner discussion: 2026-12-21, Recommend value adopted
+- Tests: `NavalSetupTest.Q_NAVAL_05_zeroShipAiReturnsVictoryWithoutWrap`, `NavalSetupTest.Q_NAVAL_05_zeroShipPlayerReturnsDefeatWithoutStackRead`, `NavalSetupTest.Q_NAVAL_05_bothZeroShipsReturns3`, `NavalEndToEndTest.Q_NAVAL_05_zeroShipMaraudersFromMap`
+- Status: decided
+
+### Q-NAVAL-06 Both-sunk same ship kind skips enemy shark initialization
+- Subsystem: naval battle / sinking & sharks (`ov5:D6DD..D6E3`)
+- Proof: `ov5:D6C8..D6E3`: when `bits == 3` (`test byte ptr [bp+4], 2` and `[bp-8] != 0`) and `DS:C37B == DS:C37A` (`ov5:D6D4..D6DB`), `ov5:D6DD..D6E3` reuses Rome's sinking sheet handle (`[bp-6] = [bp-8]`) and executes `jmp 0D735h`, skipping `ov5:D6E5..D730` — which also initializes enemy shark `DS:AACA`/`AACE`/`AAC7` (`ov5:D714..D730`) from the enemy wreck rect (`DS:9932[kind[0]]`: `x = wreck.x1`, `y = if (wreck.y2 + 4 < 0xB9) wreck.y2 + 4 else wreck.y1 - 2`, frame = `1` at `ov5:D730`). Listing wins over `tools/naval.py:917-922` and chani L6198 (captured both-sunk duels had mixed kinds)
+- Observed: `DS:AAC6..AACF` are zero-initialised globals in `OVL0.OVL`; on the first same-kind both-sunk duel, enemy shark stays at `(0, 0)` frame `0`; on a later duel it keeps previous coordinates while both ships still sink and step (proven by listing; owner capture C-44)
+- Test vector: `bits == 3`, `ship[0] = (100, 80)`, `ship[1] = (200, 110)`, pre-seeded `AACA = 42, AACE = 55, AAC7 = 5`: with `C37A == C37B == 0` (`DS:9932[0] = (-28, -19, 19, 17)`), `AACA/AACE/AAC7` remain `(42, 55, 5)` while Rome's `AAC8/AACC/AAC6` (`ov5:D6A7..D6C7`) become `(172, 131, 0)`; with `C37A = 1` (`DS:9932[1] = (-27, -21, 21, 20)`), `C37B = 0`, `AACA/AACE/AAC7` become `(73, 104, 1)` (frame `1`, not `2`)
+- Decision: faithful
+- Rationale: deterministic in `DsImage` (zero-initialised static DS globals in `OVL0.OVL`); reproduces exact `ov5` disassembly
+- Owner discussion: 2026-12-21, Recommend value adopted
+- Tests: `NavalLifecycleTest.Q_NAVAL_06_sameKindBothSunkSkipsEnemySharkInit`
+- Status: decided
+
+### Q-NAVAL-07 Intro water DAC cycling never restored (`ov5:C18C` dead code) and exit on mouse OR key (`ov5:C11D`/`C172`)
+- Subsystem: naval battle / intro (`ov5:C105..C273`)
+- Proof: On VGA (`DS:9B26 == 2`), `ov5:C12B` calls `ov5:C1BB`: when unsigned 32-bit `now > [DS:9812..9815] + 4` (`ov5:C1BD..C1DB`), increments persistent phase bytes `DS:9816` (`0..5`, `ov5:C1DE..C1EC`) and `DS:9817` (`0..4`, `ov5:C1EE..C1FC`) and writes static RGB triples from `DS:9778..979B` (6) and `DS:979C..97B9` (5) to `DS:9762[2*((p1 + i) % 6)]` (`140..135`) and `DS:976E[2*((p2 + i) % 5)]` (`132, 103, 133, 191, 134`) via `017f:01B6` (`VgaDac.set`), matching `PaletteCycle.kt` (`CMAP[191] = (16, 20, 24)` differs from `DS:979C[3] = (20, 24, 28)`). Restore routine `ov5:C18C..C1BA` has zero callers (`ov5:C17C..C18B` exits via `017f:67B6`/`6837`/`19A0`). `DS:9812..9817` persist across duels. Listing wins over chani L5646: `ov5:C11D` (`[0B2h] != 0`) AND `ov5:C172..C17A` (`017f:03AA != 0`) exit intro on either mouse button or ASCII key
+- Observed: Palette tables 8 (`103, 191`), 15 (`GALLEYS`, all 11), and 25 (`139`) keep shifted static `DS:9778..97B9` RGBs until next `CMAP` reload; `ov5:C105` calls `017f:6887` immediately on entry (`ov5:C11B` → `C16F`) and draws `FLAG` frame `1` first on `elapsed(0) > 3` (`ov5:C12E..C16C`)
+- Test vector: At `now = 5` (`5 > 0 + 4`, initial `9816 = 0, 9817 = 0`): `9816 -> 1`, `9817 -> 1`, `DAC[140] = DS:9778[5] (32, 36, 36)`, `DAC[139..135] = DS:9778[0..4]`, `DAC[132] = DS:979C[4] (12, 20, 24)`, `DAC[134] = DS:979C[3] (20, 24, 28)` (separates static table from `CMAP[191] = (16, 20, 24)`), `DS:9812..9815 = 5`. At `now = 9`: unchanged; at `now = 10`: `9816 -> 2, 9817 -> 2`. Arrow key (`ascii = 0`) does not exit intro; any mouse button OR `' '` exits leaving modified DAC intact
+- Decision: faithful
+- Rationale: original intro visuals, persistent phase state, and click/key exit semantics
+- Owner discussion: 2026-12-21, Recommend value adopted
+- Tests: `NavalRendererTest.Q_NAVAL_07_waterCycleWritesStaticTableEvery5Ticks`, `NavalRendererTest.Q_NAVAL_07_waterCycleNotRestoredOnExit`, `SeaDuelTest.Q_NAVAL_07_introClickAndKeyExitAndWaterCycle`
+- Status: decided
+
+### Q-NAVAL-08 Deterministic `ov5` input, AI, edge, fleet-roll, and music oddities
+- Subsystem: naval battle / input, AI, edges, fleet rolls, music (`ov5:C366..C3D2`, `ov5:B7F0`, `ov5:B3B4`, `ov5:B493`, `ov5:B4AC`, `ov5:C44A..C4CF` + `017f:5D29`)
+- Proof: (1) `ov5:C3A5..C3CC` checks `'r'` (`0x72`) without `toUpper`, ignoring `'R'` (`0x52`); `Enter` (`0x0D`) and `'+'` (`0x2B`) set grapple timer `DS:C3AB = 20` (`ov5:C3BC`), while `Insert` (`0x10`) and `Space` (`0x20`) call `firePot(1)` (`ov5:C3C7`). (2) `ov5:C369..C39B`: in `DS:00A2`, Down (`4`) overwrites Up (`8`) and Right (`1`) overwrites Left (`2`); `ov5:C369` skips clearing `POAR[1]`/`PTURN[1]` when `DS:00A2 == 0`. (3) `ov5:B7F0` calls `BA7A(0)` for enemy grapple, but `DS:C3AA` is only ever zeroed (`ov5:BE80`) and never set non-zero, so the enemy never grapples. (4) When `edge == 12` (both ships outward), `ov5:B3B4` tests bit 4 (Tides) first; if answered No, `ov5:B493` checks `edge == 8` (`12 != 8`), so enemy hull `DS:C38E` is not zeroed and outcome is `4`. (5) `ov5:B4AC..B4B9` `do ... while (!fleetRoll())` always runs `>= 1` fleet roll when a flagship sank, even with 0 remaining ships (`captures/slice21/both-sunk`, `captures/slice32/sunk`). (6) `ov5:C44A..C4CF`: when `POAR == 0`, `ov5:C44E` (`jz 0C499h`) skips `mark(12)` (`ov5:C491`), calling `017f:5D29(song)`/`017f:5D20` every pass after cooldown; `017f:5D29` deduplicates via `DS:3EEE` (`017f:5D39 cmp [3EEE], al; jz 5D6D`)
+- Observed: All six verified in `centurion-listing.txt` and across the 34 runnable recordings; `017f:5D29` `DS:3EEE` dedup prevents music restart spam while coasting
+- Test vector: (1) `'R'` returns `0` (not retreat), `'r'` returns `4` (sets `edge = 4`, ends pass loop); `'+'` sets `C3AB = 20` (not `firePot`). (2) `A2 = 0x0C` → `POAR[1] = -1` (`0xFF`); `A2 = 0x03` → `PTURN[1] = 1`; `A2 = 0` preserves pending `POAR[1]`/`PTURN[1]`. (3) Close enemy with `better = true, dist = 40`: `C3AA == 0`, `grapple(0) == 0`. (4) `edge = 12` + Tides No → `hull[0] > 0`, 0 fleet rolls, outcome `4`. (5) `both-sunk` with 0 ships left → 1 fleet roll, outcome `3`. (6) Coasting at oar 2 for 10 ticks calls `MusicSink.play(14)` once (`DS:3EEE == 14`)
+- Decision: faithful
+- Rationale: all deterministic in-DS logic; preserves original controls, AI, outcomes, and audio deduplication across every capture
+- Owner discussion: 2026-12-21, Recommend value adopted
+- Tests: `NavalSimTest.Q_NAVAL_08_onlyLowercaseRRetreatsAndPlusGrapples`, `NavalSimTest.Q_NAVAL_08_opposingDirectionPrecedence`, `NavalSimTest.Q_NAVAL_08_enemyGrappleDeadWithZeroC3AA`, `NavalSimTest.Q_NAVAL_08_coastingOarsDoesNotSpamSong`, `NavalLifecycleTest.Q_NAVAL_08_edge12TidesNoSkipsEnemyFlightZero`, `NavalLifecycleTest.Q_NAVAL_08_bothSunkZeroShipsStillRunsOneFleetRoll`
+- Status: decided
+
+### Q-NAVAL-09 Asset load failure (`ov5:BF50`, `ov5:D698`, `ov5:D70A`) and non-VGA `GALLEYS.CBM` fallback (`ov5:BFC1..BFEC`)
+- Subsystem: naval battle / asset loading (`ov5:BF50..C0E1`, `ov5:D698`, `ov5:D70A`)
+- Proof: `ov5:BF50` (`ov5:BF67`, `ov5:BFB9`) returns `0` → `ov5:B14B..B14F` jumps to `ov5:B592` returning `0` on `MNAVAL`/`NAVL` load or `calloc` failure; `ov5:BFC1..BFEC` loads EGA `GALLEYS.CBM` when `DS:9B26 != 2`; `ov5:D698` and `ov5:D70A` show error box (`DS:9978`/`9995`) and jump to `ov5:D893`, skipping missing sink sprites
+- Observed: Depends on floppy I/O and DOS heap; EGA/Tandy fallback is out of scope per `design.md` Decision 8
+- Test vector: n/a (validated `MNAVAL`/`NAVL` archives never fail; VGA `GALLEYS.LZW` always used)
+- Decision: deterministic-default
+- Rationale: validated `MNAVAL`/`NAVL` loads and allocations never fail; VGA `GALLEYS.LZW` is always used, matching `Q-MAP-04`, `Q-PANEL-03`, and `Q-LAND-06`
+- Owner discussion: 2026-12-21, Recommend value adopted
+- Tests: none (no failure path modelled)
+- Status: decided
+
 ## Pending
 
 Stubs from design candidates. No decision yet; complete the entry with the owner before the subsystem is implemented.
@@ -796,11 +886,6 @@ Stubs from design candidates. No decision yet; complete the entry with the owner
 - Note: uninitialised state; candidate `deterministic-default` (Python oracle value)
 - Status: pending (Plan 4)
 
-#### Q-NAVAL-02 Sea pass rate
-- Subsystem: naval battle
-- Note: host timing; candidate `deterministic-default` (one sea pass per PIT tick)
-- Status: pending (Plan 4)
-
 #### Q-GALLERY-01 Pawing wait
 - Subsystem: race gallery (ov4:BF14)
 - Note: host timing; candidate `deterministic-default`
@@ -815,11 +900,6 @@ Stubs from design candidates. No decision yet; complete the entry with the owner
 - Subsystem: gallery
 - Note: host timing; candidate `deterministic-default`
 - Status: pending (Plan 4)
-
-#### Q-NAVAL-03 Boarding a fleet with no ships
-- Subsystem: boarding `3B39..3BA0`
-- Note: men per ship `(4·cav + inf) / Σships` divides by 0 when the fleet has no ships (`div [bp-2]` at `3B77`); the port divides too (JVM throws). Reachable once sea battles can empty a fleet
-- Status: pending (Plan 4 decides)
 
 ### Plan 5 (audio)
 

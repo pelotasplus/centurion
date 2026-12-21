@@ -53,7 +53,7 @@ tasks.withType<Test>().configureEach {
     }
     inputs.property("centurionReDir", centurionReDir)
     centurionReDir.get().takeIf { it.isNotBlank() }?.let {
-        inputs.files(listOf("slice3", "slice4", "slice5", "slice14", "slice15", "slice16", "slice17", "slice18", "slice19", "slice20", "slice22", "slice23", "slice24", "slice25", "slice26", "slice27", "slice28", "slice29", "slice66", "slice67", "slice71", "slice74", "slice78", "slice83").map { s -> "$it/captures/$s" }).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("centurionCaptures")
+        inputs.files(listOf("slice3", "slice4", "slice5", "slice6", "slice14", "slice15", "slice16", "slice17", "slice18", "slice19", "slice20", "slice21", "slice22", "slice23", "slice24", "slice25", "slice26", "slice27", "slice28", "slice29", "slice30", "slice31", "slice32", "slice35", "slice37", "slice42", "slice43", "slice44", "slice45", "slice48", "slice49", "slice66", "slice67", "slice70", "slice71", "slice73", "slice74", "slice78", "slice83").map { s -> "$it/captures/$s" }).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("centurionCaptures")
     }
     inputs.dir(goldenDir).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("golden")
     systemProperty("centurion.golden.dir", goldenDir.absolutePath)

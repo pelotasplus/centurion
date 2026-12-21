@@ -221,3 +221,46 @@ text-, and unit-level only, and the tests say so:
 - C-37: `--args k` (no-mouse battle): raw 320×200 shots + DS of `Choose Formation` / `Choose Tactic` (`5901` marks + lit item) and command bar keypad target editing (no-mouse battle pixel goldens; `slice27/28` logs are DS-only and `slice27/screens/23-k-tactic.png` is 320×240 stretched).
 - C-38: Live battle with sound enabled (`DS:3EE9 = 0xFF`): tick log across `ov2:E052..E079` (live confirmation of the 432-tick `0x1B0` fanfare wait `C2A6` → `C2A7`; code-read today).
 - C-39: Live battle with `> 17` units on one side (`ov2:C478`/`C581`), plus live `453B` Strengthen on a 0-man legion (live confirmation of `Q-LAND-03` deployment overflow and `Q-LEGION-03` divide-by-zero; proven by listing today).
+
+## Sea Duel (Plan 4b)
+
+Tests: `NavalGoldenTest` and `NavalEndToEndTest`. Run with `CENTURION_DATA_DIR=<game dir>`; DS cross-checks and captured naval
+state/index loading also need `CENTURION_RE_DIR=<RE repo>`. All 7 PNGs are byte copies of verified 320×200 captures (verified
+byte-identical with `cmp` and SHA-256): 2 are 8-bit sRGB RGBA with alpha 255 everywhere (`12-flagship-menu-raw.png`,
+`23-sea-tides-raw.png`, per Plan 3b/4a convention) and 5 are 8-bit sRGB RGB (`24-sea-grapple-vga.png`, `25-sea-burn-vga.png`,
+`01-sea-board-vga.png`, `02-sea-turn-vga.png`, `03-sea-sink-vga.png`). All 7 are accepted by `compareGolden` / `checkGoldenRect`
+and verified against `tools/panel.py` (`tools/proofs.py`).
+
+| golden | source | stop / seed | compared through |
+|---|---|---|---|
+| `sea-flagship` | raw shot `captures/slice16/screens/12-flagship-menu-raw.png` (copied byte for byte, 320×200 RGBA, alpha 255); DS `slice16/panels/flagship-menu.bin` | `DS:9750` flagship menu mode 2 (`ov5:C2E6..C2F8`, `tools/panel.py menu ... 9750 2`); rect `(110,70)-(210,130)` only (`6,161/6,161` pixels equal) | DAC |
+| `sea-tides` | raw shot `captures/slice17/screens/23-sea-tides-raw.png` (copied byte for byte, 320×200 RGBA, alpha 255); DS `slice17/panels/sea-tides.bin` | Tides `yesNo` box `DS:935A` (`ov5:B3BA..B3FB`, `tools/panel.py yesno ... 935A`); rect `(92,70)-(226,128)` only (`7,965/7,965` pixels equal) | DAC |
+| `sea-grapple` | raw shot `captures/slice17/screens/24-sea-grapple-vga.png` (copied byte for byte, 320×200 RGB); DS `slice17/panels/sea-grapple-before.bin` + `sea-grapple.bin` | Combat pass frame with grapple hook `BOMBS[58..65]` (`ov5:B32C..B365`, `BA7A`, `tools/panel.py sea ... --pass sea-grapple-before.bin`), full frame `64,000/64,000` pixels equal | DAC |
+| `sea-burn` | raw shot `captures/slice17/screens/25-sea-burn-vga.png` (copied byte for byte, 320×200 RGB); DS `slice17/panels/sea-burn-before.bin` + `sea-burn.bin` | Combat pass frame with burning enemy ship `BOMBS[48..50]` (`ov5:B96A`→`CD4B`, `DS:C3A0` poked to `0x28` the pass before, `tools/panel.py sea ... --pass sea-burn-before.bin`), full frame `64,000/64,000` pixels equal | DAC |
+| `sea-board` | raw shot `captures/slice18/screens/01-sea-board-vga.png` (copied byte for byte, 320×200 RGB); DS `slice18/panels/sea-board-before.bin` + `sea-board.bin` | Boarding frame with `SMOK[1]` at ship midpoint and no grapple hooks (`ov5:BC62`, `SI = 1`, `tools/panel.py sea ... --board 1 sea-board-before.bin`), full frame `64,000/64,000` pixels equal | DAC |
+| `sea-turn` | raw shot `captures/slice18/screens/02-sea-turn-vga.png` (copied byte for byte, 320×200 RGB); DS `slice18/panels/sea-turn.bin` | Wreck-turn frame (`ov5:D3F2`, `BP = 0xCB88`, `SI = 2`, survivor + turning wreck + `SMOK[2]`, `tools/panel.py sea ... --turn cb88 2`), full frame `64,000/64,000` pixels equal | DAC |
+| `sea-sink` | raw shot `captures/slice18/screens/03-sea-sink-vga.png` (copied byte for byte, 320×200 RGB); DS `slice18/panels/sea-sink-before.bin` + `sea-sink-before-vga.bin` + `sea-sink.bin` | Incremental sinking + shark frame (`ov5:D60C`, `BP = 0xCB88`, `SI = 9`, `tools/panel.py sea ... --sink sea-sink-before-vga.bin cb88 9 sea-sink-before.bin`), full frame `64,000/64,000` pixels equal | DAC |
+
+Raw 64,000-byte VGA index dumps without PNGs (never synthesized into PNGs; tested directly against `display.screen.pixels` at `64,000/64,000` palette indices in `NavalGoldenTest` when `CENTURION_RE_DIR` is set):
+
+- `captures/slice16/panels/duel-intro-vga.bin` + `duel-intro.bin` (`GALLEYS.LZW` + `FLAG` frame `1`, `tools/panel.py sea ... --intro 1`, `64,000/64,000` indices equal)
+- `captures/slice16/panels/duel-start-vga.bin` + `duel-start.bin` (initial sea frame `ov5:BEAE`, `tools/panel.py sea ... --start`, `64,000/64,000` indices equal)
+- `captures/slice16/panels/duel-pass-vga.bin` + `duel-pass.bin` (active duel pass `ov5:B32C`, `tools/panel.py sea ... --pass`, `64,000/64,000` indices equal)
+
+Uncaptured sea screens (no raw 320×200 PNG exists in the RE repo; verified via DS, text, and unit assertions until captured):
+- Final duel result boxes (`ov5:B59F..B695`: victory, defeat, both sunk, enemy flight, retreat)
+- Boarding outcome boxes (`ov5:BCD9..BD38`: Roman capture, enemy capture, both wiped)
+- 2-item flagship menu (`ov5:C274`, e.g. Trireme + Galleon only) and no-mouse (`--args k`, `DS:00BA == 0`) flagship menu (`5901` lit item) and Tides Yes/No box
+- Intro water DAC cycling live RGB (`ov5:C1BB`, `DS:9778..97B9` after `>= 5` ticks)
+- Both-sunk same-kind sinking frame (`ov5:D6DD..D6E3`, `C37A == C37B`, `Q-NAVAL-06`)
+- Mid-flight fire-pot (`BOMBS[0..31]` / splash `51..57`), mid-flight arrow volley (`BOMBS[32..47]`), and non-default HUD oar-message strips (`"STOPPED"`, `"CRUISING SPEED"`, `"ATTACK SPEED"`, `"RAMMING SPEED"`)
+
+Provenance gap (owner captures C-40..C-45, not yet archived in the RE repo). Until they are, the assertions they unblock are DS-,
+text-, and unit-level only, and the tests say so:
+
+- C-40: Raw 320×200 RGBA screenshots (matching `slice16/panels/duel-{intro,start,pass}.bin`) of the intro (`GALLEYS.LZW` + `FLAG` frame 1 + cycled water DAC RGBs after `>= 5` ticks), initial sea frame (`BEAE`), and active duel pass (`B32C`).
+- C-41: Raw 320×200 shots + DS of final duel result boxes (`ov5:B59F..B695`: victory, defeat, both sunk, enemy flight, retreat) and boarding outcome boxes (`ov5:BCD9..BD38`: Roman capture, enemy capture, both wiped).
+- C-42: Raw 320×200 shots + DS of a 2-item flagship menu (`ov5:C274`, e.g. Trireme + Galleon only) and `--args k` (no-mouse, `DS:00BA == 0`) flagship menu (`5901` lit item) + Tides Yes/No box.
+- C-43: Raw 320×200 shots + DS of mid-flight fire-pot (`BOMBS[0..31]` / splash `51..57`), mid-flight arrow volley (`BOMBS[32..47]`), and HUD oar-speed strings (`"STOPPED"`, `"CRUISING SPEED"`, `"ATTACK SPEED"`, `"RAMMING SPEED"`).
+- C-44: Live both-sunk duel where both flagships have the same ship kind (`C37A == C37B`, e.g. both Triremes), capturing DS + raw 320×200 sinking frame (`ov5:D6DD..D6E3`, live confirmation of `Q-NAVAL-06`).
+- C-45: Live sea duel with a 0-ship Marauding Fleet (`Q-FLEET-03`) or 0-ship Roman fleet entering `ov5:B12A`, plus live `017f:3B77` / `017f:20F2` zero-ship boarding/storm (live confirmation of `Q-NAVAL-03` and `Q-NAVAL-05`).
