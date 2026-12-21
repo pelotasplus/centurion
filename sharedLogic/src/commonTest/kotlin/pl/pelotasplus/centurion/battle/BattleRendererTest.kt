@@ -244,7 +244,7 @@ class BattleRendererTest {
         assertEquals(listOf(0 to 0, 1 to 0, 2 to 1, 3 to 1), line(0, 0, 3, 1))
         // Steep slope (|dx| < |dy|): steps y every iteration, e = 2*1 - 3 = -1
         assertEquals(listOf(0 to 0, 0 to 1, 1 to 2, 1 to 3), line(0, 0, 1, 3))
-        // Tie check (|dx| == |dy| == 2, negative x): confirms exact y-stepping with e = 2*2 - 2 = 2 >= 0
+        // Negative-x diagonal (|dx| == |dy| == 2, sx = -1, sy = +1)
         assertEquals(listOf(2 to 0, 1 to 1, 0 to 2), line(2, 0, 0, 2))
 
         // Midpoint circle walkCircle(10, 10, 4) exact point set & axis deduplication (017f:98BC).

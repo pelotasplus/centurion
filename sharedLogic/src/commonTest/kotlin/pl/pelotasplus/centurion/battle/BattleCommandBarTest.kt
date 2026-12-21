@@ -816,4 +816,51 @@ class BattleCommandBarTest {
             assertTrue(done)
         }
     }
+
+    @Test
+    fun middleMouseButtonYieldsWithoutHangingInBothLoops() {
+        val (m, sim, assets) = battleMachine()
+        placeUnit(m.ds, 1, side = 0, type = INF, x = 20, y = 26, state = STATE_ORDERS, order1 = 0xC5)
+        placeUnit(m.ds, 2, side = 0, type = GEN, x = 22, y = 28)
+        placeUnit(m.ds, 3, side = 1, type = INF, x = 20, y = 16)
+        val (ux, uy) = screenPixelForCell(20, 26)
+
+        var done = false
+        openBarWithClick(m, sim, assets) { done = true }
+
+        // 1. Inside commandBarTurn: middle mouse button (DS:00B2 == 4) must yield per tick without hanging,
+        //    and subsequent valid click on unit 1 still enters selectAndOrderUnit.
+        m.post(GameAction.PointerButton(3, true))
+        repeat(3) { m.tick() }
+        m.post(GameAction.PointerButton(3, false))
+        repeat(2) { m.tick() }
+        assertFalse(done)
+
+        m.post(GameAction.PointerMove(ux, uy))
+        m.post(GameAction.PointerButton(1, true))
+        m.post(GameAction.PointerButton(1, false))
+        repeat(6) { m.tick() }
+        assertFalse(done)
+        assertEquals("500 Infantry", m.ds.cstr(MESSAGE))
+
+        // 2. Inside selectAndOrderUnit: middle mouse button (DS:00B2 == 4) must yield per tick without hanging,
+        //    and subsequent valid 'm' hotkey still releases cohort 1.
+        m.post(GameAction.PointerButton(3, true))
+        repeat(3) { m.tick() }
+        m.post(GameAction.PointerButton(3, false))
+        repeat(2) { m.tick() }
+        assertFalse(done)
+
+        m.post(GameAction.Char('m'.code))
+        repeat(4) { m.tick() }
+        assertEquals("Release Cohort I", m.ds.cstr(MESSAGE))
+        m.post(GameAction.PointerButton(1, true))
+        m.post(GameAction.PointerButton(1, false))
+        repeat(6) { m.tick() }
+        assertEquals(STATE_RELEASED, m.ds.unitState(1))
+
+        m.post(GameAction.Char('d'.code))
+        runTicks(m, 10) { done }
+        assertTrue(done)
+    }
 }

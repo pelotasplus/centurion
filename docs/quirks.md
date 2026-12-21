@@ -715,8 +715,8 @@ This file is the source of truth for tests and debug behaviour.
 - Status: decided
 
 ### Q-LAND-03 Ghost / stale slots & deployment overflow in `ov2`: ended army (`DFAA`), slot 17 & >17 unplaced units (`C478`), `TACTICS.LZW` OOB read (`C59B`)
-- Subsystem: land battle / entry & deployment (`ov2:DFAA`, `C478`, `C583`)
-- Proof: `ov2:DFAA..DFB9`: if `C2A0 == 0` after `DF31..DFA8` (music stopped, `C28C` set, `C0F8 += 1`, army copied to `C29A..C2A5`), returns `0xFFFF` (win) with no battle/writeback/`C0FA` (cf. `Q-TURN-06`); `ov2:C478..C50F`: formation has 17 slots (`0..16`), `cmp [bp-10h], 11h; ja` lets slot 17 read `rec + 0x24` (Rome's base pair) as a slot, and units past 17 stay unplaced at `(0,0)` with `+0x06 = 0x80` (`state` then set to `1` at `C56A`); `ov2:C583..C59B` indexes `TACTICS.LZW[off + tmp]`, which reads past 629 bytes for unplaced `tmp = 0x80` on high offsets or slot 17 on `0x264`
+- Subsystem: land battle / entry & deployment (`ov2:DFAA`, `C478`, `C581`)
+- Proof: `ov2:DFAA..DFB9`: if `C2A0 == 0` after `DF31..DFA8` (music stopped, `C28C` set, `C0F8 += 1`, army copied to `C29A..C2A5`), returns `0xFFFF` (win) with no battle/writeback/`C0FA` (cf. `Q-TURN-06`); `ov2:C478..C50F`: formation has 17 slots (`0..16`), `cmp [bp-10h], 11h; ja` lets slot 17 read `rec + 0x24` (Rome's base pair) as a slot, and units past 17 stay unplaced at `(0,0)` with `+0x06 = 0x80` (`state` then set to `1` at `C56A`); `ov2:C581..C59B` indexes `TACTICS.LZW[off + tmp]`, which reads past 629 bytes for unplaced `tmp = 0x80` on high offsets or slot 17 on `0x264`
 - Observed: Ended army counts as a won battle (`C0F8 += 1`, `C0FA` unchanged); 18th non-cav unit deploys at `base + base`; 19th+ unit stays off-grid at `(0,0)` and its `C525` order read spills past `TACTICS.LZW` into DOS heap
 - Test vector: Ended army `C2A0 == 0` → returns `true`, `C0F8 += 1`, `C0FA` unchanged, 0 ticks; 19 infantry units → unit 18 reads `rec + 0x24`, unit 19 stays `(0,0)` off-grid; `TacticsTable.order(0x264, 17)` and `order(0x242, 0x80)` return `0x80`
 - Decision: deterministic-default
@@ -747,9 +747,9 @@ This file is the source of truth for tests and debug behaviour.
 - Tests: `BattleSetupTest.Q_LAND_05_formationBucketOverflow`, `BattleSimTest.Q_LAND_05_generalMenWrap`, `BattleSimTest.Q_LAND_05_c29aProvinceWriteback`, `BattleReportTest.Q_LAND_05_reportOmitsElephantsFromSurvivors`
 - Status: decided
 
-### Q-LAND-06 `ov2:BB97` / `BE3C` / `DFEE` asset load or heap `calloc` failure returns defeat or falls back to non-VGA `BB1`/`BB2.CBM`
+### Q-LAND-06 `ov2:BB97` / `BE3C` / `DFEE` asset load or heap `calloc` failure: defeat, skipped setup, or non-VGA `BB1`/`BB2.CBM` fallback
 - Subsystem: land battle / asset loading (`ov2:BB97`, `BE3C`, `DFEE`)
-- Proof: `ov2:DFEE`, `BEB6`, `BF21`, `BD15..BD2A` (non-VGA `BB1`/`BB2.CBM` fallback on load failure or `DS:9B26 != 2`); chani L2746–2753, L2908
+- Proof: `ov2:BEB6` / `BF21` return `0` from `BE3C` → `ov2:DFFD` returns defeat (`0`); `ov2:DFEC..DFEE` (`or ax, ax; jz 0e000h`) on grid `calloc` failure skips `BE3C` setup and jumps directly into `ov2:E000` with `C2AE == 0`; `ov2:BD15..BD2A` falls back to non-VGA `BB1`/`BB2.CBM` on load failure or `DS:9B26 != 2`; chani L2746–2753, L2908
 - Observed: Depends on floppy I/O and DOS conventional heap; `BB1`/`BB2.CBM` are EGA/Tandy fallbacks (out of scope per `design.md` Decision 8)
 - Test vector: n/a (validated `BATL` archive and fixed high-DS scratch never fail)
 - Decision: deterministic-default
@@ -760,7 +760,7 @@ This file is the source of truth for tests and debug behaviour.
 
 ### Q-LEGION-03 Strengthen (`017f:453B` / `46C3`) on a 0-man legion with 0 men added divides by `(cur + added) == 0`
 - Subsystem: Strengthen `453B`
-- Proof: `017f:4689..46C9`: `add ax, [bp-4]` (`cur + added`), `call 0A048` (`div cx` at `A05C` with `cx == 0`); `LegionRules.kt:138` currently divides and throws `ArithmeticException`
+- Proof: `017f:4689..46C9`: `add ax, [bp-4]` (`cur + added`), `call 0A048` (`div cx` at `A05C` with `cx == 0`); guarded in `LegionRules.kt`
 - Observed: DOS divide error crash (`INT 00h`) if an alive legion with 0 infantry & 0 cavalry is strengthened when `manpower == 0` or `treasury == 0` (reachable via debug edits or zero-ship boarding `Q-NAVAL-03`; note `ov2:E3C1` disbands 0-man legions on defeat)
 - Test vector: Alive legion (`type = 0`, `inf = 0`, `cav = 0`, `courage = 60`) strengthened in province with `manpower = 0` (or `treasury = 0`): `strengthenLegion` returns `true`, `courage` stays `60`, `inf/cav/treasury/status` unchanged, no crash
 - Decision: deterministic-default

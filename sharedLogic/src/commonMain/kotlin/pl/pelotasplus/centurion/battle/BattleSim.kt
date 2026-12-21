@@ -564,17 +564,6 @@ class BattleSim(val ds: DsImage, var tick: Int = 0) {
         }
     }
 
-    /** `ov2:BA2C`: zeroes `DS:A928` and clears offsets `+0..+1, +4, +5` of all 36 draw records. */
-    private fun clearDrawList() {
-        ds.w16(DRAW_COUNT, 0)
-        for (k in 0 until 36) {
-            val rec = DRAW_RECORDS + 6 * k
-            ds.w16(rec + 0, 0)
-            ds.w8(rec + 4, 0)
-            ds.w8(rec + 5, 0)
-        }
-    }
-
     // ------------------------------------------------------------------ combat & morale
 
     /** `ov2:B7BE`: effective morale `(morale + max(charisma - |dx| - |dy|, 0)) & 0xFF` for Roman units with living commander. */
@@ -1092,7 +1081,7 @@ class BattleSim(val ds: DsImage, var tick: Int = 0) {
 
     /** Top half of `ov2:E07D..E128`: clears draw list, snapshots `pending`, steps all units, and applies `casualties`. */
     fun stepUnitsAndCasualties(rng: Rng) {
-        clearDrawList()
+        clearDrawList(ds)
         val count = ds.battleUnitCount()
         for (i in 1 until count) {
             ds.w16(ds.pendingAddr(i), ds.unitMen(i))

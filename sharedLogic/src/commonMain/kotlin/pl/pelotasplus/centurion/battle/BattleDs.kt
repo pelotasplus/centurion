@@ -85,6 +85,9 @@ internal const val BAR_RECTS = 0x748E
 /** Command bar 4 button label pointers (u16×4; `ov2:D93B`). */
 internal const val BAR_LABELS = 0x74AE
 
+/** Pointer to `" Cohort"` string (u16 ptr; `ov2:D821`, `DD1B`). */
+internal const val COHORT_PTR = 0x74BA
+
 /** 12 `(dx, dy)` signed-byte pairs searched by `ov2:D2DD` (`nearestUnit`). */
 internal const val NEARBY_OFFSETS = 0x74BC
 

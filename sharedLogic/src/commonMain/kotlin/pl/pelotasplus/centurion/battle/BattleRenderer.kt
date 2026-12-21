@@ -19,7 +19,6 @@ import pl.pelotasplus.centurion.text.TextLayout
 import kotlin.math.abs
 
 // ov2:DC72 unit-panel DS string/pointer addresses (verified against centurion-listing.txt & OVL0 DGROUP).
-private const val COHORT_SUFFIX_PTR = 0x74BA   // u16 ptr -> " Cohort"
 private const val UNIT_SUFFIX_STR = 0x751A     // direct cstr " Unit"
 private const val PANICKED_STR = 0x7520        // direct cstr "Panicked"
 private const val CHARISMA_STR = 0x7529        // direct cstr "\nCharisma:"
@@ -371,7 +370,7 @@ fun drawUnitPanel(gfx: Gfx, unitIndex: Int) {
         gfx.bevel(x, 0x18, x + 0x46, 0x40, panelColour)
 
         val title = romanNumeral(ds, unitIndex) +
-            if (enemy) ds.cstr(UNIT_SUFFIX_STR) else ds.cstr(ds.u16(COHORT_SUFFIX_PTR))
+            if (enemy) ds.cstr(UNIT_SUFFIX_STR) else ds.cstr(ds.u16(COHORT_PTR))
         ds.strcpy(MESSAGE, title)
         ds.w16(TEXT_COLOUR, 0x0F)
         gfx.text(title, x + 5, 0x1D)

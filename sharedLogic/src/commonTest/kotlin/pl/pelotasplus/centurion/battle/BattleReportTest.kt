@@ -301,12 +301,12 @@ class BattleReportTest {
         gs.setLegionCourage(0, 60)
         gs.setCommander(0, 3)
 
-        // Enemy province 9 (Asia / Antiochus): starts with 100 inf + 0 cav + 20 elephants = 120 men.
+        // Enemy province 9 (Asia / Antiochus): starts with 100 inf + 0 cav + 25 elephants = 125 men.
         ds.w16(BATTLE_ENEMY, 9)
         ds.w16(BATTLE_ENEMY + 2, 0)   // cav
         ds.w16(BATTLE_ENEMY + 4, 100) // inf
         ds.w16(BATTLE_ENEMY + 6, 1)   // active
-        ds.w8(BATTLE_ENEMY + 8, 20)   // elephants
+        ds.w8(BATTLE_ENEMY + 8, 25)   // elephants
         ds.w16(GameState.PROVINCES + 32 * 9 + 0x0A, 500) // maxManpower
         ds.w8(ENEMY_FORMATION, 1)
         ds.w8(ENEMY_TACTIC, 2)
@@ -317,8 +317,8 @@ class BattleReportTest {
         // End-of-battle units:
         // Unit 1: Roman infantry 180 men (standing -> win = true)
         // Unit 2: Roman cavalry 40 men
-        // Unit 3: Enemy infantry 80 men
-        // Unit 4: Enemy elephants 15 men (omitted from Survivors, counted in Casualties!)
+        // Unit 3: Enemy infantry 85 men
+        // Unit 4: Enemy elephants 20 men (omitted from Survivors: "85" vs "105", counted in Casualties!)
         fun setUnit(idx: Int, men: Int, type: Int, side: Int, state: Int) {
             val p = ds.unitAddr(idx)
             ds.w16(p + U_MEN, men)
@@ -329,17 +329,17 @@ class BattleReportTest {
         ds.w16(BATTLE_COUNT, 5)
         setUnit(1, men = 180, type = INF, side = 0, state = STATE_ORDERS)
         setUnit(2, men = 40, type = CAV, side = 0, state = STATE_ORDERS)
-        setUnit(3, men = 80, type = INF, side = 1, state = STATE_PANICKED)
-        setUnit(4, men = 15, type = ELE, side = 1, state = STATE_PANICKED)
+        setUnit(3, men = 85, type = INF, side = 1, state = STATE_PANICKED)
+        setUnit(4, men = 20, type = ELE, side = 1, state = STATE_PANICKED)
 
         val sim = BattleSim(ds)
         val result = sim.writeback(province = 9, legion = 0, enemy = NONE)
         assertTrue(result.win)
         assertEquals(30, result.romanCasualties)   // 250 - 220
         assertEquals(220, result.romanSurvivors)   // 180 + 40
-        assertEquals(25, result.enemyCasualties)   // 120 - (80 + 0 + 15) = 25 (includes 5 lost elephants)
-        assertEquals(80, result.enemySurvivors)    // Q-LAND-05: 80 + 0 (15 surviving elephants omitted!)
-        assertEquals(15, result.enemyElephantsLeft)
+        assertEquals(20, result.enemyCasualties)   // 125 - (85 + 0 + 20) = 20 (includes 5 lost elephants)
+        assertEquals(85, result.enemySurvivors)    // Q-LAND-05: 85 + 0 (20 surviving elephants omitted -> "85", not "105")
+        assertEquals(20, result.enemyElephantsLeft)
 
         val display = Display()
         display.screen.clear(3) // distinct background outside the bevel box
@@ -374,10 +374,10 @@ class BattleReportTest {
         assertEquals(0, display.screen.get(0x78 - 5, 0x8A))  // '0'
         assertEquals(7, display.screen.get(0x78, 0x8A))
 
-        // Enemy casualties "25" (width 10) left-aligned at x = 0xC4 (196), y = 0x8A -> x = 196, 201.
+        // Enemy casualties "20" (width 10) left-aligned at x = 0xC4 (196), y = 0x8A -> x = 196, 201.
         assertEquals(7, display.screen.get(0xC4 - 5, 0x8A))
         assertEquals(0, display.screen.get(0xC4, 0x8A))      // '2'
-        assertEquals(0, display.screen.get(0xC4 + 5, 0x8A))  // '5'
+        assertEquals(0, display.screen.get(0xC4 + 5, 0x8A))  // '0'
         assertEquals(7, display.screen.get(0xC4 + 10, 0x8A))
 
         // Roman survivors "220" (width 15) right-aligned at x = 0x78, y = 0x95 (149) -> x = 105, 110, 115.
@@ -387,11 +387,11 @@ class BattleReportTest {
         assertEquals(0, display.screen.get(0x78 - 5, 0x95))  // '0'
         assertEquals(7, display.screen.get(0x78, 0x95))
 
-        // Enemy survivors "80" (2 digits, elephants omitted) left-aligned at x = 0xC4, y = 0x95 -> x = 196, 201.
+        // Enemy survivors "85" (2 digits, elephants omitted — "105" would ink a 3rd digit at 0xC4 + 10).
         assertEquals(7, display.screen.get(0xC4 - 5, 0x95))
         assertEquals(0, display.screen.get(0xC4, 0x95))      // '8'
-        assertEquals(0, display.screen.get(0xC4 + 5, 0x95))  // '0'
-        assertEquals(7, display.screen.get(0xC4 + 10, 0x95))
+        assertEquals(0, display.screen.get(0xC4 + 5, 0x95))  // '5'
+        assertEquals(7, display.screen.get(0xC4 + 10, 0x95)) // no 3rd digit!
 
         // Verify minW uses DS:[7AD4]'s first line ONLY (stops at '\n', matching 017f:8C58).
         val wideFirstLineAddr = 0x3800
@@ -404,5 +404,17 @@ class BattleReportTest {
         assertEquals(0x0F, display.screen.get(2, y1))
         assertEquals(0x0F, display.screen.get(316, y1))
         assertEquals(3, display.screen.get(317, y1))
+
+        // Short first line + wide second line must keep the normal narrower box width (proving .substringBefore('\n')).
+        val shortFirstLineAddr = 0x3880
+        ds.strcpy(shortFirstLineAddr, "short\n" + "W".repeat(60))
+        ds.w16(0x7AD4, shortFirstLineAddr)
+        display.screen.clear(3)
+        drawBattleReport(gfx, ds, legion = 0, result = result)
+        assertEquals(3, display.screen.get(2, y1))
+        assertEquals(3, display.screen.get(x1 - 1, y1))
+        assertEquals(0x0F, display.screen.get(x1, y1))
+        assertEquals(0x0F, display.screen.get(x2, y1))
+        assertEquals(3, display.screen.get(x2 + 1, y1))
     }
 }

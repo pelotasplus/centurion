@@ -233,7 +233,7 @@ class BattleEndToEndTest {
         mw.click(160, 100)
         // Dismiss "revolt fails" / province holds box after returning from battle.
         mw.tickUntil(100, "revolt holds box") {
-            mw.context == InputContext.StrategicMap && !mw.cursor.visible && mw.ds.cstr(MESSAGE).contains("Alpes")
+            mw.context == InputContext.StrategicMap && !mw.cursor.visible && mw.ds.cstr(MESSAGE).contains("Fails!")
         }
         mw.click(160, 100)
         mw.tickUntil(100, "back on StrategicMap after revolt win") {
@@ -268,7 +268,7 @@ class BattleEndToEndTest {
         ml.click(160, 100)
         // Dismiss "province lost" box in EndTurn.revolt.
         ml.tickUntil(100, "province lost box") {
-            ml.context == InputContext.StrategicMap && !ml.cursor.visible && ml.ds.cstr(MESSAGE).contains("Alpes")
+            ml.context == InputContext.StrategicMap && !ml.cursor.visible && ml.ds.cstr(MESSAGE).contains("Rebellious citizens")
         }
         ml.click(160, 100)
         ml.tickUntil(100, "back on StrategicMap after revolt loss") {

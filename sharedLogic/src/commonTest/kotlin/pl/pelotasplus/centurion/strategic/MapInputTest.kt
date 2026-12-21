@@ -1,6 +1,7 @@
 package pl.pelotasplus.centurion.strategic
 
 import pl.pelotasplus.centurion.boot.SyntheticBoot
+import pl.pelotasplus.centurion.boot.waitKey
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.input.ScanCodes
@@ -346,6 +347,8 @@ class MapInputTest {
         val m = machine()
         m.gfx.targetBack()
         m.display.back.set(17, 23, 0x42)
+        m.gfx.targetScreen()
+        assertSame(m.display.screen, m.display.target)
         m.gfx.presentBack()
         assertEquals(0x42, m.display.screen.get(17, 23))
         assertSame(m.display.back, m.display.target)

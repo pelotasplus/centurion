@@ -28,11 +28,6 @@ class BattleAssets(
     }
 
     companion object {
-        private const val BATTLE_TERRAIN = 0xA926
-        private const val BATTLE_SONGS = 0xC2A6
-        private const val REMAP_TABLE = 0x7252
-        private const val ENEMY_COLOURS = 0x7262
-
         /** `ov2:BC9B..BCB5`: barbarian nations (`11..14` and `23..26`). */
         fun isBarbarian(nation: Int): Boolean = nation in 11..14 || nation in 23..26
 

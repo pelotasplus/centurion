@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.battle
 
+import pl.pelotasplus.centurion.boot.waitKey
 import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.nextTick
@@ -18,14 +19,12 @@ import pl.pelotasplus.centurion.strategic.strcpy
 import pl.pelotasplus.centurion.strategic.toUpper
 import pl.pelotasplus.centurion.strategic.waitClick
 import pl.pelotasplus.centurion.strategic.waitInput
-import pl.pelotasplus.centurion.strategic.waitKey
 import pl.pelotasplus.centurion.strategic.waitRelease
 import pl.pelotasplus.centurion.timing.GameScheduler
 
 // ov2:D21E..D84D command-bar message string/pointer addresses in OVL0 DGROUP.
 private const val RELEASE_PTR = 0x74B6      // u16 ptr -> "Release"
 private const val THE_LEGION_PTR = 0x74B8   // u16 ptr -> " The Legion!"
-private const val COHORT_PTR = 0x74BA       // u16 ptr -> " Cohort"
 private const val RETREAT_ALL_STR = 0x74D4  // direct cstr "Run Away!\nRun Away!"
 private const val RUN_AWAY_STR = 0x74E8     // direct cstr "Run Away!"
 private const val SPACE_STR = 0x74F2        // direct cstr " "
@@ -152,6 +151,7 @@ internal suspend fun GameScheduler.commandBarTurn(m: GameMachine, sim: BattleSim
                 gotInput = true
             }
         }
+        if (!gotInput) nextTick()
     }
 
     when (hitCommandBar(ds)) {
@@ -233,6 +233,7 @@ internal suspend fun GameScheduler.selectAndOrderUnit(m: GameMachine, sim: Battl
                 gotInput = true
             }
         }
+        if (!gotInput) nextTick()
     }
 
     var (tx, ty) = screenToBattleCell(ds.s16(MouseDriver.POS_X), ds.s16(MouseDriver.POS_Y))

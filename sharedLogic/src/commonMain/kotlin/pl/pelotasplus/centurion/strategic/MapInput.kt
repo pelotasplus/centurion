@@ -67,15 +67,6 @@ suspend fun GameScheduler.waitSinceMark0(m: GameMachine, ticks: Int) {
     while (m.timer.now < target) nextTick()
 }
 
-/** `017f:358A`: waits on `03AA` until a non-zero key arrives, yielding one tick per pass. */
-suspend fun GameScheduler.waitKey(m: GameMachine): Int {
-    while (true) {
-        val k = m.keyboard.read()
-        if (k != 0) return k
-        nextTick()
-    }
-}
-
 /** `017f:35DB`. */
 suspend fun GameScheduler.waitRelease(m: GameMachine) {
     while (m.ds.u16(MouseDriver.BUTTONS) != 0) {
