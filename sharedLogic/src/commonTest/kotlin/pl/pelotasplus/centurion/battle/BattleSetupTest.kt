@@ -176,6 +176,25 @@ class BattleSetupTest {
             }
             assertEquals(ds.battleUnitCount(), idx)
         }
+
+        // Upper cohort cap of 500: at diff=3 (COHORT_MIN=200), 7200/12 = 600 -> clamped to 500 (15 cohorts)
+        val capDs = baseDs()
+        capDs.w8(LEVELS, 3)
+        val legAddr = GameState.LEGIONS
+        capDs.w16(legAddr + 0x06, 7200)
+        capDs.w16(legAddr + 0x08, 0)
+        capDs.w8(legAddr + 0x0B, 60)
+        val capSim = BattleSim(capDs)
+        capSim.buildRoster(0)
+        // 15 Roman inf + 1 Roman gen = 16 Roman units; first 14 cohorts have 500 men, 15th has 200
+        assertEquals(16, capDs.u16(ROMAN_UNITS_COUNT))
+        for (u in 1..14) assertEquals(500, capDs.unitMen(u), "capped cohort $u")
+        assertEquals(200, capDs.unitMen(15))
+
+        // addUnits signed 16-bit total: 0x8000 (-32768) creates 0 units
+        capDs.w16(NEXT_UNIT_ID, 1)
+        capSim.addUnits(0x8000, 500, INF, 3, 0, 70)
+        assertEquals(1, capDs.u16(NEXT_UNIT_ID))
     }
 
     @Test
@@ -386,7 +405,7 @@ class BattleSetupTest {
         ds.w16(BATTLE_PENDING, HEAP_PENDING)
         ds.w16(BATTLE_COUNT, 4)
 
-        // Unit 1: Roman elephant-sized or general (GEN: W=1, D=2) at (20, 20), facing 3 -> ex=1, ey=2
+        // Unit 1: Roman general (GEN: W=1, D=2) at (20, 20), facing 3 -> ex=1, ey=2
         val p1 = ds.unitAddr(1)
         ds.w8(p1 + U_TYPE, GEN)
         ds.w8(p1 + U_SIDE, 0)
@@ -394,12 +413,37 @@ class BattleSetupTest {
         ds.w8(p1 + U_Y, 20)
         ds.w8(p1 + U_FACING, 3)
         assertEquals(1 to 2, sim.extents(p1))
+        // Facing 0 & 2 swap (W, D) -> (D, W) for GEN (2,1) and ELE (3,2)
+        ds.w8(p1 + U_FACING, 0)
+        assertEquals(2 to 1, sim.extents(p1))
+        ds.w8(p1 + U_FACING, 2)
+        assertEquals(2 to 1, sim.extents(p1))
+        ds.w8(p1 + U_TYPE, ELE)
+        assertEquals(3 to 2, sim.extents(p1))
+        ds.w8(p1 + U_FACING, 0)
+        assertEquals(3 to 2, sim.extents(p1))
+        ds.w8(p1 + U_TYPE, GEN)
+        ds.w8(p1 + U_FACING, 3)
         sim.place(1)
         assertEquals(1, ds.gridCell(20, 20))
         assertEquals(1, ds.gridCell(20, 21))
         assertEquals(0, sim.blocked(p1, 1))
         assertEquals(0xFF, sim.blocked(p1, 2))
         assertEquals(0, sim.blockedEnemy(p1))
+
+        // Friendly non-self unit at (21, 20) -> blockedEnemy ignores it, blocked reports 0xFF
+        val p4 = ds.unitAddr(3)
+        ds.w8(p4 + U_TYPE, GEN)
+        ds.w8(p4 + U_SIDE, 0)
+        ds.w8(p4 + U_X, 21)
+        ds.w8(p4 + U_Y, 20)
+        ds.w8(p4 + U_FACING, 3)
+        sim.place(3)
+        ds.w8(p1 + U_X, 21)
+        assertEquals(0, sim.blockedEnemy(p1))
+        assertEquals(0xFF, sim.blocked(p1, 1))
+        ds.w8(p1 + U_X, 20)
+        sim.remove(3)
 
         // Unit 2: Enemy INF (W=2, D=2) directly in front (y=18..19, x=20..21)
         val p2 = ds.unitAddr(2)
@@ -414,19 +458,40 @@ class BattleSetupTest {
         assertEquals(listOf(2, 0), sim.front(3, 1).toList())
         sim.staleFrontCell = 7
         assertEquals(listOf(2, 7), sim.front(3, 1).toList())
+
+        // Front of 2-wide unit 2 in all 4 directions (staleFrontCell = 7 must NOT leak into W=2 units)
+        // Unit 2 is at (20..21, 18..19); plant distinct sentinels on all 4 sides
+        ds.w8(ds.gridCellAddr(22, 18), 11)
+        ds.w8(ds.gridCellAddr(22, 19), 12)
+        ds.w8(ds.gridCellAddr(19, 18), 13)
+        ds.w8(ds.gridCellAddr(19, 19), 14)
+        ds.w8(ds.gridCellAddr(20, 17), 15)
+        ds.w8(ds.gridCellAddr(21, 17), 16)
+        assertEquals(listOf(11, 12), sim.front(0, 2).toList())
+        assertEquals(listOf(1, 0), sim.front(1, 2).toList())
+        assertEquals(listOf(13, 14), sim.front(2, 2).toList())
+        assertEquals(listOf(15, 16), sim.front(3, 2).toList())
         sim.staleFrontCell = 0
+        ds.w8(ds.gridCellAddr(22, 18), 0)
+        ds.w8(ds.gridCellAddr(22, 19), 0)
+        ds.w8(ds.gridCellAddr(19, 18), 0)
+        ds.w8(ds.gridCellAddr(19, 19), 0)
+        ds.w8(ds.gridCellAddr(20, 17), 0)
+        ds.w8(ds.gridCellAddr(21, 17), 0)
 
         // Moving unit 1 onto enemy cell -> blockedEnemy == 0xFF
         ds.w8(p1 + U_Y, 19)
         assertEquals(0xFF, sim.blockedEnemy(p1))
 
-        // Place onto a wall cell sets STATE_GONE and removes unit from grid
+        // blocked returns WALL (0xFE) when overlapping a wall cell
         val p3 = ds.unitAddr(3)
         ds.w8(p3 + U_TYPE, INF)
         ds.w8(p3 + U_SIDE, 0)
         ds.w8(p3 + U_X, 18)
         ds.w8(p3 + U_Y, 0) // (18, 0) is a wall!
         ds.w8(p3 + U_FACING, 3)
+        assertEquals(WALL, sim.blocked(p3, 3))
+        // Place onto a wall cell sets STATE_GONE and removes unit from grid
         sim.place(3)
         assertEquals(STATE_GONE, ds.unitState(3))
         assertEquals(WALL, ds.gridCell(18, 0))
