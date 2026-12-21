@@ -422,13 +422,13 @@ This file is the source of truth for tests and debug behaviour.
 
 ### Q-FLEET-01 Dead slot keeps its ships
 - Subsystem: Build Fleet `2458`
-- Proof: `257B..258D` reads the slot's ships as "old"; `2642`: a new fleet comes alive when Σships ≠ 0, with no purchase needed
-- Observed: rebuilding in a slot sunk by a storm (`52FE` writes only `+08`) revives its old ships for free
+- Proof: `257B..258D` reads the slot's ships as "old"; `2642`: a new fleet comes alive when Σships ≠ 0, with no purchase needed; `5244`'s nowhere-to-retreat path `52FE` sets `+08` = FF and keeps the ships (`captures/slice21/cross2`: `+08` FF with 11 ships); storm loss `1F4B`: `x = (n·pct and 0xFFFF)/100`, 1 → 2, pct ≤ 19
+- Observed: rebuilding in a slot left dead with ships (`5244` nowhere-to-retreat `52FE` writes only `+08`; duels) revives them; a storm never empties a kind (pct ≤ 19)
 - Test vector: fleet 0 alive at 33 (not Italia's sea 32), fleet 1 dead with ships 5/0/0, fleet 2 dead, rank 4 (`5968[4]` = 2 > count 1; at rank 2 gate 5 refuses with `1244`) → `shipyard(0)` = `Open(1, false)`; Continue → fleet 1 alive, status 2, ships 5/0/0, loc `coast(0)` = 32, home 0, treasury unchanged
 - Decision: faithful
-- Rationale: original gameplay; reachability via storms is 3d
+- Rationale: original gameplay; the slot is reached through `5244` and duels (3d), never through a storm
 - Owner discussion: 2026-12-20, Recommend value adopted
-- Tests: `SeaRulesTest.Q_FLEET_01_deadSlotShips`
+- Tests: `SeaRulesTest.Q_FLEET_01_deadSlotShips`, `RandomEventTest.Q_FLEET_01_stormNeverSinks` (`stormLoss(n, pct)` < n for n 1..65535, pct 0..19)
 - Status: decided
 
 ### Q-FLEET-02 Reinforcing keeps men per ship
@@ -475,27 +475,101 @@ This file is the source of truth for tests and debug behaviour.
 - Tests: `SeaRulesTest.Q_NAVAL_01_staleLegion`, `SeaRulesTest.Q_NAVAL_01_deadLegionRidesAlong`, `FleetFlowTest.Q_NAVAL_01_noBoarding`
 - Status: decided
 
+## End Turn (Plan 3d)
+
+### Q-TURN-01 Lost-province popularity +25%
+- Subsystem: End Turn revolt `0D13` / army takeover `4F27`
+- Proof: `5175..51A4`: `517A` writes status `+19` = 0, then `5183..51A4` computes `pop = (5 − status)·pop·25/100` (`imul bx`, `imul cx`, `cwd`/`idiv 100`, byte store `mov [634Eh], al`) with status already 0; revolt `0D38..0D59` runs the same code before the status write
+- Observed: an army taking a province raises popularity by 25% (×125/100) and can store above the 100 cap; a revolt in a status-4 province quarters it
+- Test vector: status 0: pop 80 → 100; pop 100 → 125 (a clamp to 100 gives 100); pop 3 → 3 (divide before the multiply by 5 gives 0); pop 255 → 62 (318 stored as a byte; a wider store gives 318). Status 4: pop 100 → 25. `captures/slice41/takeover`: pop 100 → 125
+- Decision: faithful
+- Rationale: original gameplay; the 16-bit multiply, signed divide and byte store are kept
+- Owner discussion: 2026-12-20, Recommend value adopted
+- Tests: `TurnRulesTest.Q_TURN_01_losePopularity`, `TurnReplayTest.Q_TURN_01_takeover`
+- Status: decided
+
+### Q-TURN-02 Tribute `+30` overwrite
+- Subsystem: End Turn province economy `0A7D`
+- Proof: `0BE2..0BE5`: `+12 = 04FA(unrest, 30, 100)` when `+17 < rate`; `0BE8..0BF1` then overwrites `+12` with the rate-adjusted unrest `max([bp-1], 1)` computed from the old value
+- Observed: over-taxing costs 15 popularity but adds no unrest
+- Test vector: unrest 50, rate 4 (+20), tolerated 3, pop 40 → pop 25, unrest 70 (the +30 landing first gives 100)
+- Decision: faithful
+- Rationale: original gameplay
+- Owner discussion: 2026-12-20, Recommend value adopted
+- Tests: `TurnRulesTest.Q_TURN_02_tributeOverwrite`
+- Status: decided
+
+### Q-TURN-03 `DS:C092` counter
+- Subsystem: End Turn step 11
+- Proof: `0CE9..0CFC`: `bx = [bp-4]·32` with the province loop ended at 27, `mov al, [bx+5281h]` = `DS:55E1` = 108 (`'l'` of "Restless"), `add [C092h], ax` / `adc [C094h], dx`
+- Observed: the career "talents in tribute" grows by 108 per turn, whatever the tribute
+- Test vector: `C092` 0 → 108 (`captures/slice4` turn0 → turn1); `0x0000FFF0` → `0x0001005C` (a 16-bit add gives `0x0000005C`)
+- Decision: faithful
+- Rationale: original career text; the 32-bit carry is kept
+- Owner discussion: 2026-12-20, Recommend value adopted
+- Tests: `TurnRulesTest.Q_TURN_03_tributeCounter`, `TurnRulesDataTest.slice4FirstTurn`
+- Status: decided
+
+### Q-TURN-04 Rank-8 Nero event out-of-bounds read
+- Subsystem: random event 2 `1E98`
+- Proof: `1F66..1F6E`: `bl = [5971h]` (rank), `shl bx, 1`, `push [bx+5974h]`: the *next* rank's name; rank 8 reads `DS:5984` = `0x654C` → "   Upon reaching manhood, the twins founded Rome on the banks\n"
+- Observed: the box shows legend text and is wider than the screen
+- Test vector: `captures/slice34/rank8` (rank 5 → 8 this turn, event 2): box text `"You discover Nero's fiddle in a junk shop\nand donate it to a museum.  The publicity\nwill help you reach    Upon reaching manhood, the twins founded Rome on the banks\n."` (bx = 2·rank: a byte index would read `DS:597C`)
+- Decision: faithful
+- Rationale: the text is the original's. Pixels outside 320×200 are clipped, as on VGA
+- Owner discussion: 2026-12-20, Recommend value adopted
+- Tests: `TurnReplayTest.Q_TURN_04_rank8Text`, `StrategicEndToEndTest.rank8Victory`
+- Status: decided
+
+### Q-TURN-06 Ghost march
+- Subsystem: foreign armies march `4F27` / land battle entry `ov2:DF24`
+- Proof: `4F82` → `4FE5`: an army at loc 0 (Italia) clears `+08` and marches to `4F27`'s `[bp-0Ah]`, the previous move's dest (each call shares the frame); the first move of a turn reads what an interrupt left there. An ended army met by a legion: `ov2:DF24..DFAA` returns Rome won without a battle (`C0F8 += 1`, `C28C = legion +10`, army `+02..+0D` → `C29A..C2A5`)
+- Observed: an army entering Italia vanishes and its ghost fights at the last dest
+- Test vector: first move, no seam → dest 0x0FE2 = 4066, army `+01` = 0xE2 (byte), no hook call (`captures/slice38/first`); seam dest 30 → army `+01` 30, sea path; `captures/slice24/ghost` (legion, DFAA: no `landBattle` call for the ghost); `captures/slice37/ghost` (sea, 2 duels)
+- Decision: deterministic-default
+- Rationale: the original reads stack leftovers. The port uses the captured value / DX model, so a replay is deterministic. The march itself is faithful; the first-move dest defaults to 0x0FE2, the captured word, and the `ghostDest` seam reproduces other interrupt captures
+- Owner discussion: 2026-12-20, Recommend value adopted
+- Tests: `ForeignArmiesTest.Q_TURN_06_ghostFirstMove`, `ForeignArmiesTest.Q_TURN_06_ghostSeam`, `TurnReplayTest.Q_TURN_06_ghostLegion`, `TurnReplayTest.Q_TURN_06_ghostFirst`, `TurnReplayTest.seaDuels` (37/ghost)
+- Status: decided
+
+### Q-TURN-07 Stale rebel slot
+- Subsystem: rebels `4E2D`
+- Proof: `4E4E`: with rebel slots 7..10 all busy, `mov di, [bp-6]` takes the DX the last call left (`4F32` wander 0, `4F7E` march loc, `51E6` 0 per fleet, `B0C2` 0 after outcomes 1/4, `481F` 0, `7350` FFFF after a takeover, `B06E` 0); `cmp di, 0Bh; jnb` → nothing for `≥ 11`
+- Observed: a rebel army respawns in an active army's slot (0..10), overwriting it
+- Test vector: slots 7..10 active, DX 5, seed `8534/CFFA` → army 5 refilled at 6, trace `["the stale slot 5", "rebels: army 5 in 6"]`; DX 0xFFFF → nothing, no draw (a signed compare would take slot −1); seam word 640 → nothing, no draw. `captures/slice24/stale-slot`, `slice39/march5`, `slice40/invasion`, slices 42–49, `slice71/wiped`
+- Decision: deterministic-default
+- Rationale: the original reads stack leftovers. The port uses the captured value / DX model, so a replay is deterministic. DX values `tools/turn.py` leaves unknown (after DFAA, after an outcome-2/3 duel) default to 0; the `staleWord` / `refusedDx` seams reproduce interrupt captures
+- Owner discussion: 2026-12-20, Recommend value adopted
+- Tests: `ForeignArmiesTest.Q_TURN_07_staleSlot`, `ForeignArmiesTest.Q_TURN_07_staleFFFF`, `ForeignArmiesTest.Q_TURN_07_staleWordSeam`, `TurnReplayTest.landArmies` (24/stale-slot, 39/march5, 40/invasion), `TurnReplayTest.seaDuels` (42–49)
+- Status: decided
+
+### Q-TURN-08 Disease strikes legion slot 0's place
+- Subsystem: random event 3 `1E98`
+- Proof: `1F88..205B`: `rand(0)` (always 0) picks slot 0; every record 0..11 whose `+0C` equals slot 0's `+0C` loses inf/10, dead slots included; the name is `5222[slot0 +0C]`
+- Observed: with slot 0 disbanded (`+0C` FF) the dead slots lose men and the text reads `ptr DS:5420` (province 13 `+14/+15`) (inferred, code-read; owner capture C-25)
+- Test vector: legion 0 at 5 inf 1000, legion 3 at 5 inf 999, legion 2 at 7 inf 500 → 900, 900, 500 (`inf − inf/10`; `inf·9/10` gives 899 for 999), text names province 5, one draw. Slot 0 dead, legion 1 alive at 4, dead slot 5 inf 300 `+0C` FF → slot 5 inf 270, legion 1 unchanged, text from `ptr DS:5420`
+- Decision: faithful
+- Rationale: original gameplay
+- Owner discussion: 2026-12-20, Recommend value adopted
+- Tests: `RandomEventTest.Q_TURN_08_diseaseSlot0`, `RandomEventTest.Q_TURN_08_diseaseDeadSlot0`
+- Status: decided
+
+### Q-TURN-09 Governor's demand outlives a lost province
+- Subsystem: games demands `21A4`
+- Proof: `21A4`: `ED6 ≠ 0` keeps the governor box without checking that province's status
+- Observed: "The governor of X requests…" for a province Rome lost
+- Test vector: ED8 0, EDA FFFF, ED6 5, province 5 status 0, ED5 0 → one draw, governor text naming province 5, ED4/ED5 +5; `captures/slice36/lost` t37, t38: trace `["governor"]`
+- Decision: faithful
+- Rationale: original gameplay
+- Owner discussion: 2026-12-20, Recommend value adopted
+- Tests: `RandomEventTest.Q_TURN_09_lostProvinceDemand`, `TurnReplayTest.Q_TURN_09_governorKept`
+- Status: decided
+
 ## Pending
 
 Stubs from design candidates. No decision yet; complete the entry with the owner before the subsystem is implemented.
 
 ### Plan 3 (strategic map, End Turn, save)
-
-#### Q-TURN-01 Lost-province popularity +25%
-- Subsystem: End Turn
-- Status: pending (Plan 3)
-
-#### Q-TURN-02 Tribute `+30` overwrite
-- Subsystem: End Turn
-- Status: pending (Plan 3)
-
-#### Q-TURN-03 `DS:C092` counter
-- Subsystem: End Turn
-- Status: pending (Plan 3)
-
-#### Q-TURN-04 Rank-8 event 2 out-of-bounds read
-- Subsystem: End Turn
-- Status: pending (Plan 3)
 
 #### Q-SAVE-01 Unsaved fields (`DS:3D9C`, RNG, `DS:800D`, cats 10..12, fleet slot 6)
 - Subsystem: save/load
@@ -514,6 +588,7 @@ Stubs from design candidates. No decision yet; complete the entry with the owner
 
 #### Q-LAND-03 Ghost / stale slots
 - Subsystem: land battle
+- Note: the End Turn part is decided as Q-TURN-06 (ghost march, `ov2:DFAA` ended-army branch) and Q-TURN-07 (stale rebel slot); the battle part stays Plan 4
 - Status: pending (Plan 4)
 
 #### Q-ARENA-01 Escape-training status

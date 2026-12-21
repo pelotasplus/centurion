@@ -136,3 +136,19 @@ and text-level only, and the tests say so:
 - C-17: map-new, rank 1, Raise Infantry: raw shot of the commander box + RNG/commander DS.
 - C-18: 2.CSV, ship count, '+' once and held: raw shots + DS (count/talents redraw, repeat timing).
 - C-19: map-new, Raise with treasury 0 / manpower 50: raw shots of the `1D6A`/`1E98` boxes + number boxes.
+
+## End Turn and victory (Plan 3d)
+
+No goldens. No End Turn, event or victory screen has a `*-raw.png` capture, so Plan 3d copies none. Its tests assert DS,
+traces (`tools/turn.py check`, the `turns.jsonl` clicks) and box text (`m.assertBox`) only.
+
+Provenance gap (owner captures C-20..C-26, not yet archived in the RE repo). Until they are, the assertions they unblock are DS-
+and text-level only, and the tests say so:
+
+- C-20: slice10/turns t076, End Turn: raw shot of the "show" box + DS (`59D4` End Turn box golden).
+- C-21: slice34/rank8: raw shot of the rank-8 Nero box (Q-TURN-04 clipping golden).
+- C-22: victory (rank 8): raw shots of the career box and the known-world box (`careerBox` footer x golden).
+- C-23: victory: raw shot of a credits page and of the ides page; tick log from `ov1:B9A1` (credits layout/timing).
+- C-24: map after End Turn 275→274 BC: raw shot (`494A(FF)` after End Turn).
+- C-25: event 3 with legion slot 0 disbanded: DS before/after + raw box (Q-TURN-08 out-of-bounds text).
+- C-26: refused duel inside End Turn with a click on a menu item (not outside), `5224` DX (Q-TURN-07 refused DX beyond Esc).
