@@ -33,6 +33,26 @@ interface StrategicAssets {
     fun batlSprites(prefix: String, remap: ByteArray? = null): List<Picture> =
         SpriteSheetDecoder.decode(batlBlock("${prefix}HDR.LZW"), batlBlock("${prefix}DAT.LZW"), remap)
 
+    /** MNAVAL stored block [name] (packed LZW, case-insensitive). */
+    fun mnaval(name: String): ByteArray = error("no MNAVAL")
+
+    /** MNAVAL block [name] unpacked (`COLLIDE.LZW`, `*HDR.LZW`, `*DAT.LZW`, `CN9?.LZW`). */
+    fun mnavalBlock(name: String): ByteArray = BlockCodec.decodePacked(mnaval(name))
+
+    /** `163B`: MNAVAL sprite set `<prefix>HDR.LZW` + `<prefix>DAT.LZW`. */
+    fun mnavalSprites(prefix: String): List<Picture> =
+        SpriteSheetDecoder.decode(mnavalBlock("${prefix}HDR.LZW"), mnavalBlock("${prefix}DAT.LZW"))
+
+    /** NAVL stored block [name] (packed LZW, case-insensitive). */
+    fun navl(name: String): ByteArray = error("no NAVL")
+
+    /** NAVL block [name] unpacked (`GALLEYS.LZW`, `OARS?HDR.LZW`, `OARS?DAT.LZW`). */
+    fun navlBlock(name: String): ByteArray = BlockCodec.decodePacked(navl(name))
+
+    /** `163B`: NAVL sprite set `<prefix>HDR.LZW` + `<prefix>DAT.LZW` ("OARS1", "OARS2"). */
+    fun navlSprites(prefix: String): List<Picture> =
+        SpriteSheetDecoder.decode(navlBlock("${prefix}HDR.LZW"), navlBlock("${prefix}DAT.LZW"))
+
     /** No strategic data (boot-only machines); any access throws. */
     object Missing : StrategicAssets {
         override val mapCbm: ByteArray get() = error("no strategic assets")
@@ -46,10 +66,14 @@ fun GameAssets.strategic(ready: LoadResult.Ready): StrategicAssets {
     val newGame = BlockCodec.decodePacked(archive("CENT").stored("NEWGAME.LZW"))
     val mnego = archive("MNEGO")
     val batl = archive("BATL")
+    val mnaval = archive("MNAVAL")
+    val navl = archive("NAVL")
     return object : StrategicAssets {
         override val mapCbm = map
         override val newGame = newGame
         override fun mnego(name: String) = mnego.stored(name)
         override fun batl(name: String) = batl.stored(name)
+        override fun mnaval(name: String) = mnaval.stored(name)
+        override fun navl(name: String) = navl.stored(name)
     }
 }
