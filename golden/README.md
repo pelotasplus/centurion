@@ -152,3 +152,18 @@ and text-level only, and the tests say so:
 - C-24: map after End Turn 275→274 BC: raw shot (`494A(FF)` after End Turn).
 - C-25: event 3 with legion slot 0 disbanded: DS before/after + raw box (Q-TURN-08 out-of-bounds text).
 - C-26: refused duel inside End Turn with a click on a menu item (not outside), `5224` DX (Q-TURN-07 refused DX beyond Esc).
+
+## Negotiation (Plan 3e)
+
+No goldens. No negotiation screen has a `*-raw.png` capture (slice 11/20/25 screens are 320×240 stretched), so Plan 3e copies
+none. Its tests assert DS (`tools/nego.py check`), traces and text lines read off those screens.
+
+Provenance gap (owner captures C-27..C-32, not yet archived in the RE repo). Until they are, the assertions they unblock are DS-
+and text-level only, and the tests say so:
+
+- C-27: 0.CSV, legion 0 Pontus → Armenia: raw shots of the scouts' screen (before the click) and of the state-1 menu + DS (`6570`/`5AE4`/menu goldens).
+- C-28: Aegyptus alliance: raw shots of the banquet (LOVE2 frame 2 + texts) and of state 15 + DS (banquet golden).
+- C-29: the barge: raw shots of a LOVE1 frame and of "Click to continue"; tick log of `4852`/`48EF` and of the blink loop, exit by a click (dinner timing; Q-GALLERY-02 click exit live).
+- C-30: popularity poked 102, Carthago, Diplomatic at state 1 (→ 13): DS + screen, or the crash (Q-NEGO-02/03 live).
+- C-31: a hotkey typed during the 72-tick pause; log `0143`/`3603` (Q-NEGO-05 live).
+- C-32: `--args k` parley: raw shots of a `5901` menu with the lit item and of "Hit any key to continue" (no-mouse goldens).

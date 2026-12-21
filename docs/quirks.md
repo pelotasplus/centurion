@@ -565,6 +565,74 @@ This file is the source of truth for tests and debug behaviour.
 - Tests: `RandomEventTest.Q_TURN_09_lostProvinceDemand`, `TurnReplayTest.Q_TURN_09_governorKept`
 - Status: decided
 
+## Negotiation (Plan 3e)
+
+### Q-NEGO-01 Scouts' report words past their tables
+- Subsystem: scouts' report `7B56`
+- Proof: `7BD1..7BE1` `5F52[u8 +18 / 40]` (8-bit `div`); `7BFB..7C14` `5F5A[((3·u16 +06 + u16 +04) and FFFF) / 2500]` (16-bit, unsigned `div cx`); `7C2E..7C3E` `5F62[u8 +0E / 25]` (8-bit `div`); tables of 4 words, adjacent (`5F52`, `5F5A`, `5F62`, `5F6A`)
+- Observed: plunder 160..255 reads the army words. Aegyptus (`+18` = 200 → index 5 = `5F5A[1]`) reads "The wealth of Aegyptus is ordinary" (`captures/slice20/screens/19-aegyptus-scouts.png`). An army of 10000+ reads the courage words; courage ≥ 100 reads `5F6A`
+- Test vector: plunder 159 → "legendary", 160 → "insignificant", 200 → "ordinary"; army 9999 → "huge", 10000 → "tendency to panic."; cav 21846, inf 0 → `65538 and FFFF` = 2 → "insignificant" (32-bit: index 26); courage 99 → "fierce courage.", 100 → `cstr(u16(5F6A))`
+- Decision: faithful
+- Rationale: the port reads the same DS bytes. Tables stay where OVL0 puts them, so the out-of-range reads are deterministic. The pointer is read at `table + 2·index`, no clamp (cf. Q-PANEL-02)
+- Owner discussion: 2026-12-21, Recommend value adopted (pre-decided)
+- Tests: `ParleyScreenTest.Q_NEGO_01_aegyptusOrdinary`, `ParleyScreenTest.Q_NEGO_01_wordIndexes`
+- Status: decided
+
+### Q-NEGO-02 Popularity ≥ 102 gives band 3
+- Subsystem: talk state machine `602E` (band `6058`, matrix `6217`)
+- Proof: `6058..6061` band = `u8 popularity / 34` (`div cl`); `6217..6230` matrix byte `[u16(455A[p]) + 2·row·band + (weaker ? row : 0) + 4124[code]]`; the six rows end at `2·row·3`
+- Observed: popularity 102..255 (125 after Q-TURN-01) gives band 3..7, and the matrix read runs past the six rows into the next table. Armenia not weaker, state 1, Diplomatic (code 48) → state 10 (`DS:4525`) where band 2 gives 4
+- Test vector: band(101, 10) = 2, band(102, 10) = 3, band(125, 10) = 3, band(125, 76) = 2, band(255, 10) = 7; Armenia band 3 → 10, band 2 → 4; Hispania weaker, band 3, Friendly (code 2) → 46 (`DS:4564`, a byte of the `455A` pointer table)
+- Decision: faithful
+- Rationale: the port reads the same DS bytes. Tables stay where OVL0 puts them, so the out-of-range reads are deterministic. Every table read is a DS byte read, no clamp
+- Owner discussion: 2026-12-21, Recommend value adopted (pre-decided)
+- Tests: `NegoRulesTest.Q_NEGO_02_band3`, `NegoDataTest.Q_NEGO_02_band3Data`, `NegoReplayTest.Q_NEGO_03_carthagoBand3`
+- Status: decided
+
+### Q-NEGO-03 A state with no text
+- Subsystem: TEXT block copy `04B8` (talk `60D8`)
+- Proof: `60D8..60F0` `04B8(AC60, state, text)` copies `[offset[n], offset[n+1])` with no bound; for n = count, `offset[n+1]` is string bytes (`rep movsb` of ~24 KB into `AC60`, wrapping DS: a likely crash). Only band 3 reaches it: Carthago, Parthia, Dacia, Narbonensis, Sarmatia (13); Hispania, Mauretania, Arabia, Sicilia (46, 62, 67, 68, 118, 176, 226)
+- Observed: unknown (no capture; owner capture C-30)
+- Test vector: `NegoText.raw(2)` and `raw(200)` of a 2-string block = ""; `pick` of a missing string → "", `AC60` = "", one draw (RNG `F729/75A9` → `1E54/32A4`). Carthago, popularity 102, rank 5, not weaker: Diplomatic (code 40) at state 1 → 13 (TEXTA has 13 strings); state 13's codes `DS:424D..424F` = 0, 4, 5 → 3 items: label `cstr(u16(4226))`, "Go to War", "Withdraw"
+- Decision: deterministic-default
+- Rationale: the original copies heap bytes past the TEXT block (and likely corrupts DS). The port shows an empty line, keeps the draw, and goes on from the DS option bytes: `NegoText.raw(n ≥ count)` = "" (an empty quoted line `""`), and `6501`'s `rand(3)` is still drawn
+- Owner discussion: 2026-12-21, Recommend value adopted (pre-decided)
+- Tests: `NegoTextTest.Q_NEGO_03_noString`, `NegoReplayTest.Q_NEGO_03_carthagoBand3`
+- Status: decided
+
+### Q-NEGO-04 16-bit army sums
+- Subsystem: weaker test `609C` / alliance manpower `623C`
+- Proof: `609C..60B1` `(+06 + +08) and FFFF` vs `(+04 + +06) and FFFF`, `jnb` (unsigned); `625A..627B` `+08 += +06; +08 += +04` (16-bit), then `min(+08, +0A)` unsigned (`626E` `jnb`)
+- Observed: sums wrap at 65536 before the compare and before the cap
+- Test vector: weaker: legion 65000 + 1000 (= 464) vs natives 5000 + 0 → weaker (32-bit: not); legion 1000 + 0 vs natives 65000 + 1000 (464) → not weaker; 5000 vs 5000 → not weaker; legion 40000 + 0 vs natives 1000 + 0 → not weaker (signed: weaker). Alliance: mp 0, natives inf 65000, cav 1000, cap 4500 → 464 (32-bit: 4500); mp 100 + 2000 + 1000, cap 2500 → 2500; mp 100 + 1000 + 2000, cap 40000 → 3100 (signed min: 40000); `C106` 0xFFFF → 0
+- Decision: faithful
+- Rationale: original gameplay; the 16-bit adds and unsigned compares are kept
+- Owner discussion: 2026-12-21, Recommend value adopted (pre-decided)
+- Tests: `NegoRulesTest.Q_NEGO_04_weakerWraps`, `NegoRulesTest.Q_NEGO_04_allyManpowerWraps`
+- Status: decided
+
+### Q-NEGO-05 A pause eats a key
+- Subsystem: skippable pause `0143`
+- Proof: `0148..017B`: mark 0; each pass `0644`, `B2 ≠ 0` → end; `3603` reads (consumes) a key, non-zero → end; else until `n` ticks. Used: 72 after a player's line (`61F8`), Withdraw (`64A6`), 144 guards/barge (`639A`, `63D7`), 72 dinner (`48A9`), 9 per blink (`655D`)
+- Observed: a click or key cuts the wait short, and the key is gone. A menu hotkey typed during the 72-tick pause is lost (slice 20: "S did not take", chani L2532–2537, INFERRED there; owner capture C-31)
+- Test vector: key 'd' at tick 5 of `pause(72)` → returns at tick 5, ring empty; no-mouse Space → no early end (`3603` sets `B2` 1, the next `0644` writes `B2` = 0), returns at 72
+- Decision: faithful
+- Rationale: original input behaviour; one poll per tick keeps replays deterministic
+- Owner discussion: 2026-12-21, Recommend value adopted (pre-decided)
+- Tests: `MapInputTest.Q_NEGO_05_pauseEatsKey`, `MapInputTest.Q_NEGO_05_noMouseSpace`, `NegoReplayTest.Q_NEGO_05_pauseEatsHotkey`
+- Status: decided
+
+### Q-GALLERY-02 Barge-blink exit
+- Subsystem: negotiation: the barge `63B0..6455`
+- Proof: `6425..6455`: `0644`; one blink at once (`654B`: LOVE2 frame 3 at (0,0), `0143(9)`, `6973(0,0,13F,3F)`); then until `B2 ≠ 0`: `03AA` key → end; `0644`; `01AE > 72` → `00F8`, `rand(12) < 2` → blink. `tools/nego.py loop` checks the bytes
+- Observed: queen-barge: 35 `rand(12)` draws, exit input not recorded. A key during a blink's 9 ticks is eaten by `0143`'s `3603`, and the loop goes on (click exit live: owner capture C-29)
+- Test vector: queen-barge (35 blinks) → `captures/slice20/nego/queen1-after.bin`, 0 bytes differ; first draw 73 ticks after the loop's first blink starts; key during the first blink → still waiting
+- Decision: faithful
+- Rationale: the exit input is unknown, and either input leaves the same DS. The draw count is player time in ticks, so it is deterministic in a replay. The loop is faithful, one poll per tick; replays exit with a key after the captured draw count
+- Owner discussion: 2026-12-21, Recommend value adopted (pre-decided)
+- Tests: `NegoReplayTest.Q_GALLERY_02_bargeBlinks`, `NegoReplayTest.Q_GALLERY_02_firstDrawAt73`, `NegoReplayTest.Q_GALLERY_02_keyDuringBlink`, `NegoReplayTest.Q_GALLERY_02_clickExits`, `NegoReplayTest.Q_GALLERY_02_noMouseKey`
+- Status: decided
+
 ## Pending
 
 Stubs from design candidates. No decision yet; complete the entry with the owner before the subsystem is implemented.
@@ -620,11 +688,6 @@ Stubs from design candidates. No decision yet; complete the entry with the owner
 #### Q-GALLERY-01 Pawing wait
 - Subsystem: gallery (Cleopatra)
 - Note: host timing; candidate `deterministic-default`
-- Status: pending (Plan 4)
-
-#### Q-GALLERY-02 Barge-blink exit
-- Subsystem: gallery (Cleopatra)
-- Note: unknown input (key vs click), not host timing; record default explicitly
 - Status: pending (Plan 4)
 
 #### Q-GALLERY-03 Parade wait
