@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.strategic
 
+import pl.pelotasplus.centurion.audio.MusicSink
 import pl.pelotasplus.centurion.state.GameState
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,7 +14,11 @@ import kotlin.test.assertTrue
  * 0375/958F → rand(26) 5, rand(10) 5 → 0FBF/837F.
  */
 class ForeignArmiesTest {
-    private val m = SyntheticMap.machine()
+    private val music = mutableListOf<String>()
+    private val m = SyntheticMap.machine(object : MusicSink {
+        override fun play(song: Int) { music += "play($song)" }
+        override fun stop() { music += "stop" }
+    })
     private val ds = m.ds
     private val s = GameState(ds)
     private val hooks = RecordingHooks()
@@ -280,5 +285,37 @@ class ForeignArmiesTest {
         assertEquals(30, s.armyLoc(0))
         assertEquals(emptyList(), hooks.calls)
         assertEquals(listOf("army 0: the ghost, to 30"), turn.trace)
+    }
+
+    /**
+     * Q-TURN-06 DFAA (`ov2:DF24..DFAA`) after the ghost path: `df31` 5D20 (song stop), `df3f` `C28C` = legion `+10`,
+     * `df46` `inc word [C0F8]` (FFFF wraps to 0), `df92..dfa8` copies 6 words `+02..+0D` → `C29A..C2A5` (`C2A6`
+     * untouched), `C2A0` (`+08`) 0 → `dfb4` returns a win; DX 0 (`df37` mul, `1D55(0)`); no hook call.
+     */
+    @Test
+    fun Q_TURN_06_dfaaCopy() {
+        ghostPose()
+        s.setArmyActive(0, 0)
+        val army = GameState.ARMIES
+        for (i in 2 until 14) if (i != 8 && i != 9) ds.w8(army + i, 0x30 + i)
+        ds.w8(army + 14, 0xEE)
+        ds.w8(BATTLE_ENEMY + 12, 0x5A)
+        s.setLegionLoc(3, 7)
+        s.setCommander(3, 0x11)
+        ds.w16(BATTLES_WON, 0xFFFF)
+        turn.dx = 0x1234
+        var won = false
+        m.start { won = with(turn) { battle(7, 3, 0, "army 0 meets legion 3 in 7") } }
+        m.tick()
+        assertTrue(won)
+        assertEquals(listOf("stop"), music)
+        assertEquals(0, ds.u16(BATTLES_WON))
+        assertEquals(0x11, ds.u8(BATTLE_COMMANDER))
+        assertEquals((2 until 14).map { ds.u8(army + it) }, (0 until 12).map { ds.u8(BATTLE_ENEMY + it) })
+        assertEquals(0, ds.u16(BATTLE_ENEMY + 6))
+        assertEquals(0x5A, ds.u8(BATTLE_ENEMY + 12))
+        assertEquals(0, turn.dx)
+        assertEquals(emptyList(), hooks.calls)
+        assertEquals(listOf("army 0 meets legion 3 in 7: won, the army has ended (DFAA)"), turn.trace)
     }
 }

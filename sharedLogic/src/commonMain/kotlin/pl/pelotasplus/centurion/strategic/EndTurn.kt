@@ -117,17 +117,20 @@ class EndTurn(val m: GameMachine, val hooks: StrategicHooks) {
 
     /**
      * `B06E(p, k, enemy)` through [StrategicHooks.landBattle]; DX 0 after it (Q-TURN-07). An ended army (`+08` 0,
-     * Q-TURN-06, the ghost) never reaches the hook: `ov2:DF24..DFAA` counts a won battle (`C0F8` u16 + 1), writes the
-     * legion's commander to `C28C` and the army's `+02..+0D` to `C29A..C2A5`, finds `C2A0` (its `+08`) 0 and returns
-     * a Roman win; DX stays (0, set by the ghost path). That branch is ov2 code, so Plan 4's `landBattle` starts
-     * after `ov2:DFAA` and must not repeat it.
+     * Q-TURN-06, the ghost) never reaches the hook: `ov2:DF24..DFAA` stops the song (`df31` 5D20), writes the
+     * legion's commander to `C28C`, counts a battle (`C0F8` u16 + 1), copies the army's `+02..+0D` to `C29A..C2A5`,
+     * finds `C2A0` (its `+08`) 0 and returns a Roman win; DX 0 (`df37` mul, `1D55(0)`). EndTurn.battle owns only
+     * the ended-army early return. Plan 4's landBattle still performs DF24..DFAA's setup (song stop, C28C, C0F8+1,
+     * enemy record) for live armies and rebels.
      */
     internal suspend fun GameScheduler.battle(p: Int, k: Int, enemy: Int, what: String): Boolean {
         if (enemy != NONE && !s.armyActive(enemy)) {
             val ds = m.ds
+            m.music.stop()
             ds.w16(BATTLES_WON, (ds.u16(BATTLES_WON) + 1) and 0xFFFF)
             ds.w8(BATTLE_COMMANDER, s.commander(k))
             ds.bytes.copyInto(ds.bytes, BATTLE_ENEMY, GameState.ARMIES + 14 * enemy + 2, GameState.ARMIES + 14 * enemy + 14)
+            dx = 0
             trace += "$what: won, the army has ended (DFAA)"
             return true
         }
