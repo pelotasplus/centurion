@@ -17,7 +17,7 @@ internal const val DATE_RECT = 0x3C4A
 /** Current location / province (`DS:C080`). */
 internal const val CURRENT = 0xC080
 
-/** Font height word, low byte/high byte (`9B5C` / `9B5D`). */
+/** Font height and leading (`9B5C` / `9B5D`). */
 internal const val FONT_H = 0x9B5C
 internal const val FONT_L = 0x9B5D
 
@@ -50,15 +50,24 @@ internal const val PICK_MENU = 0x1B7E
 /** Fleet list header line (`2DB2`, `2F5A`, `2FD6`). */
 internal const val FLEET_HEADER = 0x1314
 
+/** Empty slot / no location / no pick / dead fleet: the 0xFF byte the original tests against. */
+internal const val NONE = 0xFF
+
 /** 8 neighbour bytes per location, 0xFF = none. */
 internal const val NEIGHBOURS = 0x50EC
 
 /** Pointer tables. */
 internal const val TYPE_NAMES = 0x1C64
-internal const val STATUS_NAMES = 0x1B54
 internal const val FLEET_NAMES = 0x1100
 internal const val PLACE_NAMES = 0x5222
 internal const val COURAGE_NAMES = 0x7486
+
+/** Legion and fleet status names (`DS:1B54[status]`). */
+internal const val STATUS_NAMES = 0x1B54
+
+/** Province status names (`DS:57B2[status]`) and mood words (`DS:5734[mood]`): province panel and Province List. */
+internal const val PROVINCE_STATUS_NAMES = 0x57B2
+internal const val MOOD_NAMES = 0x5734
 
 /** Difficulty bytes (`048E..0491`) and their names table. */
 internal const val LEVELS = 0x048E

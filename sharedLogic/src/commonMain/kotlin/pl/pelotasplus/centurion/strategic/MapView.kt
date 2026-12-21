@@ -45,7 +45,7 @@ suspend fun GameScheduler.redrawMap(m: GameMachine, loc: Int) {
         sprite(m, init[if (l < GameState.PROVINCE_COUNT) 2 else 4], l)
     }
     // 53BC: land DS:C110, sea DS:C0F4.
-    for (a in 0 until 11) if (state.armyActive(a)) {
+    for (a in 0 until ARMY_SLOTS) if (state.armyActive(a)) {
         val l = state.armyLoc(a)
         sprite(m, init[if (l < GameState.PROVINCE_COUNT) 5 else 8], l)
     }

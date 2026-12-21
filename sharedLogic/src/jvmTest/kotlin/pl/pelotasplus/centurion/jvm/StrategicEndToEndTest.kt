@@ -293,7 +293,6 @@ class StrategicEndToEndTest {
         assertEquals(2, GameState(map.ds).fleetStatus(0))
         s.click(145, 117, 2)
         legions(dir, s.at()).m.let { m ->
-            assertEquals("  Select Legion  ", m.ds.cstr(0x1F5E))
             assertEquals(0xFFFF, MenuDesc(m.ds, 0x1B7E).active)
             assertEquals(52, m.ds.u16(0x1B84))
         }

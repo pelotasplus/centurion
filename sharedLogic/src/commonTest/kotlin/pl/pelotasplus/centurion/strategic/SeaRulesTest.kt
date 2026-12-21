@@ -1,8 +1,10 @@
 package pl.pelotasplus.centurion.strategic
 
+import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.Rng
+import pl.pelotasplus.centurion.timing.GameScheduler
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -167,6 +169,35 @@ class SeaRulesTest {
         s.disbandLegion(1)
         assertEquals(1, s.fleetLegion(0))
         assertEquals(0, s.legionFleet(1))
+        assertEquals(0xFF, s.legionType(1))
+    }
+
+    /**
+     * Q-NAVAL-01: `2C3D..2C49` writes `+0C` of the legion in `+09` without checking it is alive. Fleet 0 `+09` = 1,
+     * legion 1 disbanded; 33 → 32 past navy 3 (duel outcome 2, `and 2` set) → legion 1 `+0C` = 32, type still FF.
+     */
+    @Test
+    fun Q_NAVAL_01_deadLegionRidesAlong() {
+        fleet(0, 33, 0)
+        s.setFleetLegion(0, 1)
+        s.setLegionType(1, 0)
+        s.setLegionLoc(1, 33)
+        s.setLegionFleet(1, 0)
+        s.disbandLegion(1)
+        SyntheticMap.fleet(ds, 3, 32)
+        val duels = mutableListOf<String>()
+        val hooks = object : StrategicHooks {
+            override suspend fun GameScheduler.seaDuel(m: GameMachine, player: Int, ai: Int): Int {
+                duels += "seaDuel($player,$ai)"
+                return 2
+            }
+        }
+        var moved: Boolean? = null
+        GameScheduler().start { moved = fleetMoveTo(SyntheticMap.machine(ds = ds), 0, 32, hooks) }
+        assertEquals(true, moved)
+        assertEquals(listOf("seaDuel(0,3)"), duels)
+        assertEquals(32, s.fleetLoc(0))
+        assertEquals(32, s.legionLoc(1))
         assertEquals(0xFF, s.legionType(1))
     }
 

@@ -210,8 +210,8 @@ class OverlayStateTest {
         val moves = listOf(
             Binding("move: click a marked place", "move there"),
             Binding("move: Esc, own place", "stay"),
-            Binding("ships: + / -, held repeats", "count"),
-            Binding("ships, no mouse: Up / Down, Enter", "count, buy"),
+            Binding("ships: click + / - (held repeats)", "count"),
+            Binding("ships, no mouse: Up / Down; Enter, Space, +", "count; buy"),
         )
         val at = rows.indexOf(moves[0])
         assertTrue(at > rows.indexOf(Binding("lists: click, no mouse: Space", "continue")), "after the panel rows")

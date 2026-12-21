@@ -8,7 +8,7 @@ import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.state.ptrStr
 import pl.pelotasplus.centurion.timing.GameScheduler
 
-/** "Complete Legion List -- ", the header line, and `3E40` (footer pointer). */
+/** "Complete Legion List -- " and the header line. */
 private const val LEGION_LIST_TITLE = 0x1F70
 private const val LEGION_LIST_HEADER = 0x1ECC
 

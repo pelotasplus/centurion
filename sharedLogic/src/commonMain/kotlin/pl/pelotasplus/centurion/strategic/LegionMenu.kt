@@ -17,8 +17,6 @@ private const val RANK_CAP = 0x1CBA
 /** Legions allowed by rank (u8): 1 2 3 4 6 8 10 12 12. */
 private const val LEGION_LIMIT = 0x595E
 
-private const val NO_SLOT = 0xFF
-
 /** `017f:4710`: push(false), `35DB`, `5614(1C0A, 1)`, `3CB0(C080, 1D58)`, pop. */
 private suspend fun GameScheduler.menuHead(m: GameMachine) {
     m.cursor.push(false)
@@ -148,7 +146,7 @@ suspend fun GameScheduler.raise(m: GameMachine, p: Int, type: Int): Boolean {
     }
     val ok = refusal == null
     if (ok) {
-        if (s.raiseLegion(p, type, m.rng) != NO_SLOT) messageBox(m, ds.cstr(MESSAGE))
+        if (s.raiseLegion(p, type, m.rng) != NONE) messageBox(m, ds.cstr(MESSAGE))
         s.chargeRaise(type)
     } else {
         messageBox(m, ds.cstr(refusal))

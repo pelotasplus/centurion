@@ -53,7 +53,7 @@ interface StrategicHooks {
     /** Land battle `017f:1E21` + `B06E(p, legion, enemy)` [Plan 4]; enemy 0xFF = rebels. */
     suspend fun GameScheduler.landBattle(m: GameMachine, p: Int, legion: Int, enemy: Int): Boolean = false
 
-    /** Sea duel `B0C2` / `ov5:B12A` [Plan 4]; returns al (bit 1 = player won). */
+    /** Sea duel `B0C2` / `ov5:B12A` [Plan 4]; returns the outcome in al; `and 2` (value 2) = enemy sunk, player won. */
     suspend fun GameScheduler.seaDuel(m: GameMachine, player: Int, ai: Int): Int = 0
 
     /** Parley `017f:5F82` from `602E` [3e]; non-zero = province entered. */

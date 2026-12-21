@@ -6,8 +6,6 @@ import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.timing.GameScheduler
 
-private const val NONE = 0xFF
-
 /** "Complete Fleet List -- ". */
 private const val FLEET_LIST_TITLE = 0x13A3
 
@@ -110,7 +108,8 @@ suspend fun GameScheduler.fleetMoveTo(m: GameMachine, f: Int, sea: Int, hooks: S
 
 /**
  * `017f:4ADA(f, sea)`: each army 0..10 active (`+08` ≠ 0) at [sea], in slot order: `4BAC(a, sea, 0, 1100[f])` box,
- * `1E21`, `531F(a)` builds the Marauding Fleet, `B0C2(6, f)` (the `seaDuel` hook); a result without bit 2 stops: false.
+ * `1E21`, `531F(a)` builds the Marauding Fleet, `B0C2(6, f)` (the `seaDuel` hook); a result without `and 2`
+ * (value 2) stops: false.
  */
 suspend fun GameScheduler.meetArmiesAtSea(m: GameMachine, sea: Int, f: Int, hooks: StrategicHooks): Boolean {
     val ds = m.ds
@@ -124,7 +123,7 @@ suspend fun GameScheduler.meetArmiesAtSea(m: GameMachine, sea: Int, f: Int, hook
     return true
 }
 
-/** `ov5:B0E0(f, sea)`: each navy 3..5 alive at [sea]: `ov5:B12A` (the `seaDuel` hook); without bit 2 → false. */
+/** `ov5:B0E0(f, sea)`: each navy 3..5 alive at [sea]: `ov5:B12A` (the `seaDuel` hook); without `and 2` (value 2) → false. */
 suspend fun GameScheduler.fleetBattles(m: GameMachine, f: Int, sea: Int, hooks: StrategicHooks): Boolean {
     val s = GameState(m.ds)
     for (k in NAVIES) {

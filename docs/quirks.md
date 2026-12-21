@@ -472,7 +472,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: original gameplay
 - Owner discussion: 2026-12-20, Recommend value adopted
-- Tests: `SeaRulesTest.Q_NAVAL_01_staleLegion`, `FleetFlowTest.Q_NAVAL_01_noBoarding`
+- Tests: `SeaRulesTest.Q_NAVAL_01_staleLegion`, `SeaRulesTest.Q_NAVAL_01_deadLegionRidesAlong`, `FleetFlowTest.Q_NAVAL_01_noBoarding`
 - Status: decided
 
 ## Pending
@@ -561,6 +561,16 @@ Stubs from design candidates. No decision yet; complete the entry with the owner
 - Subsystem: gallery
 - Note: host timing; candidate `deterministic-default`
 - Status: pending (Plan 4)
+
+#### Q-LEGION-03 Strengthen a legion with no men
+- Subsystem: Strengthen `453B`
+- Note: a legion with 0 men and nothing added divides by 0 in the courage blend (`46C3` → `0A048`, `div cx` at `A05C`); the port divides too (JVM throws). Reachable once battles can empty a legion
+- Status: pending (Plan 4 decides)
+
+#### Q-NAVAL-03 Boarding a fleet with no ships
+- Subsystem: boarding `3B39..3BA0`
+- Note: men per ship `(4·cav + inf) / Σships` divides by 0 when the fleet has no ships (`div [bp-2]` at `3B77`); the port divides too (JVM throws). Reachable once sea battles can empty a fleet
+- Status: pending (Plan 4 decides)
 
 ### Plan 5 (audio)
 

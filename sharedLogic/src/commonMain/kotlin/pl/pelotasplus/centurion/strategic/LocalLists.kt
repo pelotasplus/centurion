@@ -25,8 +25,6 @@ private const val PICK_MENU_Y2 = PICK_MENU + 6
 private const val PICK_MENU_COUNT = PICK_MENU + 0x0E
 private const val LIST_Y2 = LIST_RECT + 6
 
-private const val NO_PICK = 0xFF
-
 private fun GameMachine.fontH() = ds.u8(FONT_H)
 private fun GameMachine.fontL() = ds.u8(FONT_L)
 
@@ -119,7 +117,7 @@ suspend fun GameScheduler.pickLegion(m: GameMachine, loc: Int, mode: Int): Int {
     var r = 0x0C
     var si = 0
     var n = s.countLegions(loc)
-    if (n == 0) return NO_PICK
+    if (n == 0) return NONE
     n = minOf(n, 3)
     ds.w8(PICK_MENU_COUNT, n)
     m.cursor.push(false)
@@ -130,7 +128,7 @@ suspend fun GameScheduler.pickLegion(m: GameMachine, loc: Int, mode: Int): Int {
         r = ds.u8(LEGIONS_HERE)
         if (s.legionStatus(r) != 0 && mode == 0) {
             messageBox(m, ds.cstr(if (n > 1) LEGIONS_ACTED else LEGION_ACTED))
-            r = NO_PICK
+            r = NONE
         }
     } else {
         val d = MenuDesc(ds, PICK_MENU)
@@ -138,7 +136,7 @@ suspend fun GameScheduler.pickLegion(m: GameMachine, loc: Int, mode: Int): Int {
         while (r == 0x0C) {
             si = runMenu(m, d, si)
             if (si == MENU_ESC) {
-                r = NO_PICK
+                r = NONE
             } else if (s.legionStatus(ds.u8(LEGIONS_HERE + si)) != 0 && mode == 0) {
                 messageBox(m, ds.cstr(LEGION_ACTED))
             } else {
@@ -196,7 +194,7 @@ suspend fun GameScheduler.pickFleet(m: GameMachine, loc: Int): Int {
     var r = 3
     var si = 0
     var n = s.countFleets(loc)
-    if (n == 0) return NO_PICK
+    if (n == 0) return NONE
     n = minOf(n, 3)
     ds.w8(PICK_MENU_COUNT, n)
     m.cursor.push(false)
@@ -207,7 +205,7 @@ suspend fun GameScheduler.pickFleet(m: GameMachine, loc: Int): Int {
         r = ds.u8(FLEETS_HERE)
         if (s.fleetStatus(r) != 0) {
             messageBox(m, ds.cstr(if (n > 1) FLEETS_ACTED else FLEET_ACTED))
-            r = NO_PICK
+            r = NONE
         }
     } else {
         val d = MenuDesc(ds, PICK_MENU)
@@ -215,7 +213,7 @@ suspend fun GameScheduler.pickFleet(m: GameMachine, loc: Int): Int {
         while (r == 3) {
             si = runMenu(m, d, si)
             if (si == MENU_ESC) {
-                r = NO_PICK
+                r = NONE
             } else if (s.fleetStatus(ds.u8(FLEETS_HERE + si)) == 0) {
                 r = ds.u8(FLEETS_HERE + si)
             } else {

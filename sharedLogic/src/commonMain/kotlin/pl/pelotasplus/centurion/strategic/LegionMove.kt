@@ -7,8 +7,6 @@ import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.timing.GameScheduler
 
-private const val NONE = 0xFF
-
 /** `4BAC`'s 9 text pointers `3D7A..3D8A`; `3D8C` / `3D8E` end it on land / at sea. */
 private const val ARMY_TEXT = 0x3D7A
 private const val ARMY_LAND = 0x3D8C

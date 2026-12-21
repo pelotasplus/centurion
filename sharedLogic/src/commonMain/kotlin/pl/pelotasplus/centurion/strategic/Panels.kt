@@ -105,8 +105,6 @@ private const val NO_LEGION = 0x57CC
 /** Plunder's menu item. */
 private const val PLUNDER_ITEM = 1
 
-/** Legion slots `DS:1918..1A08`. */
-
 /**
  * `017f:6DB2..6EC1`: the first legion with type != 0xFF and loc == [p] (`1925..1A15` step 0x14, loc `[si-1]`).
  * None: `59D4(57CC)` only while [legionSeen] (`[bp-8]`, Q-PANEL-06) is false. Found: `55FF`, `5C20(57BE)`; yes ->

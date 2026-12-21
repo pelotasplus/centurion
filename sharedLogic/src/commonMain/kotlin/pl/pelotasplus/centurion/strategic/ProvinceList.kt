@@ -7,15 +7,11 @@ import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.state.ptrStr
 import pl.pelotasplus.centurion.timing.GameScheduler
 
-/** "Province List", the four heads `{ptr, x}`, the list order, `3E40` (footer pointer). */
+/** "Province List", the four heads `{ptr, x}`, the list order. */
 private const val TITLE = 0x56EF
 private const val HEADS = 0x57A2
 private const val HEADS_END = 0x57B2
 private const val ORDER = 0x5718
-
-/** Name tables: provinces, statuses, mood words. */
-private const val PROVINCE_STATUS_NAMES = 0x57B2
-private const val MOOD_NAMES = 0x5734
 
 private const val PAGE = 14
 

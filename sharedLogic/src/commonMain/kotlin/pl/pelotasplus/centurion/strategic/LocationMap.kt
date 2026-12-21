@@ -41,7 +41,7 @@ suspend fun GameScheduler.nameBox(m: GameMachine, loc: Int) {
     val ds = m.ds
     val state = GameState(ds)
     val l = loc and 0xFF
-    val army = (0 until 11).firstOrNull { state.armyActive(it) && state.armyLoc(it) == l }
+    val army = (0 until ARMY_SLOTS).firstOrNull { state.armyActive(it) && state.armyLoc(it) == l }
     val s = StringBuilder()
     if (army != null) {
         val nation = state.armyNation(army)

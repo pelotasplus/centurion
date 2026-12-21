@@ -13,7 +13,6 @@ import pl.pelotasplus.centurion.timing.GameScheduler
 internal const val MENU_NONE = 0x100
 const val MENU_ESC = 0xFF
 
-
 /**
  * An 18-byte menu descriptor at `DS:addr`, read live (the active word is written by `55EA` / `55FF`).
  * Layout as `tools/panel.py` `MENU` / `item_fields`: x1 y1 x2 y2 colour items title (u16), count flag (u8),

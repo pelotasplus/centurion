@@ -6,7 +6,6 @@ import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.state.ptrStr
 
-
 /** "ROME", province names. */
 private const val ROME = 0x5A42
 
@@ -17,9 +16,7 @@ private const val TALENTS = 0x1699
 
 /** `6F0C`: "The people are ", mood words, "Status: ", status names, "\nTribute: ", "\nManpower: ", "\nCourage: ", courage words. */
 private const val PEOPLE = 0x59CC
-private const val MOOD_NAMES = 0x5734
 private const val STATUS = 0x584F
-private const val PROVINCE_STATUS_NAMES = 0x57B2
 private const val TRIBUTE = 0x5858
 private const val MANPOWER = 0x5863
 private const val COURAGE = 0x586F

@@ -10,8 +10,6 @@ private const val ENEMY_FLEET = 0x128C
 private const val THREE_FLEETS = 0x12B6
 private const val RANK_LIMIT = 0x1244
 
-private const val DEAD = 0xFF
-
 /** `2D60`: Rome's fleets at [loc]; writes `A6A1` (alive), `A69E[]` (here) and `A69C` (here, status 0). */
 fun GameState.countFleets(loc: Int): Int {
     var alive = 0
@@ -48,7 +46,7 @@ fun GameState.marauders(a: Int, rng: Rng) {
 
 /** `53F8`: navies 3..5 homed at [p] die. */
 fun GameState.recallNavies(p: Int) {
-    for (f in NAVIES) if (fleetHome(f) == p) setFleetStatus(f, DEAD)
+    for (f in NAVIES) if (fleetHome(f) == p) setFleetStatus(f, NONE)
 }
 
 /** `2458` head result. */
@@ -68,7 +66,7 @@ fun GameState.shipyard(p: Int): Yard {
     val reinforce = (0 until ROME_FLEETS).firstOrNull { fleetLoc(it) == sea && fleetActive(it) }
     val limit = ds.u8(FLEET_LIMIT + rank)
     return when {
-        coast(p) == DEAD -> Yard.Refused(NO_OCEAN)
+        coast(p) == NONE -> Yard.Refused(NO_OCEAN)
         limit == 0 -> Yard.Refused(RANK_NO_FLEET)
         NAVIES.any { fleetLoc(it) == sea && fleetActive(it) } -> Yard.Refused(ENEMY_FLEET)
         reinforce == null && alive == 3 -> Yard.Refused(THREE_FLEETS)
@@ -87,7 +85,7 @@ fun GameState.closeShipyard(p: Int, f: Int, reinforce: Boolean, old: List<Int>) 
     if (!reinforce) {
         if (sum == 0) return
         setFleetStatus(f, 2)
-        setFleetLegion(f, DEAD)
+        setFleetLegion(f, NONE)
         setFleetHome(f, p)
         setFleetLoc(f, coast(p))
     } else if ((old.sum() and 0xFFFF) < sum) {

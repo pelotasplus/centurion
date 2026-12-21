@@ -13,7 +13,6 @@ private const val UPGRADED_CONSULAR = 0x1E26
 /** `4733`: " is assigned\nto command ". */
 private const val ASSIGNED = 0x1F89
 
-private const val EMPTY = 0xFF
 private const val MIN_RECRUITS = 100
 private const val MAX_COUNTER = 50
 private const val MAX_PRESTIGE = 0x100
@@ -61,7 +60,7 @@ fun GameState.raiseLegion(p: Int, type: Int, rng: Rng): Int {
         }
     }
     // `440C`: no empty slot → nothing written (unreachable behind the `1C9C` gate).
-    val k = (0 until LEGION_SLOTS).firstOrNull { legionType(it) == EMPTY } ?: return EMPTY
+    val k = (0 until LEGION_SLOTS).firstOrNull { legionType(it) == NONE } ?: return NONE
     setLegionType(k, type)
     setInfantry(k, inf)
     setCavalry(k, cav)
@@ -70,7 +69,7 @@ fun GameState.raiseLegion(p: Int, type: Int, rng: Rng): Int {
     setLegionStatus(k, 2)
     setAfterBattle(k, 0)
     setLegionHome(k, p)
-    setLegionFleet(k, EMPTY)
+    setLegionFleet(k, NONE)
     setLegionName(k, ds.ptrStr(SHORT_NAMES, p))
     val counter = (legionCounter(p) + 1) and 0xFF
     setLegionCounter(p, if (counter > MAX_COUNTER) 1 else counter)
@@ -90,7 +89,7 @@ fun GameState.chargeRaise(type: Int) {
  * becomes 1 and is listed (Q-LEGION-02). Text (also in `MESSAGE`): name + `1F89` + numeral + legion name.
  */
 fun GameState.assignCommander(k: Int, rng: Rng): String? {
-    if (legionType(k) == EMPTY) return null
+    if (legionType(k) == NONE) return null
     var free = (0 until GameState.COMMANDER_COUNT).filter { commanderState(it) == 1 }
     if (free.isEmpty()) {
         free = (0 until GameState.COMMANDER_COUNT).filter { commanderState(it) != 0 }
@@ -106,15 +105,16 @@ fun GameState.assignCommander(k: Int, rng: Rng): String? {
 
 /** `4816`: type and loc FF, commander freed unless fallen (2); fleet `+09` / legion `+11` kept (Q-NAVAL-01). */
 fun GameState.disbandLegion(k: Int) {
-    setLegionType(k, EMPTY)
+    setLegionType(k, NONE)
     val c = commander(k)
     if (commanderState(c) != 2) setCommanderState(c, 1)
-    setLegionLoc(k, EMPTY)
+    setLegionLoc(k, NONE)
 }
 
 /**
  * `453B`: reinforce legion [k] from province [p]; false when already at both caps (box `1E74`). Arithmetic
  * `4540..46F2`: u32 money limit, cavalry first (≤ manpower/4), courage blend and cost in u32 (Q-LEGION-01).
+ * 0 men before and after divides by 0 (`46C3`); the port divides too (JVM `ArithmeticException`, Q-LEGION-03 pending).
  */
 fun GameState.strengthenLegion(p: Int, k: Int): Boolean {
     val t = legionType(k)
@@ -194,7 +194,8 @@ fun GameState.fitLegion(k: Int, f: Int): Fit {
 
 /**
  * `3B39..3BA0` (after the `3B32` prompt): legion takes [fit], fleet `+0A` = (4·cav + inf) / Σships (u16 div, byte),
- * province [loc] manpower = `04FA(manpower, cut, max)`.
+ * province [loc] manpower = `04FA(manpower, cut, max)`. Σships 0 divides by 0 (`3B77`); the port divides too (JVM
+ * `ArithmeticException`, Q-NAVAL-03 pending).
  */
 fun GameState.boardFleet(k: Int, f: Int, loc: Int, fit: Fit) {
     setCavalry(k, fit.cavalry)
