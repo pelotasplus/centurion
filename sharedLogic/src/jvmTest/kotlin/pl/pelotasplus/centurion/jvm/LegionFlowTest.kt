@@ -9,7 +9,6 @@ import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.armyBox
 import pl.pelotasplus.centurion.strategic.anchor
-import pl.pelotasplus.centurion.strategic.locationAt
 import pl.pelotasplus.centurion.strategic.neighbours
 import pl.pelotasplus.centurion.strategic.MenuDesc
 import pl.pelotasplus.centurion.strategic.redrawMap
@@ -538,14 +537,6 @@ class LegionFlowTest {
         m.esc()
         assertEquals(box, m.rect(2, 0, 317, 31))
         listOf(7, 9, 20).forEachIndexed { i, loc -> assertEquals(marked[i], m.around(loc), "mark gone at $loc") }
-    }
-
-    /** Keypad until the pointer is within a step of [loc]'s anchor, on [loc]. */
-    private fun GameMachine.steer(loc: Int) {
-        val (x, y) = anchor(ds, loc)
-        hold(if (ds.s16(0xB6) < x) 1 else 2, 60, true) { kotlin.math.abs(ds.s16(0xB6) - x) < 8 }
-        hold(if (ds.s16(0xB8) < y) 4 else 8, 60, true) { kotlin.math.abs(ds.s16(0xB8) - y) < 8 }
-        assertEquals(loc, locationAt(ds.s16(0xB6), ds.s16(0xB8)))
     }
 
     /** No driver: keypad to Pontus, Space (panel), 'l', 'm' (`494A(8)` warps), keypad to Asia, Space -> moved. */

@@ -37,8 +37,6 @@ private fun DsImage.copyTurn(from: DsImage, garrison: Boolean) {
     from.bytes.copyInto(bytes, TURN_TABLES.first, TURN_TABLES.first, TURN_TABLES.last + 1)
 }
 
-private fun jsonInt(text: String, name: String): Int? = Regex("\"$name\": (-?\\d+)").find(text)?.groupValues?.get(1)?.toInt()
-
 /** `tools/turn.py` `chain_battle` / `chain_duel`: each hook call is checked at the dump's entry and continued from its after.bin. */
 private class ChainHooks(private val captures: File, private val base: String) : GameHooks() {
     lateinit var turn: EndTurn
@@ -48,15 +46,11 @@ private class ChainHooks(private val captures: File, private val base: String) :
 
     private fun dump(d: String, name: String) = DsImage(File(captures, "$d/$name").readBytes())
 
-    override suspend fun GameScheduler.landBattle(m: GameMachine, p: Int, legion: Int, enemy: Int): Boolean {
-        val d = "$base-battle${++battles}"
-        val args = File(captures, "$d/args.json").readText()
-        assertEquals(listOf(p, legion, enemy), listOf("province", "legion", "enemy").map { jsonInt(args, it) }, "$d args")
-        problems += m.ds.turnEquals(dump(d, "entry.bin")).map { "$d entry: $it" }
-        val after = dump(d, "after.bin")
-        m.ds.copyTurn(after, garrison = true)
-        return after.u16(0xC2A0) == 0
-    }
+    override suspend fun GameScheduler.landBattle(m: GameMachine, p: Int, legion: Int, enemy: Int): Boolean =
+        chainBattle(
+            m, File(captures, "$base-battle${++battles}"), p, legion, enemy, problems,
+            { turnEquals(it) }, { copyTurn(it, garrison = true) },
+        )
 
     override suspend fun GameScheduler.seaDuel(m: GameMachine, player: Int, ai: Int): Int {
         val d = "$base-duel${++duels}"

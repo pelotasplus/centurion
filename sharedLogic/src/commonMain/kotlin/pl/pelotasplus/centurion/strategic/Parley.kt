@@ -26,9 +26,96 @@ class Parley(val m: GameMachine, val p: Int, val legion: Int, val hooks: Strateg
     internal var tab: List<Picture> = emptyList()
     internal var love1: List<Picture> = emptyList()
     internal var love2: List<Picture> = emptyList()
+    internal var state: Int = 0
+    internal var result: Int = 0
 
     private val ds = m.ds
     private val gfx = m.gfx
+
+    /**
+     * `602E..64FE`: the negotiation talk. Hides the pointer, draws [screen] (incl. [scouts]), computes the band,
+     * weaker flag and opening state, then loops leader line (`6501`), menu (`4080`), player line (`4C92`), and
+     * Withdraw / Go to War (`647E`) or 72-tick pause + [nextState] / [ally] (`623C`). Returns 0 (stays) or 0xFFFF
+     * (entered, after [recallNavies]).
+     */
+    suspend fun GameScheduler.talk(): Int {
+        m.cursor.push(false)
+        screen()
+        result = 0
+        val gs = GameState(ds)
+        val band = negoBand(gs.popularity, gs.unrest(p))
+        val weaker = gs.weaker(legion, p)
+        state = gs.opening(p)
+        val d = MenuDesc(ds, NEGO_MENU)
+        while (true) {
+            val line = text.pick(ds, m.rng, state)
+            trace += line
+            dialogue(m, line, 0x0F, 0x22)
+            val menu = gs.negoMenu(p, state)
+            gs.writeNegoMenu(menu)
+            gfx.targetBack()
+            ds.w16(FILL_COLOUR, ds.u16(PANEL_COLOUR))
+            gfx.fill(0x0A, 0x97, 0x67, 0xC5)
+            for (f in 4..7) gfx.sprite(tab[f], d.x1, d.y1)
+            gfx.drawMenu(d, 0, m.assets)
+            gfx.targetScreen()
+            gfx.copyBack(8, 0x97, 0x6E, 0xC6)
+            waiting = NegoWait.Menu
+            var i: Int
+            do {
+                i = runMenu(m, d, 0)
+            } while (i == MENU_ESC)
+            waiting = null
+            val code = menu.codes[i]
+            val a = ds.negoAction(code)
+            dialogue(m, ds.cstr(ds.u16(NEGO_LINES + 2 * code)), 9, 0x22)
+            if (a <= 1) {
+                if (a == 0) {
+                    pause(m, 72)
+                    outcome = "withdraw"
+                    result = 0
+                } else if (with(hooks) { landBattle(m, p, legion, 0xFF) }) {
+                    gs.occupy(p)
+                    result = 0xFFFF
+                    outcome = "war, won"
+                } else {
+                    result = 0
+                    outcome = "war, lost"
+                }
+                break
+            }
+            pause(m, 72)
+            state = gs.nextState(p, code, band, weaker)
+            if (state == 2) {
+                gs.ally(p, i)
+                val allyLine = text.pick(ds, m.rng, 2)
+                trace += allyLine
+                dialogue(m, allyLine, 0x0F, 0x22)
+                blankLines(m, 1)
+                waiting = NegoWait.Click
+                continuePrompt(m)
+                waiting = null
+                if (p != 2) {
+                    result = 0xFFFF
+                    outcome = "ally"
+                    break
+                }
+                banquet()
+                state = 15
+            } else if (p == 2 && ending()) {
+                break
+            }
+        }
+        if (result != 0) gs.recallNavies(p)
+        m.cursor.pop()
+        return result
+    }
+
+    /** `62C2..6341`: Cleopatra's banquet (Task 7). */
+    internal suspend fun GameScheduler.banquet() {}
+
+    /** `6348..6366`: Cleopatra's post-banquet endings (Task 7). */
+    internal suspend fun GameScheduler.ending(): Boolean = false
 
     /**
      * `6570`: the scenery and the portrait's backdrop (`950E`) and portrait in the back buffer, the text and sprite

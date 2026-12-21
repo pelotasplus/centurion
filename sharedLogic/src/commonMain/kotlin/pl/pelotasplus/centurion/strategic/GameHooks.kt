@@ -26,4 +26,7 @@ open class GameHooks : StrategicHooks {
     override suspend fun GameScheduler.endTurn(m: GameMachine) = with(EndTurn(m, this@GameHooks)) { play() }
 
     override suspend fun GameScheduler.victory(m: GameMachine) = victory(m, this@GameHooks)
+
+    override suspend fun GameScheduler.parley(m: GameMachine, p: Int, legion: Int) =
+        with(Parley(m, p, legion, this@GameHooks)) { talk() }
 }

@@ -10,6 +10,7 @@ import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.strategic.EndTurn
 import pl.pelotasplus.centurion.strategic.GameHooks
+import pl.pelotasplus.centurion.strategic.Parley
 import pl.pelotasplus.centurion.strategic.StrategicHooks
 import pl.pelotasplus.centurion.strategic.anchor
 import pl.pelotasplus.centurion.strategic.localLegionMove
@@ -74,6 +75,50 @@ internal class Chain(calls: MutableList<String> = mutableListOf()) : ScriptedHoo
     override suspend fun GameScheduler.localLegions(m: GameMachine, loc: Int) {
         localLegionMove(m, loc, this@Chain)
         ended++
+    }
+}
+
+/** Reads integer field [name] from a small capture `args.json`. */
+internal fun jsonInt(text: String, name: String): Int? = Regex("\"$name\": (-?\\d+)").find(text)?.groupValues?.get(1)?.toInt()
+
+/**
+ * Shared battle chaining (`tools/turn.py` `chain_battle` / `tools/nego.py` `fight`): asserts `args.json`, compares
+ * `entry.bin` into [problems], copies `after.bin` into [m]'s DS, and returns true when the player won (`C2A0 == 0`).
+ */
+internal fun chainBattle(
+    m: GameMachine,
+    dir: File,
+    p: Int,
+    legion: Int,
+    enemy: Int,
+    problems: MutableList<String>,
+    compare: DsImage.(DsImage) -> List<String>,
+    copy: DsImage.(DsImage) -> Unit,
+): Boolean {
+    val args = File(dir, "args.json").readText()
+    assertEquals(listOf(p, legion, enemy), listOf("province", "legion", "enemy").map { jsonInt(args, it) }, "${dir.name} args")
+    problems += m.ds.compare(DsImage(File(dir, "entry.bin").readBytes())).map { "${dir.name} entry: $it" }
+    val after = DsImage(File(dir, "after.bin").readBytes())
+    m.ds.copy(after)
+    return after.u16(0xC2A0) == 0
+}
+
+/** [ScriptedHooks] running the real [Parley.talk] and optionally chaining one land battle capture. */
+internal class NegoHooks(val captures: File? = null, val battle: String? = null) : ScriptedHooks() {
+    val parleys = mutableListOf<Parley>()
+    val problems = mutableListOf<String>()
+
+    override suspend fun GameScheduler.parley(m: GameMachine, p: Int, legion: Int): Int {
+        calls += "parley($p,$legion)"
+        val parley = Parley(m, p, legion, this@NegoHooks)
+        parleys += parley
+        return with(parley) { talk() }
+    }
+
+    override suspend fun GameScheduler.landBattle(m: GameMachine, p: Int, legion: Int, enemy: Int): Boolean {
+        calls += "landBattle($p,$legion,$enemy)"
+        val b = battle ?: return false
+        return chainBattle(m, File(captures!!, b), p, legion, enemy, problems, { stateEquals(it) }, { copyState(it) })
     }
 }
 
@@ -145,6 +190,14 @@ internal fun GameMachine.hold(bits: Int, limit: Int = 20, repeat: Boolean = fals
     }
     post(GameAction.Direction(bits, false))
     tick()
+}
+
+/** Keypad until the pointer is within a step of [loc]'s anchor, on [loc]. */
+internal fun GameMachine.steer(loc: Int) {
+    val (x, y) = anchor(ds, loc)
+    hold(if (ds.s16(0xB6) < x) 1 else 2, 60, true) { kotlin.math.abs(ds.s16(0xB6) - x) < 8 }
+    hold(if (ds.s16(0xB8) < y) 4 else 8, 60, true) { kotlin.math.abs(ds.s16(0xB8) - y) < 8 }
+    assertEquals(loc, locationAt(ds.s16(0xB6), ds.s16(0xB8)))
 }
 
 /** Pokes the rank `DS:5971`. */
