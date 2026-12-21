@@ -29,4 +29,8 @@ open class GameHooks : StrategicHooks {
 
     override suspend fun GameScheduler.parley(m: GameMachine, p: Int, legion: Int) =
         with(Parley(m, p, legion, this@GameHooks)) { talk() }
+
+    override suspend fun GameScheduler.save(m: GameMachine) = saveGame(m)
+
+    override suspend fun GameScheduler.load(m: GameMachine) = loadGame(m)
 }

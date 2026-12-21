@@ -3,8 +3,11 @@ package pl.pelotasplus.centurion.strategic
 import pl.pelotasplus.centurion.boot.readLine
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.state.SaveChunks
+import pl.pelotasplus.centurion.state.SaveMeta
 import pl.pelotasplus.centurion.state.SaveReadResult
 import pl.pelotasplus.centurion.state.SaveStorage
+import pl.pelotasplus.centurion.state.SaveWriteResult
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.timing.GameScheduler
 
@@ -114,4 +117,62 @@ internal suspend fun GameScheduler.loadSlotMenu(m: GameMachine): Int {
     val slot = drawSlotMenu(m, LOAD_TITLE)
     m.cursor.pop()
     return slot
+}
+
+/**
+ * `017f:762D` (`762D..76C1`, floppy prompts `7B1E` / drive switches omitted per Q-SAVE-04):
+ * picks a save slot and description (`7784`/`7852`), updates `DS:SAVE_FILENAME`, gathers the 24 chunks
+ * (`75A3`), writes to [GameMachine.saves], and handles `CreateFailed` (`DS:5C72`, leaving `DS:AC60`
+ * untouched) vs `WriteFailed` (`DS:5C51`, with gathered bytes in `DS:AC60`) vs `Ok` (updates `DS:AC60`
+ * and writes/clears the debug-modified sidecar).
+ */
+suspend fun GameScheduler.saveGame(m: GameMachine) {
+    val slot = saveSlotMenu(m)
+    if (slot == MENU_ESC) return
+    m.ds.w8(SAVE_FILENAME, '0'.code + slot)
+    val data = SaveChunks.gather(m.ds)
+    when (m.saves.write(slot, data)) {
+        SaveWriteResult.Ok -> {
+            data.copyInto(m.ds.bytes, MESSAGE)
+            m.saves.writeMeta(slot, if (m.debugModified) SaveMeta(debugModified = true) else null)
+        }
+        SaveWriteResult.WriteFailed -> {
+            data.copyInto(m.ds.bytes, MESSAGE)
+            messageBox(m, m.ds.cstr(SAVE_WRITE_ERR))
+        }
+        SaveWriteResult.CreateFailed -> messageBox(m, m.ds.cstr(SAVE_CREATE_ERR))
+    }
+}
+
+/**
+ * `017f:76C2` (`76C2..7736`, floppy prompts `7B1E` / drive switches omitted per Q-SAVE-04):
+ * picks a load slot (`78F0`), shows `DS:LOAD_EMPTY_ERR` (`5C95`) if `SLOT_DESCS[slot]` is empty,
+ * updates `DS:SAVE_FILENAME`, and loads via [loadFile] (`7737`).
+ */
+suspend fun GameScheduler.loadGame(m: GameMachine) {
+    val slot = loadSlotMenu(m)
+    if (slot == MENU_ESC) return
+    if (m.ds.u8(SLOT_DESCS + SLOT_DESC_STRIDE * slot) == 0) {
+        messageBox(m, m.ds.cstr(LOAD_EMPTY_ERR))
+        return
+    }
+    m.ds.w8(SAVE_FILENAME, '0'.code + slot)
+    loadFile(m, slot)
+}
+
+/**
+ * `017f:7737` (`7737..7781`, with Q-SAVE-01 / Q-SAVE-03):
+ * reads [slot] and requires `SaveReadResult.Ok` of exact length [SaveChunks.SIZE] (1,780) before
+ * updating `DS:MESSAGE` (`AC60`), scattering only the 24 chunks (`75E8`, keeping unsaved DS fields),
+ * and restoring [GameMachine.debugModified] from sidecar metadata.
+ */
+internal suspend fun GameScheduler.loadFile(m: GameMachine, slot: Int) {
+    val r = m.saves.read(slot)
+    if (r !is SaveReadResult.Ok || r.bytes.size != SaveChunks.SIZE) {
+        messageBox(m, m.ds.cstr(LOAD_OPEN_ERR))
+        return
+    }
+    r.bytes.copyInto(m.ds.bytes, MESSAGE)
+    SaveChunks.scatter(m.ds, r.bytes)
+    m.debugModified = m.saves.readMeta(slot)?.debugModified == true
 }

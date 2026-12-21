@@ -6,15 +6,21 @@ import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.MainStartup
+import pl.pelotasplus.centurion.machine.nextTick
 import pl.pelotasplus.centurion.state.DsImage
+import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.MemorySaveStorage
 import pl.pelotasplus.centurion.state.SaveChunks
+import pl.pelotasplus.centurion.state.SaveMeta
 import pl.pelotasplus.centurion.state.SaveReadResult
 import pl.pelotasplus.centurion.state.SaveStorage
 import pl.pelotasplus.centurion.state.SaveWriteResult
 import pl.pelotasplus.centurion.state.cstr
+import pl.pelotasplus.centurion.text.TextLayout
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
@@ -356,6 +362,372 @@ class SaveLoadTest {
             m.post(GameAction.Cancel); m.tick()
             assertEquals(MENU_ESC, picked)
         }
+    }
+
+    @Test
+    fun saveAndLoadRoundTrip() {
+        val storage = MemorySaveStorage()
+        val m = saveLoadMachine(saves = storage)
+        val s = GameState(m.ds)
+        s.turn = 42
+        s.treasury = 999
+        s.rank = 3
+        s.setProvinceStatus(4, 2)
+
+        var step = 0
+        m.start {
+            saveGame(m); step = 1
+            nextTick()
+            loadGame(m); step = 2
+        }
+        m.post(GameAction.Char('4'.code)); m.tick() // slot 3
+        for (c in "Campaign") { m.post(GameAction.Char(c.code)); m.tick() }
+        m.post(GameAction.Confirm); m.tick()
+        assertEquals(1, step)
+
+        assertEquals("3.csv", m.ds.cstr(SAVE_FILENAME))
+        val stored = (storage.read(3) as? SaveReadResult.Ok)?.bytes ?: fail("slot 3 must exist")
+        assertEquals(SaveChunks.SIZE, stored.size)
+        assertContentEquals(stored, m.ds.bytes.copyOfRange(MESSAGE, MESSAGE + SaveChunks.SIZE))
+
+        // Overwrite live state + AC60 scratch before loading slot 3 back.
+        s.turn = 7
+        s.treasury = 123
+        s.rank = 1
+        s.setProvinceStatus(4, 0)
+        m.ds.strcpy(SAVE_DESC, "Other")
+        m.ds.bytes.fill(0, MESSAGE, MESSAGE + SaveChunks.SIZE)
+
+        m.tick() // advance past nextTick() into loadGame
+        m.post(GameAction.Char('4'.code)); m.tick() // slot 3
+        assertEquals(2, step)
+
+        assertEquals("3.csv", m.ds.cstr(SAVE_FILENAME))
+        assertContentEquals(stored, m.ds.bytes.copyOfRange(MESSAGE, MESSAGE + SaveChunks.SIZE))
+        assertContentEquals(stored, SaveChunks.gather(m.ds))
+        assertEquals(42, s.turn)
+        assertEquals(999, s.treasury)
+        assertEquals(3, s.rank)
+        assertEquals(2, s.provinceStatus(4))
+        assertEquals("Campaign", m.ds.cstr(SAVE_DESC))
+    }
+
+    @Test
+    fun Q_SAVE_01_unsavedFieldsKeptOnLoad() {
+        val storage = MemorySaveStorage()
+        val m = saveLoadMachine(saves = storage)
+        val s = GameState(m.ds)
+        s.turn = 18
+        s.treasury = 750
+        s.rank = 4
+
+        var step = 0
+        m.start {
+            saveGame(m); step = 1
+            nextTick()
+            loadGame(m); step = 2
+        }
+        m.post(GameAction.Char('1'.code)); m.tick() // slot 0
+        for (c in "Session") { m.post(GameAction.Char(c.code)); m.tick() }
+        m.post(GameAction.Confirm); m.tick()
+        assertEquals(1, step)
+        val savedBytes = (storage.read(0) as? SaveReadResult.Ok)?.bytes ?: fail("slot 0 must exist")
+
+        // Mutate saved chunks so Load visibly restores all 24 chunks, and poke all 7 unsaved DS locations.
+        s.turn = 99
+        s.treasury = 1
+        s.rank = 0
+        m.ds.w8(INVASION_ODDS, 40)
+        m.ds.w16(0x00C8, 0x1234)
+        m.ds.w16(0x00CA, 0x5678)
+        m.ds.w8(0x800D, 25)
+        m.ds.w8(0x7EA2, 0x42)
+        m.ds.w16(0x1156, 7)
+        m.ds.w8(0x1A08 + 0x10, 5)
+        m.ds.w8(0x892E, 3)
+
+        m.tick() // advance past nextTick() into loadGame
+        m.post(GameAction.Char('1'.code)); m.tick() // slot 0
+        assertEquals(2, step)
+
+        assertContentEquals(savedBytes, SaveChunks.gather(m.ds))
+        assertEquals(40, m.ds.u8(INVASION_ODDS))
+        assertEquals(0x1234, m.ds.u16(0x00C8))
+        assertEquals(0x5678, m.ds.u16(0x00CA))
+        assertEquals(25, m.ds.u8(0x800D))
+        assertEquals(0x42, m.ds.u8(0x7EA2))
+        assertEquals(7, m.ds.u16(0x1156))
+        assertEquals(5, m.ds.u8(0x1A08 + 0x10))
+        assertEquals(3, m.ds.u8(0x892E))
+    }
+
+    @Test
+    fun Q_SAVE_03_shortFileRejectedOnLoad() {
+        // 100-byte truncated save (>= 52 bytes so scanSlots lists "Trunc", != 1,780 so loadFile rejects it).
+        run {
+            val storage = MemorySaveStorage(mapOf(0 to makeSave(desc = "Trunc", size = 100)))
+            val m = saveLoadMachine(saves = storage)
+            val s = GameState(m.ds)
+            s.turn = 77
+            m.ds.strcpy(MESSAGE, "KEEP")
+            m.debugModified = true
+
+            var done = false
+            m.start { loadGame(m); done = true }
+            assertEquals("Trunc", m.ds.cstr(SLOT_DESCS))
+            m.post(GameAction.Char('1'.code)); m.tick()
+            assertFalse(done, "LOAD_OPEN_ERR box must wait for dismissal")
+            assertMessageBox(m, "Load Failed\nCould not open file")
+
+            dismissBox(m)
+            assertTrue(done)
+            assertEquals(77, s.turn)
+            assertEquals("KEEP", m.ds.cstr(MESSAGE))
+            assertTrue(m.debugModified)
+        }
+
+        // Oversized (1,781-byte) save is also rejected by the exact 1,780-byte check.
+        run {
+            val storage = MemorySaveStorage(mapOf(0 to makeSave(desc = "TooBig", size = SaveChunks.SIZE + 1)))
+            val m = saveLoadMachine(saves = storage)
+            GameState(m.ds).turn = 88
+
+            var done = false
+            m.start { loadGame(m); done = true }
+            m.post(GameAction.Char('1'.code)); m.tick()
+            assertFalse(done)
+            assertMessageBox(m, "Load Failed\nCould not open file")
+            dismissBox(m)
+            assertTrue(done)
+            assertEquals(88, GameState(m.ds).turn)
+        }
+    }
+
+    @Test
+    fun Q_SAVE_04_floppyPromptsDisabled() {
+        val ds = saveLoadDs().apply {
+            w16(FLOPPY_FLAG, 1)
+            strcpy(0x5AAF, "Insert Save Disk")
+            strcpy(0x5ADF, "Insert Game Disk")
+        }
+        val m = saveLoadMachine(ds = ds)
+
+        var step = 0
+        m.start {
+            saveGame(m); step = 1
+            nextTick()
+            loadGame(m); step = 2
+        }
+        assertEquals(SAVE_TITLE, m.ds.u16(SLOT_MENU + 0x0C))
+        assertEquals(0, step)
+        m.post(GameAction.Cancel); m.tick()
+        assertEquals(1, step, "saveGame must skip floppy prompts and exit immediately on Esc")
+
+        m.tick() // advance past nextTick() into loadGame
+        assertEquals(LOAD_TITLE, m.ds.u16(SLOT_MENU + 0x0C))
+        assertEquals(1, step)
+        m.post(GameAction.Cancel); m.tick()
+        assertEquals(2, step, "loadGame must skip floppy prompts and exit immediately on Esc")
+    }
+
+    @Test
+    fun errorBoxes() {
+        // 1. CreateFailed: DS:AC60 untouched ("KEEP"), shows SAVE_CREATE_ERR.
+        run {
+            val storage = MemorySaveStorage().apply { writeFailure = SaveWriteResult.CreateFailed }
+            val m = saveLoadMachine(saves = storage)
+            m.ds.strcpy(MESSAGE, "KEEP")
+
+            var done = false
+            m.start { saveGame(m); done = true }
+            m.post(GameAction.Char('5'.code)); m.tick() // slot 4
+            m.post(GameAction.Confirm); m.tick()
+            assertFalse(done)
+            assertMessageBox(m, "Save Failed\nCould not create file")
+            assertEquals("KEEP", m.ds.cstr(MESSAGE))
+            assertEquals("4.csv", m.ds.cstr(SAVE_FILENAME))
+            dismissBox(m)
+            assertTrue(done)
+        }
+
+        // 2. WriteFailed: DS:AC60 gathered before write failed, shows SAVE_WRITE_ERR.
+        run {
+            val storage = MemorySaveStorage().apply { writeFailure = SaveWriteResult.WriteFailed }
+            val m = saveLoadMachine(saves = storage)
+
+            var done = false
+            m.start { saveGame(m); done = true }
+            m.post(GameAction.Char('5'.code)); m.tick() // slot 4
+            for (c in "test") { m.post(GameAction.Char(c.code)); m.tick() }
+            m.post(GameAction.Confirm); m.tick()
+            assertFalse(done)
+            assertMessageBox(m, "Save Failed\nCould not write file")
+            assertEquals("10A", m.ds.cstr(MESSAGE))
+            assertEquals("test", m.ds.cstr(MESSAGE + 4))
+            assertEquals("4.csv", m.ds.cstr(SAVE_FILENAME))
+            dismissBox(m)
+            assertTrue(done)
+        }
+
+        // 3. Load empty slot 4: shows LOAD_EMPTY_ERR.
+        run {
+            val m = saveLoadMachine()
+
+            var done = false
+            m.start { loadGame(m); done = true }
+            m.post(GameAction.Char('5'.code)); m.tick() // slot 4
+            assertFalse(done)
+            assertMessageBox(m, "No saved game\nat that position")
+            dismissBox(m)
+            assertTrue(done)
+        }
+
+        // 4. Load OpenFailed on slot 0 (scan's first read succeeds, loadFile's second read returns OpenFailed).
+        run {
+            var reads = 0
+            val flakyStorage = object : SaveStorage {
+                override fun listSlots(): List<Int> = listOf(0)
+                override fun read(slot: Int): SaveReadResult {
+                    reads++
+                    return if (slot == 0 && reads == 1) {
+                        SaveReadResult.Ok(makeSave(desc = "Vanished"))
+                    } else {
+                        SaveReadResult.OpenFailed
+                    }
+                }
+                override fun write(slot: Int, bytes: ByteArray): SaveWriteResult = SaveWriteResult.Ok
+            }
+            val m = saveLoadMachine(saves = flakyStorage)
+
+            var done = false
+            m.start { loadGame(m); done = true }
+            assertEquals("Vanished", m.ds.cstr(SLOT_DESCS))
+            m.post(GameAction.Char('1'.code)); m.tick() // slot 0
+            assertEquals(2, reads)
+            assertFalse(done)
+            assertMessageBox(m, "Load Failed\nCould not open file")
+            dismissBox(m)
+            assertTrue(done)
+        }
+    }
+
+    @Test
+    fun debugModifiedSidecarRoundTrip() {
+        val storage = MemorySaveStorage()
+        val m = saveLoadMachine(saves = storage)
+
+        var step = 0
+        m.debugModified = true
+        m.start {
+            saveGame(m); step = 1
+            nextTick()
+            loadGame(m); step = 2
+            nextTick()
+            saveGame(m); step = 3
+            nextTick()
+            loadGame(m); step = 4
+        }
+
+        m.post(GameAction.Char('3'.code)); m.tick() // slot 2
+        for (c in "Mod") { m.post(GameAction.Char(c.code)); m.tick() }
+        m.post(GameAction.Confirm); m.tick()
+        assertEquals(1, step)
+
+        val modBytes = (storage.read(2) as? SaveReadResult.Ok)?.bytes ?: fail("slot 2 must exist")
+        assertEquals(SaveChunks.SIZE, modBytes.size)
+        assertContentEquals(SaveChunks.gather(m.ds), modBytes)
+        assertEquals(SaveMeta(debugModified = true), storage.readMeta(2))
+
+        m.debugModified = false
+        m.tick() // enter loadGame
+        m.post(GameAction.Char('3'.code)); m.tick() // slot 2
+        assertEquals(2, step)
+        assertTrue(m.debugModified)
+
+        m.debugModified = false
+        m.tick() // enter saveGame
+        m.post(GameAction.Char('3'.code)); m.tick() // slot 2
+        repeat(3) { m.post(GameAction.Backspace); m.tick() }
+        for (c in "Clean") { m.post(GameAction.Char(c.code)); m.tick() }
+        m.post(GameAction.Confirm); m.tick()
+        assertEquals(3, step)
+        assertNull(storage.readMeta(2))
+
+        m.debugModified = true
+        m.tick() // enter loadGame
+        m.post(GameAction.Char('3'.code)); m.tick() // slot 2
+        assertEquals(4, step)
+        assertFalse(m.debugModified)
+    }
+
+    @Test
+    fun saveEscapeDoesNotWrite() {
+        val storage = MemorySaveStorage()
+        val m = saveLoadMachine(saves = storage)
+
+        var done = false
+        m.start { saveGame(m); done = true }
+        m.post(GameAction.Char('5'.code)); m.tick() // slot 4
+        for (c in "nope") { m.post(GameAction.Char(c.code)); m.tick() }
+        m.post(GameAction.Cancel); m.tick()
+        assertTrue(done)
+        assertFalse(4 in storage.listSlots())
+        assertEquals("nope", m.ds.cstr(SAVE_DESC))
+    }
+
+    @Test
+    fun gameHooksWiredToSaveAndLoad() {
+        val storage = MemorySaveStorage()
+        val m = saveLoadMachine(saves = storage)
+        val hooks = GameHooks()
+        GameState(m.ds).turn = 55
+
+        var step = 0
+        m.start {
+            with(hooks) { save(m) }; step = 1
+            nextTick()
+            with(hooks) { load(m) }; step = 2
+        }
+        m.post(GameAction.Char('2'.code)); m.tick() // slot 1
+        for (c in "Hooked") { m.post(GameAction.Char(c.code)); m.tick() }
+        m.post(GameAction.Confirm); m.tick()
+        assertEquals(1, step)
+        assertTrue(1 in storage.listSlots())
+
+        GameState(m.ds).turn = 9
+        m.tick() // enter load
+        m.post(GameAction.Char('2'.code)); m.tick() // slot 1
+        assertEquals(2, step)
+        assertEquals(55, GameState(m.ds).turn)
+        assertEquals("Hooked", m.ds.cstr(SAVE_DESC))
+    }
+
+    private fun assertMessageBox(m: GameMachine, expectedText: String) {
+        val twin = saveLoadMachine()
+        twin.start { messageBox(twin, expectedText) }
+        val font = twin.gfx.font()
+        val footer = twin.ds.cstr(twin.ds.u16(FOOTER))
+        val r = TextLayout.rect(font, expectedText, 0x9F, 0x63, 1, TextLayout.measure(font, footer))
+        val x1 = r[0] - 7
+        val y1 = r[1] - 7
+        val x2 = r[2] + 7
+        val y2 = r[3] + 7
+        for (y in y1..y2) {
+            for (x in x1..x2) {
+                assertEquals(
+                    twin.display.screen.get(x, y),
+                    m.display.screen.get(x, y),
+                    "messageBox mismatch for '$expectedText' at ($x,$y)",
+                )
+            }
+        }
+    }
+
+    private fun dismissBox(m: GameMachine) {
+        m.post(GameAction.PointerButton(1, true))
+        m.tick(); m.tick()
+        m.post(GameAction.PointerButton(1, false))
+        m.tick(); m.tick()
     }
 
     companion object {
