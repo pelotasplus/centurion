@@ -7,6 +7,34 @@ import pl.pelotasplus.centurion.strategic.BATTLES_FOUGHT
 import pl.pelotasplus.centurion.strategic.BATTLE_COMMANDER
 import pl.pelotasplus.centurion.strategic.BATTLE_ENEMY
 import pl.pelotasplus.centurion.strategic.LEVELS
+import kotlin.math.abs
+
+/**
+ * Pure command-bar mutations (`ov2:D21E`, `D299`, `D69A`/`D5A3`, `D5EE`, `D6E4`, `D7E8`, `D77C`),
+ * shared between the live interactive command bar and `log.jsonl` replay tests.
+ */
+sealed interface BattleCommand {
+    /** `ov2:D21E`: release all Roman non-general units; mask Roman general steps (`& 0xC0`). */
+    data object Melee : BattleCommand
+
+    /** `ov2:D299`: order all non-gone Roman units to flee. */
+    data object Retreat : BattleCommand
+
+    /** `ov2:D69A` (mouse drag) / `ov2:D5A3` (keypad): set order1 toward `(x, y)` and clear order2/3 to `0x80`. */
+    data class MoveTarget(val unit: Int, val x: Int, val y: Int) : BattleCommand
+
+    /** `ov2:D5EE`: clear all three order bytes of [unit] to `0x80`. */
+    data class ClearOrders(val unit: Int) : BattleCommand
+
+    /** `ov2:D6E4`: when [moved] is true, set `turning = 0xFFFF` and `state = 1` on [unit]. */
+    data class CommitOrder(val unit: Int, val moved: Boolean) : BattleCommand
+
+    /** `ov2:D7E8`: release a single non-general cohort, shifting [orderByte] if the unit had steps. */
+    data class ReleaseCohort(val unit: Int, val orderByte: Int) : BattleCommand
+
+    /** `ov2:D77C`: order a single non-gone unit to flee, shifting [orderByte] if the unit had steps. */
+    data class RunAway(val unit: Int, val orderByte: Int) : BattleCommand
+}
 
 /**
  * Overlay 2 land battle simulation engine (`ov2:B0E0..E62F`).
@@ -445,5 +473,660 @@ class BattleSim(val ds: DsImage, var tick: Int = 0) {
             ds.w8(IDLE_TICKS + s, 0)
             ds.w16(SIDE_MOVED + 2 * s, 0)
         }
+    }
+
+    // ------------------------------------------------------------------ animation & draw list
+
+    /** `ov2:B925`: queues [cmd] in `U_NEXT` unless `DIE` is already queued. */
+    fun setNext(i: Int, cmd: Int) {
+        val p = ds.unitAddr(i)
+        if (ds.u8(p + U_NEXT) != DIE) {
+            ds.w8(p + U_NEXT, cmd)
+        }
+    }
+
+    /** `ov2:B848`: transitions a unit's animation/command state at frame 0 (or removes it after `DIE`). */
+    fun advanceCmd(i: Int) {
+        val p = ds.unitAddr(i)
+        if (ds.u8(p + U_CMD) == DIE) {
+            ds.w8(p + U_STATE, STATE_GONE)
+            remove(i)
+            return
+        }
+        val nxt = ds.u8(p + U_NEXT)
+        val cmd = nxt and 0x0F
+        val t = ds.u8(p + U_TYPE)
+        val facing = ds.u8(p + U_FACING)
+        val anim = if (cmd == TURN) {
+            var a = ds.u8(CMD_ANIM + (cmd * 4 + t) * 4 + ((nxt and 0x30) ushr 4))
+            if (facing == 1 || facing == 2) a = (a + 1) and 0xFF
+            a
+        } else {
+            ds.u8(CMD_ANIM + (cmd * 4 + t) * 4 + facing)
+        }
+        ds.w8(p + U_ANIM, anim)
+        ds.w8(p + U_CMD, nxt)
+        ds.w8(p + U_NEXT, ds.u8(NEXT_CMD_AFTER + cmd))
+    }
+
+    /**
+     * `ov2:B94D`: appends a 6-byte record to `DS:A92A` while `u16(A928) < 36` (preventing overflow
+     * into `DRAW_ORDER` at `DS:AA02`), and when [advance] is true increments `U_FRAME` modulo `DS:6BD0[anim]`.
+     */
+    fun recordDrawAndAdvanceFrame(i: Int, advance: Boolean) {
+        val p = ds.unitAddr(i)
+        if (ds.u8(p + U_STATE) == STATE_GONE) return
+        val anim = ds.u8(p + U_ANIM)
+        val seqPtr = ds.u16(ANIM_SEQ_PTR + 2 * anim)
+        val frame = ds.u8(p + U_FRAME)
+        val seqOff = if (ds.u8(seqPtr) == 0xFF) frame else ds.u8((seqPtr + frame) and 0xFFFF)
+        var pic = (ds.u16(ANIM_BASE_PIC + 2 * anim) + seqOff) and 0xFFFF
+        if (ds.u8(p + U_SIDE) == 1) pic = (pic + 0xBF) and 0xFFFF
+        val cx = ((ds.u8(p + U_Y) shl 8) or (ds.s8(p + U_X) and 0xFFFF)) and 0xFFFF
+
+        val drawCount = ds.u16(DRAW_COUNT)
+        if (drawCount < 36) {
+            val rec = DRAW_RECORDS + 6 * drawCount
+            ds.w16(rec + 0, cx)
+            ds.w16(rec + 2, pic)
+            ds.w8(rec + 4, frame)
+            ds.w8(rec + 5, anim)
+            ds.w16(DRAW_COUNT, drawCount + 1)
+        }
+        if (advance) {
+            val nextFrame = (frame + 1) and 0xFF
+            ds.w8(p + U_FRAME, nextFrame)
+            if (ds.u8(ANIM_FRAMES + anim) <= nextFrame) {
+                ds.w8(p + U_FRAME, 0)
+            }
+        }
+    }
+
+    /** `ov2:BA2C`: zeroes `DS:A928` and clears offsets `+0..+1, +4, +5` of all 36 draw records. */
+    private fun clearDrawList() {
+        ds.w16(DRAW_COUNT, 0)
+        for (k in 0 until 36) {
+            val rec = DRAW_RECORDS + 6 * k
+            ds.w16(rec + 0, 0)
+            ds.w8(rec + 4, 0)
+            ds.w8(rec + 5, 0)
+        }
+    }
+
+    // ------------------------------------------------------------------ combat & morale
+
+    /** `ov2:B7BE`: effective morale `(morale + max(charisma - |dx| - |dy|, 0)) & 0xFF` for Roman units with living commander. */
+    fun eff(i: Int): Int {
+        val p = ds.unitAddr(i)
+        val morale = ds.u8(p + U_MORALE)
+        val g = GameState.COMMANDERS + 6 * ds.u8(BATTLE_COMMANDER)
+        if (ds.u8(g + 4) != 0 || ds.u8(p + U_SIDE) != 0) return morale
+        val q = ds.unitAddr(ds.u8(ROMAN_GENERAL))
+        val dx = abs(ds.s8(q + U_X) - ds.s8(p + U_X))
+        val dy = abs(ds.s8(q + U_Y) - ds.s8(p + U_Y))
+        var v = ds.u8(g + 2) - dy - dx
+        if (v < 0) v = 0
+        return (v + morale) and 0xFF
+    }
+
+    /**
+     * `ov2:B319`: computes melee damage from unit record at DS address [attacker] against
+     * unit record at DS address [defender].
+     */
+    fun damage(attacker: Int, defender: Int, rng: Rng): Int {
+        val ta = ds.u8(attacker + U_TYPE)
+        val td = ds.u8(defender + U_TYPE)
+        val k = (ds.u8(attacker + U_FACING) - ds.u8(defender + U_FACING)) and 3
+        var div = ds.u8(DAMAGE_DIV + (ta * 3 + td) * 4 + k)
+        val diff = ds.u8(LEVELS)
+        val sideD = ds.u8(defender + U_SIDE)
+        if ((diff == 0 && sideD == 0) || (diff == 3 && sideD == 1)) {
+            div = ((div * 3) / 2) and 0xFF
+        } else if (diff == 2 && sideD == 1) {
+            div = ((div * 5) / 4) and 0xFF
+        }
+        val maxroll = 64 / div
+        val rolls = ((ds.s16(attacker + U_MEN) / ds.u8(HIT_DIV + ta)) + 1) and 0xFFFF
+        var dmg = 0
+        for (r in 0 until rolls) {
+            dmg = (dmg + rng.next((maxroll + 1) and 0xFFFF)) and 0xFFFF
+        }
+        if (td != ELE && dmg < 1) dmg = 1
+        return dmg
+    }
+
+    /**
+     * `ov2:B0E0`: resolves melee attacks from unit [i] into its `W[type]` front cells.
+     * Faithful to `Q-LAND-01` (reads `DS:C28E + 2 * attacker.side`) and `Q-LAND-05` (`dec u16` on general men).
+     */
+    fun melee(i: Int, rng: Rng) {
+        val p = ds.unitAddr(i)
+        if (ds.u16(p + U_MEN) == 0) return
+        val t = ds.u8(p + U_TYPE)
+        val st = ds.u8(p + U_STATE)
+        if ((t != ELE && st == STATE_PANICKED) || st == STATE_GONE) return
+        val width = ds.unitWidth(t)
+        val cells = front(ds.u8(p + U_FACING), i)
+        for (k in 0 until width) {
+            val j = if (k < 2) cells[k] else 0
+            if (j == 0 || j == WALL || j == 0xFF) continue
+            val q = ds.unitAddr(j)
+            val attackerType = ds.u8(p + U_TYPE)
+            val attackerSide = ds.u8(p + U_SIDE)
+            if (ds.u8(q + U_SIDE) == attackerSide && attackerType != ELE) continue
+
+            setNext(i, ATTACK)
+            // Q-LAND-01: THE ELEPHANT BUG reads DS:C28E[attacker.side] (C290 for side-1 elephants)
+            if (attackerType == ELE && ds.u16(BATTLE_INEXP + 2 * attackerSide) != 0) {
+                val thresh = maxOf(eff(j) - 25, 0)
+                if (rng.next(100) > thresh) {
+                    ds.w8(q + U_STATE, STATE_PANICKED)
+                    flee(j)
+                }
+            }
+            if (ds.u8(q + U_CMD) == IDLE && ds.u8(p + U_STATE) < STATE_PANICKED) {
+                val f = (ds.u8(p + U_FACING) + 2) and 3
+                if (f != ds.u8(q + U_FACING)) {
+                    ds.w16(q + U_TURNING, 0xFFFF)
+                    ds.w8(q + U_ORDER1, (f shl 6) or 1)
+                }
+            }
+            var pend = ds.u16(ds.pendingAddr(j))
+            if (ds.u8(q + U_TYPE) == GEN) {
+                // Q-LAND-05: 16-bit dec wraps 0 -> 0xFFFF if struck twice at men == 1 on same tick
+                val nextMen = (ds.u16(q + U_MEN) - 1) and 0xFFFF
+                ds.w16(q + U_MEN, nextMen)
+                if (nextMen == 0) {
+                    setNext(j, DIE)
+                    val defSide = ds.u8(q + U_SIDE)
+                    generalDies(defSide, rng)
+                    if (defSide == 0) {
+                        ds.w8(GameState.COMMANDERS + 6 * ds.u8(BATTLE_COMMANDER) + 4, 2)
+                    }
+                }
+            } else {
+                val dmg = if (attackerType == GEN) 0 else damage(p, q, rng)
+                pend = (pend - dmg) and 0xFFFF
+                if ((pend and 0x8000) != 0) pend = 0
+            }
+            ds.w16(ds.pendingAddr(j), pend)
+        }
+    }
+
+    /** `ov2:B405`: applies pending casualties simultaneously, updates morale, and runs panic / elephant-only checks. */
+    fun casualties(rng: Rng) {
+        val count = ds.battleUnitCount()
+        for (i in 1 until count) {
+            val p = ds.unitAddr(i)
+            val men = ds.u16(p + U_MEN)
+            if (men == 0 || ds.u8(p + U_TYPE) == GEN) continue
+            val pend = ds.u16(ds.pendingAddr(i))
+            val lost = (men - pend) and 0xFFFF
+            val x16 = ((lost shl 4) and 0xFFFF).toShort().toInt()
+            val menS = men.toShort().toInt()
+            if (x16 > menS) {
+                val lostS = lost.toShort().toInt()
+                val half = (lostS / 2) and 0xFF
+                var m = (ds.u8(p + U_MORALE) - half) and 0xFF
+                if ((m and 0x80) != 0) m = 0
+                ds.w8(p + U_MORALE, m)
+                if (ds.s8(p + U_MORALE) < 50) {
+                    val e = eff(i)
+                    if (rng.next(100) > ((e shl 1) and 0xFFFF)) {
+                        panic(i)
+                    }
+                }
+            } else if (ds.u8(p + U_TYPE) == ELE && lost != 0) {
+                val hit = rng.next(100) > 75
+                if (hit) panic(i)
+                elephantOnlyTests.add(Triple(tick, i, hit))
+            }
+            ds.w16(p + U_MEN, pend)
+            if (pend == 0) {
+                setNext(i, DIE)
+            }
+        }
+    }
+
+    /** Marks unit [i] panicked (`state = 3`) and sets its flee order. */
+    fun panic(i: Int) {
+        ds.w8(ds.unitAddr(i) + U_STATE, STATE_PANICKED)
+        flee(i)
+    }
+
+    /** `ov2:B4E5`: lowers morale by 15 (floored at 0) and runs panic tests on every non-gone unit of [side]. */
+    fun generalDies(side: Int, rng: Rng) {
+        val count = ds.battleUnitCount()
+        val s = side and 0xFF
+        for (i in 1 until count) {
+            val p = ds.unitAddr(i)
+            if (ds.u8(p + U_SIDE) != s || ds.u8(p + U_STATE) == STATE_GONE) continue
+            val m = maxOf(ds.s8(p + U_MORALE) - 15, 0)
+            ds.w8(p + U_MORALE, m)
+            val r8 = rng.next(100).toByte().toInt()
+            if (ds.s8(p + U_MORALE) < r8) {
+                panic(i)
+            }
+        }
+    }
+
+    /** `ov2:D08E`: sets unit [i]'s flee order toward its side's map edge (`y = 0` for side 1, `y = 0x2C` for side 0). */
+    fun flee(i: Int) {
+        val p = ds.unitAddr(i)
+        if (ds.u8(p + U_STATE) == STATE_GONE) return
+        val d: Int
+        val n: Int
+        if (ds.u8(p + U_SIDE) == 1) {
+            d = 3
+            n = ds.u8(p + U_Y)
+        } else {
+            d = 1
+            n = (0x2C - ds.u8(p + U_Y)) and 0xFF
+        }
+        ds.w8(p + U_ORDER1, ((d shl 6) or n) and 0xFF)
+        if (ds.u8(p + U_FACING) != d) {
+            ds.w16(p + U_TURNING, 0xFFFF)
+        }
+    }
+
+    // ------------------------------------------------------------------ movement & AI
+
+    /** `ov2:B5E3`: chooses a pursuit order toward the nearest standing enemy (ties prefer `GEN`; `Q-LAND-02` seam via `front`). */
+    fun seek(i: Int) {
+        val p = ds.unitAddr(i)
+        val mySide = ds.u8(p + U_SIDE)
+        var best = 0
+        var bestd = 0xFFFF
+        val count = ds.battleUnitCount()
+        for (j in 1 until count) {
+            val q = ds.unitAddr(j)
+            val qState = ds.u8(q + U_STATE)
+            if (ds.u8(q + U_SIDE) == mySide || qState == STATE_PANICKED || qState == STATE_GONE) continue
+            val dy = ds.s8(p + U_Y) - ds.s8(q + U_Y)
+            val dx = ds.s8(p + U_X) - ds.s8(q + U_X)
+            val d = (dy * dy + dx * dx) and 0xFFFF
+            if (d < bestd || (d == bestd && ds.u8(q + U_TYPE) == GEN)) {
+                best = j
+                bestd = d
+            }
+        }
+        if (best == 0) {
+            ds.w8(p + U_ORDER1, 0x80)
+            return
+        }
+        val q = ds.unitAddr(best)
+        val dx = ds.s8(p + U_X) - ds.s8(q + U_X)
+        val dy = ds.s8(p + U_Y) - ds.s8(q + U_Y)
+        var ox = (((if (dx > 0) 2 else 0) shl 6) or (((abs(dx) + 1) / 2) and 0xFF)) and 0xFF
+        var oy = (((if (dy > 0) 3 else 1) shl 6) or (((abs(dy) + 1) / 2) and 0xFF)) and 0xFF
+        if (dy > dx) {
+            val tmp = ox
+            ox = oy
+            oy = tmp
+        }
+        if ((ox and 0x3F) != 0) {
+            ds.w8(p + U_ORDER1, ox)
+            val cells = front(ox ushr 6, i)
+            for (k in 0 until 2) {
+                val c = cells[k]
+                if (c != 0 && ds.u8(ds.unitAddr(c) + U_SIDE) == mySide) {
+                    ds.w8(p + U_ORDER1, oy)
+                }
+            }
+        } else {
+            ds.w8(p + U_ORDER1, oy)
+        }
+        ds.w16(p + U_TURNING, 0xFFFF)
+    }
+
+    /** `ov2:CC7C`: rotates unit [i] toward `order1`'s direction, applying `DS:740A`/`741A` shifts for `ELE`/`GEN`. */
+    fun turn(i: Int) {
+        val p = ds.unitAddr(i)
+        val o = ds.u8(p + U_ORDER1)
+        if ((o and 0x3F) == 0) {
+            ds.w16(p + U_TURNING, 0)
+            return
+        }
+        remove(i)
+        val old = ds.u8(p + U_FACING)
+        val newDir = (o ushr 6) and 3
+        if (newDir == old) {
+            ds.w16(p + U_TURNING, 0)
+        } else if (ds.u8(p + U_TYPE) == INF) {
+            ds.w16(p + U_TURNING, 0)
+            ds.w8(p + U_FACING, newDir)
+            setNext(i, IDLE)
+        } else {
+            val f = if (abs(newDir - old) == 2) (newDir + old) / 2 else newDir
+            ds.w8(p + U_FACING, f)
+            val pos = ds.u16(p + U_X)
+            val t = ds.u8(p + U_TYPE)
+            if (t == ELE || t == GEN) {
+                ds.w8(p + U_X, ds.u8(p + U_X) + ds.u8(TURN_SHIFT_X + old * 4 + f))
+                ds.w8(p + U_Y, ds.u8(p + U_Y) + ds.u8(TURN_SHIFT_Y + old * 4 + f))
+            }
+            if (blocked(p, i) == 0xFF) {
+                ds.w16(p + U_X, pos)
+                ds.w8(p + U_FACING, old)
+                setNext(i, IDLE)
+            } else {
+                if (ds.u8(p + U_FACING) == newDir) {
+                    ds.w16(p + U_TURNING, 0)
+                }
+                setNext(i, ((old shl 4) or TURN) and 0xFF)
+            }
+        }
+        place(i)
+    }
+
+    /** `ov2:CDC7`: advances unit [i] one cell along `order1`, handling collisions, re-seeking, off-field exit, and `SIDE_MOVED`. */
+    fun step(i: Int): Int {
+        val p = ds.unitAddr(i)
+        val cur = ds.u8(p + U_CMD)
+        if (ds.u16(p + U_MEN) == 0 || ds.u8(p + U_STATE) == STATE_GONE || cur == DIE || (cur and 0x0F) == TURN) {
+            return 0
+        }
+        var o = ds.u8(p + U_ORDER1)
+        var steps = o and 0x3F
+        if (o == 0x80 || steps == 0) {
+            if (ds.u8(p + U_STATE) == STATE_RELEASED) {
+                seek(i)
+                return 0xFFFF
+            }
+            return 0
+        }
+        val pos = ds.u16(p + U_X)
+        remove(i)
+        var d = (o ushr 6) and 3
+        when (d) {
+            0 -> ds.w8(p + U_X, ds.u8(p + U_X) + 1)
+            1 -> ds.w8(p + U_Y, ds.u8(p + U_Y) + 1)
+            2 -> ds.w8(p + U_X, ds.u8(p + U_X) - 1)
+            else -> ds.w8(p + U_Y, ds.u8(p + U_Y) - 1)
+        }
+        steps = (steps - 1) and 0xFF
+        setNext(i, WALK)
+        var moved: Int
+        if (ds.u8(p + U_STATE) == STATE_PANICKED && ds.u8(p + U_TYPE) != ELE) {
+            if (blockedEnemy(p) == 0xFF) {
+                steps = (steps + 1) and 0xFF
+                ds.w16(p + U_X, pos)
+                setNext(i, IDLE)
+                moved = 0
+            } else {
+                moved = 0xFFFF
+            }
+        } else if (blocked(p, i) != 0xFF) {
+            moved = 0xFFFF
+        } else {
+            steps = (steps + 1) and 0xFF
+            ds.w16(p + U_X, pos)
+            val cells = front(ds.u8(p + U_FACING), i)
+            val mySide = ds.u8(p + U_SIDE)
+            var noEnemy = true
+            for (k in 0 until 2) {
+                val c = cells[k]
+                if (c != 0 && ds.u8(ds.unitAddr(c) + U_SIDE) != mySide) {
+                    noEnemy = false
+                }
+            }
+            moved = 0
+            setNext(i, IDLE)
+            if (noEnemy && ds.u8(p + U_STATE) == STATE_RELEASED) {
+                ds.w8(p + U_ORDER1, 0x80)
+                seek(i)
+                o = ds.u8(p + U_ORDER1)
+                d = (o ushr 6) and 3
+                steps = o and 0x3F
+            }
+        }
+        if (steps != 0) {
+            ds.w8(p + U_ORDER1, ((d shl 6) or steps) and 0xFF)
+        } else {
+            ds.w16(p + U_TURNING, 0xFFFF)
+            if (ds.u8(p + U_STATE) == STATE_RELEASED) {
+                seek(i)
+                moved = 0xFFFF
+            } else {
+                ds.w8(p + U_ORDER1, ds.u8(p + U_ORDER2))
+                ds.w8(p + U_ORDER2, ds.u8(p + U_ORDER3))
+                ds.w8(p + U_ORDER3, 0x80)
+            }
+        }
+        place(i)
+        val ny = ds.u8(p + U_Y)
+        if (ny == 1 || ny == 0x2C) {
+            ds.w8(p + U_STATE, STATE_GONE)
+            remove(i)
+        }
+        ds.w16(SIDE_MOVED + 2 * ds.u8(p + U_SIDE), moved)
+        return moved
+    }
+
+    /** `ov2:D012`: panicked elephant picks a random or straight 2-step order into `order2`. */
+    fun rampage(i: Int, rng: Rng) {
+        val p = ds.unitAddr(i)
+        if (ds.u16(p + U_MEN) == 0) return
+        val f = ds.u8(p + U_FACING)
+        remove(i)
+        val d = if (rng.next(3) == 0) rng.next(4) else f
+        if (d != f) {
+            ds.w16(p + U_TURNING, 0xFFFF)
+        }
+        rampages.add(Triple(tick, i, d != f))
+        ds.w8(p + U_ORDER2, ((d shl 6) or 2) and 0xFF)
+        place(i)
+    }
+
+    /** `ov2:B54C`: tests whether state-1 enemy unit [i] breaks formation into `STATE_RELEASED`. */
+    fun aiRelease(tick: Int, i: Int, rng: Rng) {
+        if ((tick and 0xFFFF) <= 15) return
+        val count = ds.battleUnitCount()
+        var n = 0
+        for (j in 1 until count) {
+            if (ds.u8(ds.unitAddr(j) + U_STATE) != STATE_GONE) n++
+        }
+        if (n > 13) n = 13
+        val row = (RELEASE_THRESH + (((n - 1) and 0xFFFF) and 0xFFFC)) and 0xFFFF
+        val p = ds.unitAddr(i)
+        if (ds.u8(p + U_STATE) != STATE_ORDERS) return
+        val r = rng.next(100)
+        val idx = ds.s8(p + U_MORALE) / 25
+        val thresh = ds.u8((row + idx) and 0xFFFF)
+        val v = (ds.u8(BATTLE_ENEMY + 9) - thresh) and 0xFFFF
+        if (v < r) {
+            ds.w8(p + U_STATE, STATE_RELEASED)
+        }
+    }
+
+    // ------------------------------------------------------------------ player commands & tick loop
+
+    /** `ov2:E5B8`: increments `DS:AA4C` when either side has no standing non-general unit; returns true when `> 30`. */
+    fun isOver(): Boolean {
+        var romanOk = false
+        var enemyOk = false
+        val count = ds.battleUnitCount()
+        for (i in 1 until count) {
+            val p = ds.unitAddr(i)
+            if (ds.u16(p + U_MEN) == 0 || ds.u8(p + U_TYPE) == GEN) continue
+            val st = ds.u8(p + U_STATE)
+            if (st == STATE_PANICKED || st == STATE_GONE) continue
+            val side = ds.u8(p + U_SIDE)
+            if (side == 0) romanOk = true
+            if (side == 1) enemyOk = true
+        }
+        if (!romanOk || !enemyOk) {
+            val c = (ds.u8(END_COUNTER) + 1) and 0xFF
+            ds.w8(END_COUNTER, c)
+            if (c > 30) return true
+        }
+        return false
+    }
+
+    /** `ov2:CBEE`: encodes a move order byte from [unit] toward target grid cell `(tx, ty)`. */
+    fun orderForTarget(unit: Int, tx: Int, ty: Int): Int {
+        val p = ds.unitAddr(unit)
+        val dx = ds.s8(p + U_X) - (tx and 0xFF)
+        val dy = ds.s8(p + U_Y) - (ty and 0xFF)
+        val adx = abs(dx)
+        val ady = abs(dy)
+        val n = maxOf(adx, ady) and 0xFF
+        if (n == 0) return 0
+        val d = if (ady <= adx) {
+            if (adx == dx) 2 else 0
+        } else {
+            if (ady == dy) 3 else 1
+        }
+        return ((d shl 6) or n) and 0xFF
+    }
+
+    /** `ov2:D491..D4BE`: snapshots `(dir << 6) | (if (steps != 0) 1 else 0)` from [unit]'s `order1`. */
+    fun orderByte(unit: Int): Int {
+        val o = ds.u8(ds.unitAddr(unit) + U_ORDER1)
+        return (o and 0xC0) or (if ((o and 0x3F) != 0) 1 else 0)
+    }
+
+    /** Applies a single player command-bar state mutation (`ov2:E13C`). */
+    fun applyCommand(cmd: BattleCommand) {
+        when (cmd) {
+            BattleCommand.Melee -> {
+                val count = ds.battleUnitCount()
+                for (i in 1 until count) {
+                    val p = ds.unitAddr(i)
+                    if (ds.u8(p + U_SIDE) != 0) continue
+                    if (ds.u8(p + U_STATE) == STATE_RELEASED) {
+                        ds.w8(p + U_ORDER1, ds.u8(p + U_ORDER1) and 0xC0)
+                        ds.w8(p + U_STATE, STATE_ORDERS)
+                    }
+                    if (ds.u8(p + U_STATE) == STATE_ORDERS) {
+                        if (ds.u8(p + U_TYPE) == GEN) {
+                            ds.w8(p + U_ORDER1, ds.u8(p + U_ORDER1) and 0xC0)
+                        } else {
+                            ds.w8(p + U_STATE, STATE_RELEASED)
+                            seek(i)
+                        }
+                    }
+                }
+            }
+            BattleCommand.Retreat -> {
+                val count = ds.battleUnitCount()
+                for (i in 1 until count) {
+                    val p = ds.unitAddr(i)
+                    if (ds.u8(p + U_SIDE) != 0 || ds.u8(p + U_STATE) == STATE_GONE) continue
+                    if (ds.u8(p + U_STATE) == STATE_RELEASED) {
+                        ds.w8(p + U_STATE, STATE_ORDERS)
+                    }
+                    flee(i)
+                }
+            }
+            is BattleCommand.MoveTarget -> {
+                val p = ds.unitAddr(cmd.unit)
+                ds.w8(p + U_ORDER1, orderForTarget(cmd.unit, cmd.x, cmd.y))
+                ds.w8(p + U_ORDER2, 0x80)
+                ds.w8(p + U_ORDER3, 0x80)
+            }
+            is BattleCommand.ClearOrders -> {
+                val p = ds.unitAddr(cmd.unit)
+                for (k in 0 until 3) ds.w8(p + U_ORDER1 + k, 0x80)
+            }
+            is BattleCommand.CommitOrder -> {
+                if (cmd.moved) {
+                    val p = ds.unitAddr(cmd.unit)
+                    ds.w16(p + U_TURNING, 0xFFFF)
+                    ds.w8(p + U_STATE, STATE_ORDERS)
+                }
+            }
+            is BattleCommand.ReleaseCohort -> {
+                val p = ds.unitAddr(cmd.unit)
+                if (ds.u8(p + U_TYPE) == GEN) return
+                val hadSteps = (ds.u8(p + U_ORDER1) and 0x3F) != 0
+                if (ds.u8(p + U_STATE) == STATE_RELEASED) {
+                    ds.w8(p + U_ORDER1, ds.u8(p + U_ORDER1) and 0xC0)
+                    ds.w8(p + U_STATE, STATE_ORDERS)
+                }
+                if (ds.u8(p + U_STATE) != STATE_ORDERS) return
+                ds.w8(p + U_STATE, STATE_RELEASED)
+                seek(cmd.unit)
+                if (hadSteps) {
+                    ds.w8(p + U_ORDER2, ds.u8(p + U_ORDER1))
+                    ds.w8(p + U_ORDER1, cmd.orderByte)
+                }
+            }
+            is BattleCommand.RunAway -> {
+                val p = ds.unitAddr(cmd.unit)
+                val hadSteps = (ds.u8(p + U_ORDER1) and 0x3F) != 0
+                if (ds.u8(p + U_STATE) == STATE_GONE) return
+                if (ds.u8(p + U_STATE) == STATE_RELEASED) {
+                    ds.w8(p + U_STATE, STATE_ORDERS)
+                }
+                flee(cmd.unit)
+                if (hadSteps) {
+                    ds.w8(p + U_ORDER2, ds.u8(p + U_ORDER1))
+                    ds.w8(p + U_ORDER1, cmd.orderByte)
+                }
+            }
+        }
+    }
+
+    /** Top half of `ov2:E07D..E128`: clears draw list, snapshots `pending`, steps all units, and applies `casualties`. */
+    fun stepUnitsAndCasualties(rng: Rng) {
+        clearDrawList()
+        val count = ds.battleUnitCount()
+        for (i in 1 until count) {
+            ds.w16(ds.pendingAddr(i), ds.unitMen(i))
+        }
+        for (i in 1 until count) {
+            val p = ds.unitAddr(i)
+            if (ds.u8(p + U_STATE) == STATE_GONE) continue
+            if (ds.u8(p + U_FRAME) == 0) {
+                if (ds.u16(p + U_TURNING) == 0) {
+                    if (step(i) == 0) {
+                        melee(i, rng)
+                    }
+                    if (ds.u8(p + U_STATE) == STATE_PANICKED && ds.u8(p + U_TYPE) == ELE) {
+                        rampage(i, rng)
+                    }
+                } else {
+                    turn(i)
+                }
+                if (ds.u8(p + U_SIDE) == 1) {
+                    aiRelease(tick, i, rng)
+                }
+                advanceCmd(i)
+            }
+            recordDrawAndAdvanceFrame(i, advance = true)
+        }
+        casualties(rng)
+    }
+
+    /** Bottom half of `ov2:E13F..E199`: updates idle counters, zeroes `SIDE_MOVED`, releases aggressive AI, bumps [tick]. */
+    fun finishTickIdleAndAggressive() {
+        for (s in 0 until 2) {
+            if (ds.u16(SIDE_MOVED + 2 * s) == 0) {
+                ds.w8(IDLE_TICKS + s, ds.u8(IDLE_TICKS + s) + 1)
+            } else {
+                ds.w8(IDLE_TICKS + s, 0)
+            }
+            ds.w16(SIDE_MOVED + 2 * s, 0)
+        }
+        if (ds.u8(ENEMY_AGGRESSIVE) == 1 && ds.u8(IDLE_TICKS + 1) >= 10) {
+            val count = ds.battleUnitCount()
+            for (i in 1 until count) {
+                val p = ds.unitAddr(i)
+                if (ds.u8(p + U_SIDE) == 1 && ds.u8(p + U_STATE) == STATE_ORDERS) {
+                    ds.w8(p + U_STATE, STATE_RELEASED)
+                }
+            }
+        }
+        tick++
+    }
+
+    /** One pass from `ov2:E19C` to the next `ov2:E19C`; returns `true` when the battle is over. */
+    fun advanceOneTick(rng: Rng, cmds: List<BattleCommand> = emptyList()): Boolean {
+        if (isOver()) return true
+        stepUnitsAndCasualties(rng)
+        cmds.forEach(::applyCommand)
+        finishTickIdleAndAggressive()
+        return false
     }
 }
