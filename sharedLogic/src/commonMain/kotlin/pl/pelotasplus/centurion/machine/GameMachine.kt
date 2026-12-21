@@ -11,7 +11,9 @@ import pl.pelotasplus.centurion.input.SoftwareCursor
 import pl.pelotasplus.centurion.picture.PaletteTables
 import pl.pelotasplus.centurion.render.Gfx
 import pl.pelotasplus.centurion.state.DsImage
+import pl.pelotasplus.centurion.state.MemorySaveStorage
 import pl.pelotasplus.centurion.state.Rng
+import pl.pelotasplus.centurion.state.SaveStorage
 import pl.pelotasplus.centurion.strategic.MapOutcome
 import pl.pelotasplus.centurion.strategic.PictureCache
 import pl.pelotasplus.centurion.strategic.StrategicAssets
@@ -27,6 +29,7 @@ class GameMachine(
     val assets: BootAssets,
     val music: MusicSink = MusicSink.None,
     val strategic: StrategicAssets = StrategicAssets.Missing,
+    val saves: SaveStorage = MemorySaveStorage(),
 ) {
     val rng = Rng(ds)
     val timer = PcTimer(ds)
@@ -52,6 +55,13 @@ class GameMachine(
 
     /** `StrategicMapEntry`'s result, carried past the frozen `StrategicEntry.run` (returns Unit) to `play`. */
     var gameOver: MapOutcome? = null
+        internal set
+
+    /** True once a debug edit ran or a debug-tagged save was loaded; cleared by New Game. */
+    var debugModified: Boolean = false
+
+    /** Active `readLine`'s `maxChars`: 20 copy protection, 48 save description, 0 when inactive. */
+    var lineMaxChars: Int = 0
         internal set
 
     /** Buffer of the active `readLine`, set by it. */

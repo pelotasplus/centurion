@@ -44,10 +44,11 @@ suspend fun GameScheduler.controlMenu(m: GameMachine, hooks: StrategicHooks): Bo
 }
 
 /** `017f:752E`: NEWGAME.LZW copied into `DS:AC60` and scattered (`75E8`); no question, no redraw. */
-private fun newGame(m: GameMachine) {
+internal fun newGame(m: GameMachine) {
     val bytes = m.strategic.newGame
     bytes.copyInto(m.ds.bytes, MESSAGE)
     SaveChunks.scatter(m.ds, bytes)
+    m.debugModified = false
 }
 
 /**
