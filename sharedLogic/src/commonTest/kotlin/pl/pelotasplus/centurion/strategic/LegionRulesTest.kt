@@ -173,6 +173,31 @@ class LegionRulesTest {
         assertContentEquals(before, ds.bytes)
     }
 
+    /** Q-LEGION-03: 0-man legion with 0 men added skips courage division (`46C3`), keeping courage unchanged. */
+    @Test
+    fun Q_LEGION_03_zeroManStrengthenNoCrash() {
+        province(ITALIA, 0, 75)
+        s.treasury = 20
+        legion(0, 0, 0, 0, 60)
+        assertTrue(s.strengthenLegion(ITALIA, 0))
+        assertEquals(60, s.legionCourage(0))
+        assertEquals(0, s.infantry(0))
+        assertEquals(0, s.cavalry(0))
+        assertEquals(0, s.legionStatus(0))
+        assertEquals(20, s.treasury)
+
+        province(ITALIA, 500, 75)
+        s.treasury = 0
+        legion(0, 0, 0, 0, 60)
+        assertTrue(s.strengthenLegion(ITALIA, 0))
+        assertEquals(60, s.legionCourage(0))
+        assertEquals(0, s.infantry(0))
+        assertEquals(0, s.cavalry(0))
+        assertEquals(500, s.manpower(ITALIA))
+        assertEquals(0, s.legionStatus(0))
+        assertEquals(0, s.treasury)
+    }
+
     /** Q-LEGION-02: no free commander → every state ≠ 0 (fallen too) revived and listed. */
     @Test
     fun Q_LEGION_02_fallenRevived() {

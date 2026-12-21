@@ -9,6 +9,7 @@ class MouseDriver(private val ds: DsImage) {
     var y = 0; private set
     /** Bit 0 left, bit 1 right. */
     var buttons = 0; private set
+    private val pressCounts = IntArray(3)
 
     /** Game pixels, clamped to the range in `DS:00BC..00C2` as the driver does. */
     fun hostMove(x: Int, y: Int) {
@@ -20,7 +21,18 @@ class MouseDriver(private val ds: DsImage) {
     fun hostButton(button: Int, down: Boolean) {
         if (button !in 0..2) return
         val bit = 1 shl button
+        if (down && (buttons and bit) == 0) pressCounts[button] = (pressCounts[button] + 1) and 0xFFFF
         buttons = if (down) buttons or bit else buttons and bit.inv()
+    }
+
+    /** `0692` (INT 33h AX=5 + `06D4`): presses of [button] since last call, resetting it to 0. */
+    fun pressCount(button: Int): Int {
+        if (!present() || button !in 0..2) return 0
+        val c = pressCounts[button]
+        pressCounts[button] = 0
+        ds.w16(BUTTONS, buttons)
+        ds.w16(PRESS_COUNT, c)
+        return c
     }
 
     /** `0632`: 0 without a driver, else the AX=0 reset result. */
@@ -63,6 +75,7 @@ class MouseDriver(private val ds: DsImage) {
 
     companion object {
         const val BUTTONS = 0xB2
+        const val PRESS_COUNT = 0xB4
         const val POS_X = 0xB6
         const val POS_Y = 0xB8
         const val PRESENT = 0xBA

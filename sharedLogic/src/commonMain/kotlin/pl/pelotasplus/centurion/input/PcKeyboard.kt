@@ -29,6 +29,9 @@ class PcKeyboard(private val ds: DsImage, val bufferCapacity: Int = 15) {
 
     fun pending(): Int = buffer.size
 
+    /** `017f:04ED`: drain the BIOS type-ahead ring. */
+    fun flush() = buffer.clear()
+
     /** Keypad make code whose `DS:00A6` table bit is [bits] (KP-/KP+ excluded), or null. */
     fun keypadScanFor(bits: Int): Int? = if (bits == 0) null else (ScanCodes.KP7_HOME..ScanCodes.KP3_PGDN).firstOrNull {
         it != ScanCodes.KP_MINUS && it != ScanCodes.KP_PLUS && ds.u8(TABLE + it - ScanCodes.KP7_HOME) == bits

@@ -56,6 +56,26 @@ suspend fun GameScheduler.pause(m: GameMachine, ticks: Int) {
     }
 }
 
+/**
+ * `017f:011F`: waits until `DS:0042..0045` reaches 32-bit `mark0 + ticks` (unsigned, modulo 2^32).
+ * Unlike `0183` (`Q-BOOT-07`), compares the full 32-bit value and does not exit early across a high-word carry.
+ */
+suspend fun GameScheduler.waitSinceMark0(m: GameMachine, ticks: Int) {
+    val ds = m.ds
+    val mark0 = (ds.u16(0x48).toLong() shl 16) or ds.u16(0x46).toLong()
+    val target = (mark0 + (ticks and 0xFFFF)) and 0xFFFFFFFFL
+    while (m.timer.now < target) nextTick()
+}
+
+/** `017f:358A`: waits on `03AA` until a non-zero key arrives, yielding one tick per pass. */
+suspend fun GameScheduler.waitKey(m: GameMachine): Int {
+    while (true) {
+        val k = m.keyboard.read()
+        if (k != 0) return k
+        nextTick()
+    }
+}
+
 /** `017f:35DB`. */
 suspend fun GameScheduler.waitRelease(m: GameMachine) {
     while (m.ds.u16(MouseDriver.BUTTONS) != 0) {

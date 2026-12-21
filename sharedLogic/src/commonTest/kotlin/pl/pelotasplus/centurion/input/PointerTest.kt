@@ -101,6 +101,35 @@ class PointerTest {
         assertEquals(4, m.buttons)
     }
 
+    @Test
+    fun pressCountTracksEdgesAndClears() {
+        val d = ds()
+        val m = mouse(d)
+        m.hostButton(0, true); m.hostButton(0, false)
+        m.hostButton(0, true); m.hostButton(0, false)
+        assertEquals(2, m.pressCount(0))
+        assertEquals(2, d.u16(MouseDriver.PRESS_COUNT))
+        assertEquals(0, d.u16(MouseDriver.BUTTONS))
+        assertEquals(0, m.pressCount(0))
+        assertEquals(0, d.u16(MouseDriver.PRESS_COUNT))
+
+        // Repeated down while already held does not double-count; right button tracked separately.
+        m.hostButton(0, true); m.hostButton(0, true)
+        m.hostButton(1, true)
+        assertEquals(1, m.pressCount(0))
+        assertEquals(1, d.u16(MouseDriver.PRESS_COUNT))
+        assertEquals(3, d.u16(MouseDriver.BUTTONS))
+        assertEquals(1, m.pressCount(1))
+        assertEquals(1, d.u16(MouseDriver.PRESS_COUNT))
+
+        // Without driver (DS:00BA == 0), 0692 returns 0 without writing DS:00B4.
+        val noDriver = ds().apply { w16(MouseDriver.PRESENT, 0); w16(MouseDriver.PRESS_COUNT, 0x55) }
+        val nm = mouse(noDriver)
+        nm.hostButton(0, true); nm.hostButton(0, false)
+        assertEquals(0, nm.pressCount(0))
+        assertEquals(0x55, noDriver.u16(MouseDriver.PRESS_COUNT))
+    }
+
     // Cursor: 3x2 sprite, key nibble D at (1,1), table 0 = identity.
     private val tables = PaletteTables(List(33) { t -> IntArray(16) { (t * 16 + it) and 0xFF } })
     private val arrow = Picture(3, 2, 0, 0, 0xD, 0, byteArrayOf(1, 2, 3, 4, 0xD, 6), true)

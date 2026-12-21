@@ -113,7 +113,8 @@ fun GameState.disbandLegion(k: Int) {
 /**
  * `453B`: reinforce legion [k] from province [p]; false when already at both caps (box `1E74`). Arithmetic
  * `4540..46F2`: u32 money limit, cavalry first (≤ manpower/4), courage blend and cost in u32 (Q-LEGION-01).
- * 0 men before and after divides by 0 (`46C3`); the port divides too (JVM `ArithmeticException`, Q-LEGION-03 pending).
+ * 0 men before and after would divide by 0 (`46C3`); Q-LEGION-03 `deterministic-default` skips the division
+ * and keeps `legionCourage(k)` unchanged.
  */
 fun GameState.strengthenLegion(p: Int, k: Int): Boolean {
     val t = legionType(k)
@@ -135,8 +136,11 @@ fun GameState.strengthenLegion(p: Int, k: Int): Boolean {
     setCavalry(k, cav + cavAdd)
     setInfantry(k, inf + infAdd)
     setManpower(p, men - added)
-    val blend = (courage(p).toLong() * added + legionCourage(k).toLong() * cur) / (cur + added)
-    setLegionCourage(k, blend.toInt())
+    val denom = (cur + added) and 0xFFFF
+    if (denom != 0) {
+        val blend = (courage(p).toLong() * added + legionCourage(k).toLong() * cur) / denom
+        setLegionCourage(k, blend.toInt())
+    }
     treasury = (treasury - ((added.toLong() * cost) / full).toInt()) and 0xFFFF
     if (added != 0) setLegionStatus(k, 2)
     return true

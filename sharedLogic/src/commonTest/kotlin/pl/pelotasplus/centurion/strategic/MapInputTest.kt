@@ -12,6 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 class MapInputTest {
     private fun machine(noMouse: Boolean = false) = GameMachine(
@@ -290,6 +291,80 @@ class MapInputTest {
         m.tick()
         assertEquals(72L, at())
         assertEquals(0, m.ds.u16(MouseDriver.BUTTONS))
+    }
+
+    @Test
+    fun pcKeyboardFlushClearsBufferedKeys() {
+        val m = machine()
+        m.keyboard.press(ScanCodes.A, 'a'.code, 0)
+        m.keyboard.press(ScanCodes.of('b')!!, 'b'.code, 0)
+        assertEquals(2, m.keyboard.pending())
+        m.keyboard.flush()
+        assertEquals(0, m.keyboard.pending())
+        assertEquals(0, m.keyboard.read())
+    }
+
+    @Test
+    fun waitSinceMark0WaitsExactTicksAcrossHighWord() {
+        val m = machine()
+        m.ds.w16(0x42, 0xFFFA)
+        m.ds.w16(0x44, 0x0000)
+        m.timer.mark0()
+        var doneNow = -1L
+        m.start {
+            waitSinceMark0(m, 12)
+            doneNow = m.timer.now
+        }
+        repeat(11) { m.tick() }
+        assertEquals(0x00010005L, m.timer.now)
+        assertEquals(-1L, doneNow)
+        m.tick()
+        assertEquals(0x00010006L, m.timer.now)
+        assertEquals(0x00010006L, doneNow)
+    }
+
+    @Test
+    fun waitKeyConsumesFirstAsciiKey() {
+        val m = machine()
+        var got = -1
+        var at = -1L
+        m.start {
+            got = waitKey(m)
+            at = m.ticks
+        }
+        m.tick(); m.tick()
+        assertEquals(-1, got)
+        m.post(GameAction.Char('x'.code))
+        m.tick()
+        assertEquals('x'.code, got)
+        assertEquals(3L, at)
+        assertEquals(0, m.keyboard.pending())
+    }
+
+    @Test
+    fun gfxPresentBackAndFinishBack() {
+        val m = machine()
+        m.gfx.targetBack()
+        m.display.back.set(17, 23, 0x42)
+        m.gfx.presentBack()
+        assertEquals(0x42, m.display.screen.get(17, 23))
+        assertSame(m.display.back, m.display.target)
+
+        // Alter CLIP_RECT, then finishBack() switches target to screen and restores CLIP_RECT from SCREEN_CLIP.
+        m.ds.w16(CLIP_RECT, 10); m.ds.w16(CLIP_RECT + 2, 20)
+        m.ds.w16(CLIP_RECT + 4, 100); m.ds.w16(CLIP_RECT + 6, 80)
+        m.gfx.finishBack()
+        assertSame(m.display.screen, m.display.target)
+        assertEquals(listOf(0, 0, 319, 199), List(4) { m.ds.s16(CLIP_RECT + 2 * it) })
+
+        // Synthetic DS with 9ABA == 0 leaves CLIP_RECT untouched.
+        m.ds.w16(0x9ABA, 0)
+        m.ds.w16(CLIP_RECT, 5); m.ds.w16(CLIP_RECT + 2, 6)
+        m.ds.w16(CLIP_RECT + 4, 7); m.ds.w16(CLIP_RECT + 6, 8)
+        m.gfx.targetBack()
+        m.gfx.finishBack()
+        assertSame(m.display.screen, m.display.target)
+        assertEquals(listOf(5, 6, 7, 8), List(4) { m.ds.s16(CLIP_RECT + 2 * it) })
     }
 
     private fun pointerAt(x: Int, y: Int) = machine(noMouse = true).apply {

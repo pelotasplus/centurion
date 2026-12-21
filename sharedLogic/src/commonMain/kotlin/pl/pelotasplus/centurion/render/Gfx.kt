@@ -76,6 +76,21 @@ class Gfx(val ds: DsImage, val display: Display, val tables: PaletteTables) {
     /** 017f:680F. */
     fun targetScreen() { display.target = display.screen }
 
+    /** 017f:6887 (VGA path): copies full back buffer to screen without touching cursor, targeting back. */
+    fun presentBack() {
+        display.back.pixels.copyInto(display.screen.pixels)
+        display.target = display.back
+    }
+
+    /**
+     * 017f:6837 (VGA path): switches target to screen and restores screen clip (`DS:9AC0..9AC7` -> `DS:C0DA..C0E1`)
+     * when `DS:9ABA != 0`, matching `686F..687C` without clobbering uninitialised synthetic DS.
+     */
+    fun finishBack() {
+        display.target = display.screen
+        if (ds.u16(0x9ABA) != 0) ds.bytes.copyInto(ds.bytes, 0xC0DA, 0x9AC0, 0x9AC8)
+    }
+
     /** 017f:691B: inclusive screen -> back rectangle, pointer hidden around it. */
     fun saveToBack(x1: Int, y1: Int, x2: Int, y2: Int) {
         cursor?.push(false)
