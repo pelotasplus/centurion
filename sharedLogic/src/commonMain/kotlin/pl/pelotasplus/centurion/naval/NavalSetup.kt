@@ -29,7 +29,7 @@ sealed interface FlagshipChoice {
 
 /**
  * Guards `ov5:B12A` against zero-ship fleets (`Q-NAVAL-05`).
- * Sums all 3 ship kinds mod 65536 (matching `ov5:B59F`).
+ * Sums all 3 ship kinds mod 65536 (matching `ov5:B4C6..B500`).
  */
 fun checkZeroShipEntry(ds: DsImage, player: Int, ai: Int): EntryCheck {
     val gs = GameState(ds)
@@ -161,7 +161,7 @@ fun initDuelCounters(ds: DsImage, player: Int, ai: Int) {
     ds.setNavalCrew(0, ds.u8(SHIP_MEN + aiKind))
     val army = gs.fleetLegion(ai)
     val enemyBaseRate = if (army != NONE) gs.armyCourage(army) else gs.courage(gs.fleetHome(ai))
-    ds.setNavalRate(0, (enemyBaseRate + ds.u8(NAVAL_RATE_MOD_ENEMY + diff)) and 0xFF)
+    ds.setNavalRate(0, (enemyBaseRate + ds.s8(NAVAL_RATE_MOD_ENEMY + diff)) and 0xFF)
 
     // Roman flagship (ov5:B1C3..B22D; ov5:B1DE decrements player fleet ship count)
     val playerKind = ds.navalKind(1)
@@ -175,7 +175,7 @@ fun initDuelCounters(ds: DsImage, player: Int, ai: Int) {
         ds.setNavalCrew(1, ds.navalCrew(1) ushr 1)
         gs.courage(gs.fleetHome(player))
     }
-    ds.setNavalRate(1, (romeBaseRate + ds.u8(NAVAL_RATE_MOD_ROME + diff)) and 0xFF)
+    ds.setNavalRate(1, (romeBaseRate + ds.s8(NAVAL_RATE_MOD_ROME + diff)) and 0xFF)
 }
 
 /**

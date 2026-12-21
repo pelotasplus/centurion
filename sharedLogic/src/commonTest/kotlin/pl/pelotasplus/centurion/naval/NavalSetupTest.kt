@@ -124,6 +124,14 @@ class NavalSetupTest {
         setFleetShips(gs, fleet = 0, tri = 0, quin = 0, gal = 1)
         setFleetShips(gs, fleet = 3, tri = 0, quin = 0, gal = 4)
         assertEquals(EntryCheck.Proceed, checkZeroShipEntry(ds, player = 0, ai = 3))
+
+        // u16 width & 16-bit wrap: 0x0100 is non-zero (fails u8 truncation), 0x8000 + 0x8000 wraps to 0
+        setFleetShips(gs, fleet = 0, tri = 0x0100, quin = 0, gal = 0)
+        setFleetShips(gs, fleet = 3, tri = 0x0100, quin = 0, gal = 0)
+        assertEquals(EntryCheck.Proceed, checkZeroShipEntry(ds, player = 0, ai = 3))
+        setFleetShips(gs, fleet = 0, tri = 0x8000, quin = 0x8000, gal = 0)
+        setFleetShips(gs, fleet = 3, tri = 0x0100, quin = 0, gal = 0)
+        assertEquals(EntryCheck.PlayerEmpty, checkZeroShipEntry(ds, player = 0, ai = 3))
     }
 
     @Test
@@ -168,6 +176,12 @@ class NavalSetupTest {
         assertEquals('Q'.code, ds3.u8(NAVAL_FLAGSHIP_ITEMS + 12 + 2))
         assertEquals("Galleon", ds3.cstr(ds3.u16(NAVAL_FLAGSHIP_ITEMS + 24)))
         assertEquals('G'.code, ds3.u8(NAVAL_FLAGSHIP_ITEMS + 24 + 2))
+
+        // u16 ship count 0x0100 must be recognized as non-zero (catches u8 truncation)
+        val dsU16 = navalDs()
+        setFleetShips(GameState(dsU16), fleet = 0, tri = 0, quin = 0x0100, gal = 0)
+        val cU16 = assertIs<FlagshipChoice.Auto>(prepareFlagshipMenu(dsU16, player = 0))
+        assertEquals(1, cU16.kind)
     }
 
     @Test
@@ -354,6 +368,38 @@ class NavalSetupTest {
     }
 
     @Test
+    fun initDuelCountersHandlesNegativeRateHighByteCrewHalvingAndU16ShipDecrement() {
+        val ds = navalDs()
+        val gs = GameState(ds)
+        // Player fleet 0: 0x0100 Galleons, no legion -> crew 200 ushr 1 = 100 (catches signed s8 shift), ships -> 0x00FF
+        setFleetShips(gs, fleet = 0, tri = 0, quin = 0, gal = 0x0100)
+        gs.setFleetLegion(0, NONE)
+        gs.setFleetHome(0, 0)
+        ds.w8(GameState.PROVINCES + 32 * 0 + 0x0E, 1) // courage 1 + (-5 at diff 3) = -4 (s8)
+
+        // Enemy fleet 3: 0x0100 Triremes, no army, courage 2 at diff 0 -> rate = 2 + (-5) = -3 (s8)
+        setFleetShips(gs, fleet = 3, tri = 0x0100, quin = 0, gal = 0)
+        gs.setFleetLegion(3, NONE)
+        gs.setFleetHome(3, 1)
+        ds.w8(GameState.PROVINCES + 32 * 1 + 0x0E, 2)
+
+        ds.w8(NAVAL_DIFFICULTY, 0)
+        initEnemyAndHulls(ds, ai = 3, playerKind = 2)
+        initDuelCounters(ds, player = 0, ai = 3)
+
+        assertEquals(0x00FF, gs.ships(0, 2))
+        assertEquals(0x00FF, gs.ships(3, 0))
+        assertEquals(100, ds.navalCrew(1)) // 200 ushr 1 = 100 (not signed -56 shr 1)
+        assertEquals(-3, ds.navalRate(0)) // s8: 2 + (-5) = -3 (catches u8 read -> 253)
+        assertEquals(6, ds.navalRate(1)) // 1 + 5 = 6
+
+        // Diff 3 gives negative Rome rate: 1 + (-5) = -4
+        ds.w8(NAVAL_DIFFICULTY, 3)
+        initDuelCounters(ds, player = 0, ai = 3)
+        assertEquals(-4, ds.navalRate(1))
+    }
+
+    @Test
     fun clampHullsTickHudUpdateCountsAndShipRect() {
         val ds = navalDs()
         val gs = GameState(ds)
@@ -374,25 +420,55 @@ class NavalSetupTest {
         assertEquals(99, ds.navalCrew(1))
         assertEquals(2, ds.u8(NAVAL_HUDMSG))
 
+        // Boundary branches: hull == 0 still zeroes crew (<= 0, not < 0), hudMsg == 0 stays 0 (no 0xFF underflow)
+        ds.setNavalHull(0, 0)
+        ds.setNavalCrew(0, 77)
+        ds.setNavalHull(1, 0)
+        ds.setNavalCrew(1, 88)
+        ds.w8(NAVAL_HUDMSG, 0)
+        clampHullsAndTickHud(ds)
+        assertEquals(0, ds.navalHull(0))
+        assertEquals(0, ds.navalCrew(0))
+        assertEquals(0, ds.navalHull(1))
+        assertEquals(0, ds.navalCrew(1))
+        assertEquals(0, ds.u8(NAVAL_HUDMSG))
+
         updateShipCounts(ds, player = 0, ai = 3)
         assertEquals(9, ds.u16(SHIPS_PL))
         assertEquals(6, ds.u16(SHIPS_AI))
 
-        // Headless shipRect (ov5:CF7F) using HullBounds
-        val bounds = List(3) { List(16) { HullBounds(width = 43, height = 17, hotspotX = 18, hotspotY = 8) } }
+        // u16 sums & 16-bit wrap in updateShipCounts
+        setFleetShips(gs, fleet = 0, tri = 0x0100, quin = 0x0002, gal = 0)
+        setFleetShips(gs, fleet = 3, tri = 0x8000, quin = 0x8000, gal = 1)
+        updateShipCounts(ds, player = 0, ai = 3)
+        assertEquals(0x0102, ds.u16(SHIPS_PL))
+        assertEquals(1, ds.u16(SHIPS_AI))
+
+        // Headless shipRect (ov5:CF7F) with distinct HullBounds per [kind][heading] to separate indexing/side swaps
+        val bounds = List(3) { k ->
+            List(16) { h ->
+                HullBounds(
+                    width = 30 + k * 10 + h,
+                    height = 10 + k * 5 + h,
+                    hotspotX = 12 + k * 3 + h,
+                    hotspotY = 5 + k * 2 + h,
+                )
+            }
+        }
+        // Side 0: kind=1, heading=4 -> w=44, h=19, hotX=19, hotY=11
         ds.setNavalKind(0, 1)
         ds.setNavalHeading(0, 4)
         ds.setNavalShipX(0, 40)
         ds.setNavalShipY(0, 40)
-        updateShipRect(ds, side = 0, hullBounds = bounds)
-        assertEquals(listOf(22, 32, 65, 49), ds.navalShipRect(0))
-
-        // Negative coordinate check (s16 signed arithmetic)
-        ds.setNavalKind(1, 1)
+        // Side 1: kind=2, heading=12 -> w=62, h=32, hotX=30, hotY=21, with negative shipX/shipY
+        ds.setNavalKind(1, 2)
         ds.setNavalHeading(1, 12)
-        ds.setNavalShipX(1, 10)
-        ds.setNavalShipY(1, 5)
+        ds.setNavalShipX(1, -10)
+        ds.setNavalShipY(1, -5)
+
+        updateShipRect(ds, side = 0, hullBounds = bounds)
         updateShipRect(ds, side = 1, hullBounds = bounds)
-        assertEquals(listOf(-8, -3, 35, 14), ds.navalShipRect(1))
+        assertEquals(listOf(21, 29, 65, 48), ds.navalShipRect(0))
+        assertEquals(listOf(-40, -26, 22, 6), ds.navalShipRect(1))
     }
 }
