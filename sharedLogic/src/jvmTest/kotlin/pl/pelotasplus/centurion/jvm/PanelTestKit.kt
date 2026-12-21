@@ -94,10 +94,11 @@ internal fun chainBattle(
     problems: MutableList<String>,
     compare: DsImage.(DsImage) -> List<String>,
     copy: DsImage.(DsImage) -> Unit,
+    label: String = dir.name,
 ): Boolean {
     val args = File(dir, "args.json").readText()
-    assertEquals(listOf(p, legion, enemy), listOf("province", "legion", "enemy").map { jsonInt(args, it) }, "${dir.name} args")
-    problems += m.ds.compare(DsImage(File(dir, "entry.bin").readBytes())).map { "${dir.name} entry: $it" }
+    assertEquals(listOf(p, legion, enemy), listOf("province", "legion", "enemy").map { jsonInt(args, it) }, "$label args")
+    problems += m.ds.compare(DsImage(File(dir, "entry.bin").readBytes())).map { "$label entry: $it" }
     val after = DsImage(File(dir, "after.bin").readBytes())
     m.ds.copy(after)
     return after.u16(0xC2A0) == 0
@@ -119,7 +120,7 @@ internal class NegoHooks(val captures: File? = null, val battle: String? = null)
         calls += "landBattle($p,$legion,$enemy)"
         val b = battle ?: return false
         val dir = requireNotNull(captures) { "battle \"$b\" requires captures dir" }
-        return chainBattle(m, File(dir, b), p, legion, enemy, problems, { stateEquals(it) }, { copyState(it) })
+        return chainBattle(m, File(dir, b), p, legion, enemy, problems, { stateEquals(it) }, { copyState(it) }, label = b)
     }
 }
 

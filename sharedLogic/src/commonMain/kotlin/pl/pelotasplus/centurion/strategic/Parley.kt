@@ -112,7 +112,7 @@ class Parley(val m: GameMachine, val p: Int, val legion: Int, val hooks: Strateg
         return result
     }
 
-    /** `62C2..6341`: Cleopatra's banquet (after `62C9`'s alliance prompt), then state 15. */
+    /** `62CC..6341`: Cleopatra's banquet (after `62C9`'s alliance prompt), then state 15. */
     internal suspend fun GameScheduler.banquet() {
         m.music.play(8)
         gfx.sprite(love2[2], 0, 0)

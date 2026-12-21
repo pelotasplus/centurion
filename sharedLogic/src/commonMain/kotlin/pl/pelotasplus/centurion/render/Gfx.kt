@@ -103,12 +103,15 @@ class Gfx(val ds: DsImage, val display: Display, val tables: PaletteTables) {
      */
     fun copyWithin(x1: Int, y1: Int, x2: Int, y2: Int, dx: Int, dy: Int) {
         val f = fb
-        val w = x2 - x1 + 1
+        val skip = maxOf(0, -x1, -dx)
+        val sx = x1 + skip
+        val tx = dx + skip
+        val w = minOf(x2 - sx + 1, f.width - sx, f.width - tx)
         if (w <= 0) return
         for (row in 0..y2 - y1) {
             val sy = y1 + row; val ty = dy + row
             if (sy !in 0 until f.height || ty !in 0 until f.height) continue
-            f.pixels.copyInto(f.pixels, ty * f.width + dx, sy * f.width + x1, sy * f.width + x1 + w)
+            f.pixels.copyInto(f.pixels, ty * f.width + tx, sy * f.width + sx, sy * f.width + sx + w)
         }
     }
 

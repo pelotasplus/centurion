@@ -8,18 +8,18 @@ import pl.pelotasplus.centurion.strategic.LOW
 import pl.pelotasplus.centurion.strategic.MenuDesc
 import pl.pelotasplus.centurion.strategic.NEGO_ACCEPT
 import pl.pelotasplus.centurion.strategic.NEGO_MATRIX
+import pl.pelotasplus.centurion.strategic.NEGO_MENU
 import pl.pelotasplus.centurion.strategic.NEGO_OPTIONS
 import pl.pelotasplus.centurion.strategic.NEGO_POPULARITY
 import pl.pelotasplus.centurion.strategic.NEGO_RANK
 import pl.pelotasplus.centurion.strategic.NEGO_ROW
-import pl.pelotasplus.centurion.strategic.NEGO_MENU
 import pl.pelotasplus.centurion.strategic.NegoText
+import pl.pelotasplus.centurion.strategic.StrategicAssets
 import pl.pelotasplus.centurion.strategic.negoAction
 import pl.pelotasplus.centurion.strategic.negoMenu
 import pl.pelotasplus.centurion.strategic.nextState
-import pl.pelotasplus.centurion.strategic.writeNegoMenu
-import pl.pelotasplus.centurion.strategic.StrategicAssets
 import pl.pelotasplus.centurion.strategic.strategic
+import pl.pelotasplus.centurion.strategic.writeNegoMenu
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -42,8 +42,8 @@ class NegoDataTest {
     fun textAMatchesSlice0() {
         val a = assets() ?: return
         val block = a.mnegoBlock("TEXTA.LZW")
-        TestData.reDirOrSkip()?.let { assertContentEquals(File(it, "captures/slice0/TEXTA.txt").readBytes(), block) }
         assertEquals(819, block.size)
+        TestData.reDirOrSkip()?.let { assertContentEquals(File(it, "captures/slice0/TEXTA.txt").readBytes(), block) }
         val t = NegoText(block)
         assertEquals(13, t.count)
         assertEquals("Hail, General! Do you seek a parley before the battle?", t.raw(1))

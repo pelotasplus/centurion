@@ -24,3 +24,6 @@ class DsImage(val bytes: ByteArray = ByteArray(SIZE)) {
         const val SIZE = 0x10000
     }
 }
+
+/** Unsigned 16-bit little-endian word at [at]. */
+internal fun ByteArray.u16le(at: Int): Int = (this[at].toInt() and 0xFF) or ((this[at + 1].toInt() and 0xFF) shl 8)

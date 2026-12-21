@@ -20,13 +20,11 @@ object OvlDgroup {
         ovl.copyInto(ds.bytes, 0, FILE_OFFSET, FILE_END)
         repeat(RELOC_COUNT) { i ->
             val p = RELOC_TABLE + 4 * i
-            val off = u16(ovl, p)
-            val seg = u16(ovl, p + 2)
+            val off = ovl.u16le(p)
+            val seg = ovl.u16le(p + 2)
             val target = ((seg shl 4) + off - (DGROUP_FILE_SEGMENT shl 4)) and 0xFFFF
             ds.w16(target, ds.u16(target) + LOAD_SEGMENT)
         }
         return ds
     }
-
-    private fun u16(b: ByteArray, p: Int) = (b[p].toInt() and 0xFF) or ((b[p + 1].toInt() and 0xFF) shl 8)
 }

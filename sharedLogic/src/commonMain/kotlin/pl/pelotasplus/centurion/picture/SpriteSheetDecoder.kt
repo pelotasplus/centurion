@@ -1,6 +1,7 @@
 package pl.pelotasplus.centurion.picture
 
 import pl.pelotasplus.centurion.archive.ArchiveFormatException
+import pl.pelotasplus.centurion.state.u16le
 
 /**
  * *HDR.LZW + *DAT.LZW (both already unpacked). HDR is 14-byte records: u16 width, i16 hotX, i16 hotY,
@@ -13,15 +14,14 @@ object SpriteSheetDecoder {
     fun decode(hdr: ByteArray, dat: ByteArray): List<Picture> {
         if (hdr.size % RECORD != 0) throw ArchiveFormatException("sprite HDR is ${hdr.size} bytes, not a multiple of $RECORD")
         fun u8(i: Int) = hdr[i].toInt() and 0xFF
-        fun u16(i: Int) = u8(i) or (u8(i + 1) shl 8)
         return List(hdr.size / RECORD) { n ->
             val h = n * RECORD
-            val width = u16(h)
+            val width = hdr.u16le(h)
             val bpr = u8(h + 6)
             val height = u8(h + 7)
             val key = u8(h + 8)
             val pal = u8(h + 9)
-            val base = u16(h + 10) - 2
+            val base = hdr.u16le(h + 10) - 2
             fun fail(why: String): Nothing = throw ArchiveFormatException("sprite #$n: $why")
             if (width == 0 || height == 0) fail("empty ${width}x$height")
             if (bpr != (width + 1) / 2) fail("bpr $bpr does not fit width $width")
@@ -34,7 +34,7 @@ object SpriteSheetDecoder {
                 val b = dat[base + row * bpr + col / 2].toInt()
                 pixels[row * width + col] = (if (col % 2 == 0) (b shr 4) and 0xF else b and 0xF).toByte()
             }
-            Picture(width, height, u16(h + 2).toShort().toInt(), u16(h + 4).toShort().toInt(), key, pal, pixels, usesPaletteTable = true)
+            Picture(width, height, hdr.u16le(h + 2).toShort().toInt(), hdr.u16le(h + 4).toShort().toInt(), key, pal, pixels, usesPaletteTable = true)
         }
     }
 }

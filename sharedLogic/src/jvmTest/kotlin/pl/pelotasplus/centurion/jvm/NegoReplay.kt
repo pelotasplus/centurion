@@ -106,18 +106,7 @@ internal fun replayNego(
                     else m.click(d.x1 + d.boxX1(0) + 1, d.y1 + d.boxY1(0) + 1)
                 }
                 NegoWait.Key -> {
-                    var draws = 0
-                    var rng = m.rng.state()
-                    var keyTicks = 0
-                    while (draws < v.blinks) {
-                        assertTrue(keyTicks++ < 4000 * (v.blinks + 1), "${v.name}: stalled in Key")
-                        m.tick()
-                        val now = m.rng.state()
-                        if (now != rng) {
-                            rng = now
-                            draws++
-                        }
-                    }
+                    awaitDraws(m, v.blinks, "${v.name}: stalled in Key")
                     m.char('x')
                 }
             }
@@ -137,4 +126,20 @@ internal fun replayNego(
     assertEquals(v.outcome, portOutcome, "${v.name} outcome")
     assertEquals(v.lines, hooks.parleys.singleOrNull()?.trace ?: emptyList(), "${v.name} trace")
     return NegoRun(m, hooks, problems, waits, mapRun.songs)
+}
+
+/** Ticks [m] until `m.rng.state()` changes [count] times. */
+internal fun awaitDraws(m: GameMachine, count: Int, label: String = "stalled waiting for $count draws") {
+    var draws = 0
+    var rng = m.rng.state()
+    var ticks = 0
+    while (draws < count) {
+        assertTrue(ticks++ < 4000 * (count + 1), "$label (at $draws)")
+        m.tick()
+        val now = m.rng.state()
+        if (now != rng) {
+            rng = now
+            draws++
+        }
+    }
 }

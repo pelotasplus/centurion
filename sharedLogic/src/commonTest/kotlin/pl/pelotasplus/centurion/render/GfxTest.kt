@@ -193,6 +193,20 @@ class GfxTest {
     }
 
     @Test
+    fun copyWithinClipsXAndY() {
+        val g = gfx()
+        val fb = g.display.screen
+        for (x in 0..3) fb.set(x, 0, x + 1)
+        // Left-clipped source (-2..3) to dx=10 skips 2 pixels -> copies x=0..3 to dx=12..15.
+        g.copyWithin(-2, 0, 3, 0, 10, 1)
+        assertEquals(listOf(0, 0, 1, 2, 3, 4), (10..15).map { fb.get(it, 1) })
+        // Right-clipped destination (x=0..3 to dx=318) writes only 318..319 without wrapping onto row 2.
+        g.copyWithin(0, 0, 3, 0, 318, 1)
+        assertEquals(listOf(1, 2), listOf(fb.get(318, 1), fb.get(319, 1)))
+        assertEquals(0, fb.get(0, 2))
+    }
+
+    @Test
     fun fillXorWithout9B24ClipsToFramebuffer() {
         val g = gfx()
         g.ds.w16(0x9B24, 0); g.ds.w16(0x9AFA, 0x4003)

@@ -35,7 +35,7 @@ class NegoRulesTest {
         assertEquals(7, negoBand(255, 10))
     }
 
-    /** `60BF` `ja`, `60CA` `jbe`: unsigned. */
+    /** `60BF..60C3` `cmp`/`ja`, `60C8..60CC` `cmp`/`jbe`: unsigned. */
     @Test
     fun opening() {
         ds.w8(NEGO_RANK + 20, 1)
@@ -80,7 +80,7 @@ class NegoRulesTest {
         assertEquals(2, ds.u8(0x408E))
     }
 
-    /** `6209` `ja`: unsigned. */
+    /** `6209..620D` `cmp`/`ja`: unsigned. */
     @Test
     fun nextStateOffer() {
         ds.w8(NEGO_ACTIONS + 30, 14)
@@ -129,7 +129,7 @@ class NegoRulesTest {
         assertFalse(weaker(40000, 0, 1000, 0))
     }
 
-    /** `625A..627B`: 16-bit adds, `626E` `jnb` unsigned; `6251` 16-bit `inc`. */
+    /** `625A..627B`: 16-bit adds, `626E..6272` `cmp`/`jnb` unsigned; `6251` 16-bit `inc`. */
     @Test
     fun Q_NEGO_04_allyManpowerWraps() {
         fun mp(mp: Int, inf: Int, cav: Int, cap: Int): Int {

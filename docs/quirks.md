@@ -580,7 +580,7 @@ This file is the source of truth for tests and debug behaviour.
 
 ### Q-NEGO-02 Popularity ≥ 102 gives band 3
 - Subsystem: talk state machine `602E` (band `6058`, matrix `6217`)
-- Proof: `6058..6061` band = `u8 popularity / 34` (`div cl`); `6217..6230` matrix byte `[u16(455A[p]) + 2·row·band + (weaker ? row : 0) + 4124[code]]`; the six rows end at `2·row·3`
+- Proof: `6058..6061` band = `u8 popularity / 34` (`div cl`); `6085..6092` `s8(unrest) > 75 && b > 0` → `b - 1` (`cmp byte ptr [bx+527Eh], 4Bh; jle; cmp byte ptr [bp-7], 0; jz; dec`); `6217..6230` matrix byte `[u16(455A[p]) + 2·row·band + (weaker ? row : 0) + 4124[code]]`; the six rows end at `2·row·3`
 - Observed: popularity 102..255 (125 after Q-TURN-01) gives band 3..7, and the matrix read runs past the six rows into the next table. Armenia not weaker, state 1, Diplomatic (code 48) → state 10 (`DS:4525`) where band 2 gives 4
 - Test vector: band(101, 10) = 2, band(102, 10) = 3, band(125, 10) = 3, band(125, 76) = 2, band(255, 10) = 7; Armenia band 3 → 10, band 2 → 4; Hispania weaker, band 3, Friendly (code 2) → 46 (`DS:4564`, a byte of the `455A` pointer table)
 - Decision: faithful
@@ -602,7 +602,7 @@ This file is the source of truth for tests and debug behaviour.
 
 ### Q-NEGO-04 16-bit army sums
 - Subsystem: weaker test `609C` / alliance manpower `623C`
-- Proof: `609C..60B1` `(+06 + +08) and FFFF` vs `(+04 + +06) and FFFF`, `jnb` (unsigned); `625A..627B` `+08 += +06; +08 += +04` (16-bit), then `min(+08, +0A)` unsigned (`626E` `jnb`)
+- Proof: `609C..60B1` `(+06 + +08) and FFFF` vs `(+04 + +06) and FFFF`, `jnb` (unsigned); `625A..627B` `+08 += +06; +08 += +04` (16-bit), then `min(+08, +0A)` unsigned (`626E..6272` `cmp`/`jnb`)
 - Observed: sums wrap at 65536 before the compare and before the cap
 - Test vector: weaker: legion 65000 + 1000 (= 464) vs natives 5000 + 0 → weaker (32-bit: not); legion 1000 + 0 vs natives 65000 + 1000 (464) → not weaker; 5000 vs 5000 → not weaker; legion 40000 + 0 vs natives 1000 + 0 → not weaker (signed: weaker). Alliance: mp 0, natives inf 65000, cav 1000, cap 4500 → 464 (32-bit: 4500); mp 100 + 2000 + 1000, cap 2500 → 2500; mp 100 + 1000 + 2000, cap 40000 → 3100 (signed min: 40000); `C106` 0xFFFF → 0
 - Decision: faithful
@@ -686,7 +686,7 @@ Stubs from design candidates. No decision yet; complete the entry with the owner
 - Status: pending (Plan 4)
 
 #### Q-GALLERY-01 Pawing wait
-- Subsystem: gallery (Cleopatra)
+- Subsystem: race gallery (ov4:BF14)
 - Note: host timing; candidate `deterministic-default`
 - Status: pending (Plan 4)
 

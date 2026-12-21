@@ -7,6 +7,7 @@ import pl.pelotasplus.centurion.render.Gfx
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.strategic.EMPTY_TEXT
+import pl.pelotasplus.centurion.strategic.PANEL_COLOUR
 import pl.pelotasplus.centurion.strategic.PROMPT_ERASE
 import pl.pelotasplus.centurion.strategic.QUOTE
 import pl.pelotasplus.centurion.strategic.SCROLL_RECT
@@ -145,6 +146,22 @@ class DialogueTest {
         }
         assertEquals((96..186 step 10).toList() + listOf(186, 186), ys)
         changedPixels(start, fb.pixels).forEach { (x, y) -> assertTrue(x in 120..305 && y in 86..190, "($x,$y)") }
+        // The freshly erased bottom row uses u16(PANEL_COLOUR) (5BA3).
+        val panelColour = ds.u16(PANEL_COLOUR) and 0xFF
+        assertEquals(panelColour, fb.get(250, 180))
+
+        // Poking SCROLL_RECT+4 (x2) to 0xC0 leaves columns > 0xC0 unscrolled, and PANEL_COLOUR is read from DS.
+        ds.w16(SCROLL_RECT + 4, 0xC0)
+        ds.w16(PANEL_COLOUR, 0x33)
+        fb.set(0xC0, 86, 0x55)
+        fb.set(0xC1, 86, 0x55)
+        fb.set(0xC0, 96, 0x44)
+        fb.set(0xC1, 96, 0x44)
+        fb.set(250, 180, 0x22)
+        dialogue(m, "w13", 0, 0)
+        assertEquals(0x44, fb.get(0xC0, 86))
+        assertEquals(0x55, fb.get(0xC1, 86))
+        assertEquals(0x33, fb.get(250, 180))
     }
 
     @Test
@@ -191,7 +208,7 @@ class DialogueTest {
         val region = 170..199
         // Waiting: the pre-prompt screen with the footer in colour 4 centred at (212, 183).
         val drawn = render(m, before!!, footer, 4)
-        assertFalse(rows(before!!, region).contentEquals(rows(drawn, region)))
+        assertFalse(rows(before, region).contentEquals(rows(drawn, region)))
         assertContentEquals(rows(drawn, region), rows(m.display.screen.pixels, region))
         assertFalse(done)
         m.post(if (noMouse) GameAction.Char(' '.code) else GameAction.PointerButton(1, true))

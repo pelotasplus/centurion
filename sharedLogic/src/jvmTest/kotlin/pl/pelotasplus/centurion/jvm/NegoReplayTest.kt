@@ -23,6 +23,19 @@ import kotlin.test.assertTrue
 class NegoReplayTest {
     private fun vector(name: String) = NEGO_VECTORS.first { it.name == name }
 
+    private fun GameMachine.tickUntil(limit: Int = 4000, cond: () -> Boolean) {
+        var n = 0
+        while (!cond()) {
+            assertTrue(n++ < limit, "stalled")
+            tick()
+        }
+    }
+
+    private fun GameMachine.clickItem(d: MenuDesc, item: Int) {
+        val i = item - 1
+        click(d.x1 + d.boxX1(i) + 1, d.y1 + d.boxY1(i) + 1)
+    }
+
     /** armenia1, armenia2, armenia3, band-drop: 0 problems, expected traces, outcomes and waits. */
     @Test
     fun talks() {
@@ -80,25 +93,12 @@ class NegoReplayTest {
             waitInput(run.m)
         }?.m ?: return
 
-        fun tickUntil(limit: Int = 4000, cond: () -> Boolean) {
-            var n = 0
-            while (!cond()) {
-                assertTrue(n++ < limit, "stalled")
-                m.tick()
-            }
-        }
-
         val d = MenuDesc(m.ds, NEGO_MENU)
-        fun clickItem(item: Int) {
-            val i = item - 1
-            m.click(d.x1 + d.boxX1(i) + 1, d.y1 + d.boxY1(i) + 1)
-        }
-
         m.clickAnchor(v.prov)
-        tickUntil { hooks.parleys.lastOrNull()?.waiting == NegoWait.Click }
+        m.tickUntil { hooks.parleys.lastOrNull()?.waiting == NegoWait.Click }
         val parley = hooks.parleys.single()
-        m.click(d.x1 + d.boxX1(0) + 1, d.y1 + d.boxY1(0) + 1)
-        tickUntil { parley.waiting == NegoWait.Menu }
+        m.clickItem(d, 1)
+        m.tickUntil { parley.waiting == NegoWait.Menu }
 
         // Pick Diplomatic (item 2, index 1) and stop on the tick the 72-tick pause begins.
         val x = d.x1 + d.boxX1(1) + 1
@@ -107,7 +107,7 @@ class NegoReplayTest {
         m.post(GameAction.PointerButton(1, true))
         m.tick()
         m.post(GameAction.PointerButton(1, false))
-        tickUntil { parley.waiting == null }
+        m.tickUntil { parley.waiting == null }
         val pickTick = m.ticks
 
         // Second tick of the 72-tick pause: 'd' ends the pause on this tick and is consumed.
@@ -124,10 +124,10 @@ class NegoReplayTest {
 
         // Continue with clicks 1, 3, 3 and match armenia1-after.
         for (item in listOf(1, 3, 3)) {
-            tickUntil { parley.waiting == NegoWait.Menu }
-            clickItem(item)
+            m.tickUntil { parley.waiting == NegoWait.Menu }
+            m.clickItem(d, item)
         }
-        tickUntil { done }
+        m.tickUntil { done }
         assertEquals(emptyList(), m.ds.stateEquals(after))
         assertEquals(v.outcome, parley.outcome)
         assertEquals(v.lines, parley.trace)
@@ -298,19 +298,9 @@ class NegoReplayTest {
         val r = replayNego(v) { w, _ ->
             if (w == NegoWait.Key) {
                 val startTick = m.ticks
-                var rng = m.rng.state()
-                var draws = 0
-                var ticks = 0
-                while (draws < v.blinks) {
-                    assertTrue(ticks++ < 4000 * (v.blinks + 1), "stalled waiting for barge draws")
-                    m.tick()
-                    val now = m.rng.state()
-                    if (now != rng) {
-                        if (firstDrawTick < 0) firstDrawTick = m.ticks - startTick
-                        rng = now
-                        draws++
-                    }
-                }
+                awaitDraws(m, 1)
+                firstDrawTick = m.ticks - startTick
+                awaitDraws(m, v.blinks - 1)
                 m.char('x')
             }
         } ?: return
@@ -341,6 +331,7 @@ class NegoReplayTest {
             }
         } ?: return
         assertTrue(checked)
+        assertEquals(emptyList(), r.hooks.problems)
         assertEquals(0xDF76 to 0x9FF4, r.m.rng.state())
         val expected = DsImage(after.bytes.copyOf()).apply {
             w16(0xC8, 0xDF76)
@@ -404,74 +395,46 @@ class NegoReplayTest {
             waitInput(run.m)
         }?.m ?: return
 
-        fun tickUntil(limit: Int = 4000, cond: () -> Boolean) {
-            var n = 0
-            while (!cond()) {
-                assertTrue(n++ < limit, "stalled")
-                m.tick()
-            }
-        }
-
         val d = MenuDesc(m.ds, NEGO_MENU)
-        fun clickItem(item: Int) {
-            val i = item - 1
-            m.click(d.x1 + d.boxX1(i) + 1, d.y1 + d.boxY1(i) + 1)
-        }
-
         m.clickAnchor(v.prov)
-        tickUntil { hooks.parleys.lastOrNull()?.waiting == NegoWait.Click }
+        m.tickUntil { hooks.parleys.lastOrNull()?.waiting == NegoWait.Click }
         val parley = hooks.parleys.single()
 
         // Scouts click, 4 choices to alliance, alliance click, banquet click, 2 post-banquet choices (15 -> 16 -> 20).
-        m.click(d.x1 + d.boxX1(0) + 1, d.y1 + d.boxY1(0) + 1)
+        m.clickItem(d, 1)
         for (item in v.choices.take(4)) {
-            tickUntil { parley.waiting == NegoWait.Menu }
-            clickItem(item)
+            m.tickUntil { parley.waiting == NegoWait.Menu }
+            m.clickItem(d, item)
         }
         repeat(2) {
-            tickUntil { parley.waiting == NegoWait.Click }
-            m.click(d.x1 + d.boxX1(0) + 1, d.y1 + d.boxY1(0) + 1)
+            m.tickUntil { parley.waiting == NegoWait.Click }
+            m.clickItem(d, 1)
         }
         for (item in v.choices.subList(4, 6)) {
-            tickUntil { parley.waiting == NegoWait.Menu }
-            clickItem(item)
+            m.tickUntil { parley.waiting == NegoWait.Menu }
+            m.clickItem(d, item)
         }
 
         // Approach (state 20, item 1): stop on the exact tick waiting becomes null.
-        tickUntil { parley.waiting == NegoWait.Menu }
+        m.tickUntil { parley.waiting == NegoWait.Menu }
         val x = d.x1 + d.boxX1(0) + 1
         val y = d.y1 + d.boxY1(0) + 1
         m.post(GameAction.PointerMove(x, y))
         m.post(GameAction.PointerButton(1, true))
         m.tick()
         m.post(GameAction.PointerButton(1, false))
-        tickUntil { parley.waiting == null }
+        m.tickUntil { parley.waiting == null }
         val pickTick = m.ticks
         val rngAtPick = m.rng.state()
 
         // Tick with no input until barge sets waiting = Key.
-        tickUntil { parley.waiting == NegoWait.Key }
+        m.tickUntil { parley.waiting == NegoWait.Key }
         assertEquals(72L + 72L + 28L * 14L + 144L, m.ticks - pickTick)
         assertEquals(rngAtPick, m.rng.state(), "dinner draws no RNG")
 
         awaitDraws(m, v.blinks)
         m.char('x')
-        tickUntil { done }
+        m.tickUntil { done }
         assertEquals(emptyList(), m.ds.stateEquals(after))
-    }
-
-    private fun awaitDraws(m: GameMachine, count: Int) {
-        var draws = 0
-        var rng = m.rng.state()
-        var ticks = 0
-        while (draws < count) {
-            assertTrue(ticks++ < 4000 * (count + 1), "stalled waiting for $count draws (at $draws)")
-            m.tick()
-            val now = m.rng.state()
-            if (now != rng) {
-                rng = now
-                draws++
-            }
-        }
     }
 }

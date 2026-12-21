@@ -39,7 +39,8 @@ suspend fun GameScheduler.waitInput(m: GameMachine): MapEvent {
 
 /**
  * `017f:0143` (Q-NEGO-05): wait [ticks] from `mark0`, ended early by a button in `B2` or any key (consumed). The
- * original busy-loops; the port yields one tick per pass.
+ * original busy-loops; the port yields one tick per pass. Polls `0644` directly without redrawing the software
+ * cursor, assuming the pointer is hidden (as at all six `0143` call sites in [Parley]).
  */
 suspend fun GameScheduler.pause(m: GameMachine, ticks: Int) {
     m.timer.mark0()

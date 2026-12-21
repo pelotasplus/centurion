@@ -570,8 +570,8 @@ class StrategicEndToEndTest {
             .negoItem(d, 1)
             .negoPrompt(d) // alliance (62C9)
             .negoPrompt(d) // banquet (6321)
-            .negoItem(d, 3, after = 80 + 150) // 72-tick talk pause + 144-tick guards pause (6391)
-            .negoPrompt(d) // guards (63A5)
+            .negoItem(d, 3, after = 80 + 150) // 72-tick talk pause + 144-tick guards pause (639A)
+            .negoPrompt(d) // guards (63AA)
         val hooks = NegoHooks()
         val r = replay(dir, BOOT + s.log, s.t, hooks = hooks, poke = { it.ds.copyState(before) })
         val m = r.m

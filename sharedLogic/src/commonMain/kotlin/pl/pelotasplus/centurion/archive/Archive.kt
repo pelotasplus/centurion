@@ -1,5 +1,7 @@
 package pl.pelotasplus.centurion.archive
 
+import pl.pelotasplus.centurion.state.u16le
+
 data class ArchiveRecord(val offset: Int, val size: Int, val name: String, val flags: Int)
 
 /**
@@ -35,7 +37,7 @@ class Archive private constructor(val records: List<ArchiveRecord>, private val 
             for (i in 0 until dir.size / RECORD) {
                 val base = i * RECORD
                 val offset = u32(dir, base)
-                val size = u16(dir, base + 4)
+                val size = dir.u16le(base + 4)
                 val raw = dir.copyOfRange(base + 6, base + 18)
                 val end = raw.indexOf(0).let { if (it < 0) raw.size else it }
                 val name = raw.copyOfRange(0, end).latin1()
@@ -47,7 +49,7 @@ class Archive private constructor(val records: List<ArchiveRecord>, private val 
                 if (records.any { it.name.equals(name, ignoreCase = true) }) {
                     throw ArchiveFormatException("duplicate block name $name")
                 }
-                records += ArchiveRecord(offset.toInt(), size, name, u16(dir, base + 18))
+                records += ArchiveRecord(offset.toInt(), size, name, dir.u16le(base + 18))
             }
 
             var pos = HEADER.toLong()
@@ -63,9 +65,7 @@ class Archive private constructor(val records: List<ArchiveRecord>, private val 
             return Archive(records, dat)
         }
 
-        private fun u16(b: ByteArray, at: Int): Int = (b[at].toInt() and 0xFF) or ((b[at + 1].toInt() and 0xFF) shl 8)
-
-        private fun u32(b: ByteArray, at: Int): Long = u16(b, at).toLong() or (u16(b, at + 2).toLong() shl 16)
+        private fun u32(b: ByteArray, at: Int): Long = b.u16le(at).toLong() or (b.u16le(at + 2).toLong() shl 16)
 
         private fun ByteArray.latin1(): String = CharArray(size) { (this[it].toInt() and 0xFF).toChar() }.concatToString()
     }

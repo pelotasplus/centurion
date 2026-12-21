@@ -40,9 +40,11 @@ class NegoTextTest {
             assertEquals(0, ds.u8(MESSAGE + 1))
         }
         // rand(3) 2 → r 3: variant min(3, 2) − 1.
-        pick(0, 0x1FAD, 0x37D3).let { (s, _, rng) ->
+        pick(0, 0x1FAD, 0x37D3).let { (s, ds, rng) ->
             assertEquals("b", s)
             assertEquals(0xEFC8 to 0x011A, rng.state())
+            assertEquals(0, ds.u8(MESSAGE + 1))
+            assertEquals("b", ds.cstr(MESSAGE + 2))
         }
     }
 

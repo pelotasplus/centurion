@@ -1,7 +1,11 @@
 package pl.pelotasplus.centurion.boot
 
 import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.strategic.FILL_COLOUR
+import pl.pelotasplus.centurion.strategic.FOOTER
+import pl.pelotasplus.centurion.strategic.GROUND_COLOUR
 import pl.pelotasplus.centurion.strategic.MapOutcome
+import pl.pelotasplus.centurion.strategic.PANEL_COLOUR
 import pl.pelotasplus.centurion.strategic.PROMPT_ERASE
 import pl.pelotasplus.centurion.strategic.StrategicAssets
 import pl.pelotasplus.centurion.timing.GameScheduler
@@ -27,17 +31,17 @@ suspend fun GameScheduler.bootInit(
     ds.bytes.copyInto(ds.bytes, 0x9B56, 0xA05C, 0xA05C + 10)
     m.display.target = m.display.screen
     if (!question(m)) return BootOutcome.Exit(2)
-    ds.w16(0x9AFA, 0)
+    ds.w16(FILL_COLOUR, 0)
     m.gfx.fill(0, 0, 319, 199)
     if (ds.u16(0xBA) != 0) {
-        if (m.mouse.detect() == 0) ds.w16(0xBA, 0) else ds.w16(0x3E40, 0x3E2E)
+        if (m.mouse.detect() == 0) ds.w16(0xBA, 0) else ds.w16(FOOTER, 0x3E2E)
     }
     // ov1:B356: back-buffer descriptor from the screen's; segment DS:C1DE is a heap allocation.
     ds.bytes.copyInto(ds.bytes, 0xC1DA, 0x9AB6, 0x9AB6 + 18)
     ds.w16(0xC1DC, 0)
     m.display.dac.loadCmap(m.assets.cmap)
-    ds.w16(0x6344, 0x74)
-    ds.w16(0x6346, 0x1A)
+    ds.w16(GROUND_COLOUR, 0x74)
+    ds.w16(PANEL_COLOUR, 0x1A)
     ds.w16(PROMPT_ERASE, 0x10C)
     ds.w8(0x636C, 'm'.code)
     attract(m)

@@ -2,6 +2,7 @@ package pl.pelotasplus.centurion.picture
 
 import pl.pelotasplus.centurion.archive.ArchiveFormatException
 import pl.pelotasplus.centurion.archive.OkumuraLzss
+import pl.pelotasplus.centurion.state.u16le
 
 /**
  * .CBM: 14-byte header (u16 width, i16 x, i16 y, u8 bpr, u8 height, u8 b8, u8 palette, u32 size),
@@ -13,15 +14,14 @@ object CbmDecoder {
     fun decode(block: ByteArray, tables: PaletteTables): Picture {
         if (block.size < HEADER) throw ArchiveFormatException("CBM is ${block.size} bytes, no header")
         fun u8(i: Int) = block[i].toInt() and 0xFF
-        fun u16(i: Int) = u8(i) or (u8(i + 1) shl 8)
-        val width = u16(0)
-        val x = u16(2).toShort().toInt()
-        val y = u16(4).toShort().toInt()
+        val width = block.u16le(0)
+        val x = block.u16le(2).toShort().toInt()
+        val y = block.u16le(4).toShort().toInt()
         val bpr = u8(6)
         val height = u8(7)
         val b8 = u8(8)
         val pal = u8(9)
-        val size = u16(10).toLong() or (u16(12).toLong() shl 16)
+        val size = block.u16le(10).toLong() or (block.u16le(12).toLong() shl 16)
         if (width == 0 || height == 0) throw ArchiveFormatException("CBM is empty ${width}x$height")
         if (bpr != (width + 1) / 2) throw ArchiveFormatException("CBM bpr $bpr does not fit width $width")
         if (bpr.toLong() * height != size) throw ArchiveFormatException("CBM $bpr*$height != size $size")

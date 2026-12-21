@@ -46,11 +46,13 @@ private class ChainHooks(private val captures: File, private val base: String) :
 
     private fun dump(d: String, name: String) = DsImage(File(captures, "$d/$name").readBytes())
 
-    override suspend fun GameScheduler.landBattle(m: GameMachine, p: Int, legion: Int, enemy: Int): Boolean =
-        chainBattle(
-            m, File(captures, "$base-battle${++battles}"), p, legion, enemy, problems,
-            { turnEquals(it) }, { copyTurn(it, garrison = true) },
+    override suspend fun GameScheduler.landBattle(m: GameMachine, p: Int, legion: Int, enemy: Int): Boolean {
+        val d = "$base-battle${++battles}"
+        return chainBattle(
+            m, File(captures, d), p, legion, enemy, problems,
+            { turnEquals(it) }, { copyTurn(it, garrison = true) }, label = d,
         )
+    }
 
     override suspend fun GameScheduler.seaDuel(m: GameMachine, player: Int, ai: Int): Int {
         val d = "$base-duel${++duels}"
