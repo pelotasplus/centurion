@@ -2,6 +2,7 @@ package pl.pelotasplus.centurion.machine
 
 import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.state.DsImage
+import pl.pelotasplus.centurion.strategic.FLOPPY_FLAG
 
 /** [biosTicks]: INT 1Ah tick count since midnight (host local time, or a CLI/debug pin; Q-BOOT-12). */
 data class BootOptions(val biosTicks: Long, val noMouse: Boolean = false)
@@ -33,7 +34,7 @@ object MainStartup {
         var v = ds.u16(0xC0D2)
         repeat(200) { ds.w16(rows + 2 * it, v); v += 0x140 }
         // 1E02: not a floppy boot.
-        ds.w16(0x0698, 0)
+        ds.w16(FLOPPY_FLAG, 0)
         ds.w16(0x0696, 0)
     }
 }

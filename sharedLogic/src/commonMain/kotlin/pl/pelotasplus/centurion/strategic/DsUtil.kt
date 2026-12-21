@@ -253,3 +253,42 @@ internal const val BANQUET = 0x4DD4
 internal const val TARRY = 0x4E28
 internal const val GUARDS = 0x4D0C
 internal const val LOVE_X = 0x3C26
+
+/**
+ * Save / Load strings and menu/clip descriptors (`762D..7B53`, `680F`):
+ * version `"10A\0"` (`7AB2`), filename `"0.csv\0"` (`765E`, `7713`), menu titles (`77B2`, `7880`, `791E`),
+ * 18-byte slot menu (`5BCC`, title ptr `+0x0C` = `5BD8`), clip rects (`77C3..77D0`, `792F..793C`, `680F`),
+ * error boxes (`769B`, `76A0`, `7707`, `7776`), `"Untitled"` (`78D4`).
+ */
+internal const val SAVE_VERSION = 0x5B0E
+internal const val SAVE_FILENAME = 0x5B12
+internal const val SAVE_TITLE = 0x5B18
+internal const val SAVE_DESC_TITLE = 0x5B30
+internal const val LOAD_TITLE = 0x5B4A
+internal const val SLOT_MENU = 0x5BCC
+internal const val SLOT_CLIP = 0x5C42
+internal const val CLIP_RECT = 0xC0DA
+internal const val SCREEN_CLIP = 0x9AC0
+internal const val SAVE_WRITE_ERR = 0x5C51
+internal const val SAVE_CREATE_ERR = 0x5C72
+internal const val LOAD_EMPTY_ERR = 0x5C95
+internal const val LOAD_OPEN_ERR = 0x5CB4
+internal const val UNTITLED = 0x5CDB
+
+/**
+ * Save / Load slot tables and scratch buffers:
+ * 9 × 49-byte descriptions (`A6C0`, stride `0x31`; `77DC`, `786D`, `76FA`, `7ADD`),
+ * 9 × 13-byte filenames (`A87A`, stride `0x0D`; `79B9`, `79D2`),
+ * 48-byte save description chunk 1 (`A8F0`, len `0x30`; `785B`, `7871`, `78AC`),
+ * 4-byte header read scratch (`A922..A925`; `7A9C`, `7AAE`; `A926` is a live Overlay 2 variable).
+ */
+internal const val SLOT_DESCS = 0xA6C0
+internal const val SLOT_DESC_STRIDE = 0x31
+internal const val SLOT_FILES = 0xA87A
+internal const val SLOT_FILE_STRIDE = 0x0D
+internal const val SAVE_DESC = 0xA8F0
+internal const val SAVE_DESC_LEN = 0x30
+internal const val SAVE_VER_BUF = 0xA922
+
+/** Floppy-boot flag (u16; `1E02`, `763C`, `76D0`, `7B21`). */
+internal const val FLOPPY_FLAG = 0x0698

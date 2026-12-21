@@ -1,0 +1,283 @@
+package pl.pelotasplus.centurion.strategic
+
+import pl.pelotasplus.centurion.boot.SyntheticBoot
+import pl.pelotasplus.centurion.machine.BootOptions
+import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.machine.MainStartup
+import pl.pelotasplus.centurion.state.DsImage
+import pl.pelotasplus.centurion.state.MemorySaveStorage
+import pl.pelotasplus.centurion.state.SaveChunks
+import pl.pelotasplus.centurion.state.SaveReadResult
+import pl.pelotasplus.centurion.state.SaveStorage
+import pl.pelotasplus.centurion.state.SaveWriteResult
+import pl.pelotasplus.centurion.state.cstr
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.fail
+
+class SaveLoadTest {
+    @Test
+    fun syntheticFixtureChunkTableAndClip() {
+        val ds = saveLoadDs()
+        val chunks = SaveChunks.table(ds)
+        assertEquals(24, chunks.size)
+        assertEquals(SaveChunks.SIZE, SaveChunks.gather(ds).size)
+        // F7: 0/0 terminator sits at 5C3E..5C41 without overlapping SLOT_CLIP at 5C42..5C49.
+        assertEquals(0, ds.u16(0x5C3E))
+        assertEquals(0, ds.u16(0x5C40))
+        assertEquals(listOf(36, 46, 284, 153), List(4) { ds.s16(SLOT_CLIP + 2 * it) })
+        assertEquals(listOf(0, 0, 319, 199), List(4) { ds.s16(SCREEN_CLIP + 2 * it) })
+        assertEquals(0, ds.u16(FLOPPY_FLAG))
+    }
+
+    @Test
+    fun Q_SAVE_02_zeroFilesClearsStale() {
+        val ds = saveLoadDs()
+        ds.strcpy(SLOT_DESCS, "Old")
+        ds.strcpy(SLOT_DESCS + SLOT_DESC_STRIDE * 8, "Stale8")
+        ds.strcpy(SLOT_FILES, "0.CSV")
+        ds.strcpy(SLOT_FILES + SLOT_FILE_STRIDE, "1.CSV")
+        ds.w8(0xA926, 0x5A) // F1: live Overlay 2 variable must not be cleared
+
+        var reads = 0
+        val emptyThrowing = object : SaveStorage {
+            override fun listSlots(): List<Int> = emptyList()
+            override fun read(slot: Int): SaveReadResult {
+                reads++
+                fail("read($slot) must not be called when listSlots() is empty")
+            }
+            override fun write(slot: Int, bytes: ByteArray): SaveWriteResult = SaveWriteResult.Ok
+        }
+
+        val m = saveLoadMachine(ds = ds, saves = emptyThrowing)
+        assertEquals(0, scanSlots(m))
+        assertEquals(0, reads)
+        for (slot in 0 until SaveStorage.SLOTS) {
+            assertEquals("", ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * slot), "slot $slot desc")
+            assertEquals("", ds.cstr(SLOT_FILES + SLOT_FILE_STRIDE * slot), "slot $slot file")
+        }
+        for (a in SLOT_DESCS until SLOT_DESCS + SaveStorage.SLOTS * SLOT_DESC_STRIDE) {
+            assertEquals(0, ds.u8(a), "desc byte 0x${a.toString(16)}")
+        }
+        for (a in SLOT_FILES until SLOT_FILES + SaveStorage.SLOTS * SLOT_FILE_STRIDE) {
+            assertEquals(0, ds.u8(a), "file byte 0x${a.toString(16)}")
+        }
+        assertEquals(0x5A, ds.u8(0xA926))
+    }
+
+    @Test
+    fun Q_SAVE_02_deletedSlotCleared() {
+        val storage = MemorySaveStorage(
+            mapOf(
+                0 to makeSave(desc = "Alpha"),
+                1 to makeSave(desc = "Beta"),
+                2 to makeSave(desc = "Gamma"),
+            ),
+        )
+        val m = saveLoadMachine(saves = storage)
+
+        assertEquals(3, scanSlots(m))
+        assertEquals("Alpha", m.ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * 0))
+        assertEquals("Beta", m.ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * 1))
+        assertEquals("Gamma", m.ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * 2))
+        assertEquals("0.CSV", m.ds.cstr(SLOT_FILES + SLOT_FILE_STRIDE * 0))
+        assertEquals("1.CSV", m.ds.cstr(SLOT_FILES + SLOT_FILE_STRIDE * 1))
+        assertEquals("2.CSV", m.ds.cstr(SLOT_FILES + SLOT_FILE_STRIDE * 2))
+
+        storage.delete(1)
+        assertEquals(2, scanSlots(m))
+        assertEquals("Alpha", m.ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * 0))
+        assertEquals("", m.ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * 1))
+        assertEquals("Gamma", m.ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * 2))
+        assertEquals("0.CSV", m.ds.cstr(SLOT_FILES + SLOT_FILE_STRIDE * 0))
+        assertEquals("2.CSV", m.ds.cstr(SLOT_FILES + SLOT_FILE_STRIDE * 1))
+        assertEquals("", m.ds.cstr(SLOT_FILES + SLOT_FILE_STRIDE * 2))
+    }
+
+    @Test
+    fun Q_SAVE_02_shortAndBadVersionSkipped() {
+        val storage = MemorySaveStorage(
+            mapOf(
+                0 to makeSave(desc = "Good"),
+                1 to ByteArray(0),
+                2 to byteArrayOf('1'.code.toByte(), '0'.code.toByte(), 'A'.code.toByte()),
+                3 to makeSave(desc = "Short", size = 40),
+                4 to makeSave(magic = "10B\u0000", desc = "Wrong"),
+                5 to makeSave(desc = "HeaderOnly", size = 4 + SAVE_DESC_LEN),
+                6 to makeSave(magic = "10A!", desc = "NoNulInMagic"),
+                7 to makeSave(desc = "Unreadable"),
+                8 to makeSave(desc = "Almost52", size = 4 + SAVE_DESC_LEN - 1),
+            ),
+        )
+        storage.readFailureSlots = setOf(7)
+
+        val ds = saveLoadDs().apply { w8(0xA926, 0x7E) }
+        val m = saveLoadMachine(ds = ds, saves = storage)
+
+        assertEquals(9, scanSlots(m))
+        assertEquals("Good", ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * 0))
+        for (slot in 1..4) {
+            assertEquals("", ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * slot), "slot $slot")
+        }
+        assertEquals("HeaderOnly", ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * 5))
+        assertEquals("", ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * 6))
+        assertEquals("", ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * 7))
+        assertEquals("", ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * 8))
+        assertEquals(0x7E, ds.u8(0xA926))
+    }
+
+    @Test
+    fun Q_SAVE_03_onlyCanonicalSlots() {
+        val payloads = mapOf(
+            0 to makeSave(desc = "Zero"),
+            2 to makeSave(desc = "Two"),
+            8 to makeSave(desc = "Eight"),
+        )
+        val weirdStorage = object : SaveStorage {
+            override fun listSlots(): List<Int> = listOf(-1, 8, 0, 9, 2, 2)
+            override fun read(slot: Int): SaveReadResult {
+                if (slot !in 0 until SaveStorage.SLOTS) fail("out-of-range slot $slot must not be read")
+                return payloads[slot]?.let { SaveReadResult.Ok(it.copyOf()) } ?: SaveReadResult.OpenFailed
+            }
+            override fun write(slot: Int, bytes: ByteArray): SaveWriteResult = SaveWriteResult.Ok
+        }
+
+        val m = saveLoadMachine(saves = weirdStorage)
+        assertEquals(3, scanSlots(m))
+        assertEquals("Zero", m.ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * 0))
+        assertEquals("Two", m.ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * 2))
+        assertEquals("Eight", m.ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * 8))
+        for (slot in listOf(1, 3, 4, 5, 6, 7)) {
+            assertEquals("", m.ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * slot), "slot $slot")
+        }
+        assertEquals("0.CSV", m.ds.cstr(SLOT_FILES + SLOT_FILE_STRIDE * 0))
+        assertEquals("2.CSV", m.ds.cstr(SLOT_FILES + SLOT_FILE_STRIDE * 1))
+        assertEquals("8.CSV", m.ds.cstr(SLOT_FILES + SLOT_FILE_STRIDE * 2))
+        assertEquals("", m.ds.cstr(SLOT_FILES + SLOT_FILE_STRIDE * 3))
+    }
+
+    @Test
+    fun Q_SAVE_05_full48CharDescription() {
+        val full48 = "i".repeat(SAVE_DESC_LEN)
+        val bytes = makeSave(desc = full48).apply {
+            // Non-zero bytes immediately after chunk 1 to catch over-reads or missing NUL.
+            for (i in 4 + SAVE_DESC_LEN until 4 + SAVE_DESC_LEN + 4) this[i] = 'X'.code.toByte()
+        }
+        val m = saveLoadMachine(saves = MemorySaveStorage(mapOf(0 to bytes)))
+        // Pre-fill the trailing NUL slot with non-zero to verify scanSlots zeroes it.
+        m.ds.w8(SLOT_DESCS + SAVE_DESC_LEN, 'Z'.code)
+
+        assertEquals(1, scanSlots(m))
+        assertEquals(full48, m.ds.cstr(SLOT_DESCS))
+        assertEquals(0, m.ds.u8(SLOT_DESCS + SAVE_DESC_LEN))
+    }
+
+    companion object {
+        /** Full 24-chunk `(ptr, len)` table from `tools/save.py layout` (`DS:5BDE..5C3D` + 0/0 at `5C3E..5C41`). */
+        internal val SAVE_CHUNKS = listOf(
+            0x5B0E to 4,
+            0xA8F0 to 48,
+            0x048E to 4,
+            0x526C to 864,
+            0x1918 to 240,
+            0x110E to 72,
+            0xC112 to 196,
+            0x7E3E to 100,
+            0x5971 to 1,
+            0x634E to 1,
+            0x634A to 2,
+            0x594A to 2,
+            0x634C to 2,
+            0x8BA6 to 1,
+            0x154C to 4,
+            0x154A to 2,
+            0x1A1C to 144,
+            0x87EE to 3,
+            0xC082 to 28,
+            0xC0F8 to 16,
+            0x0ED4 to 3,
+            0x0ED8 to 4,
+            0x5FC0 to 1,
+            0x0EDC to 38,
+        )
+
+        internal fun makeSave(
+            magic: String = SaveStorage.VERSION_MAGIC,
+            desc: String = "",
+            size: Int = SaveChunks.SIZE,
+        ): ByteArray = ByteArray(size).apply {
+            magic.forEachIndexed { i, c -> if (i < size) this[i] = c.code.toByte() }
+            desc.take(SAVE_DESC_LEN).forEachIndexed { i, c -> if (4 + i < size) this[4 + i] = c.code.toByte() }
+        }
+
+        /**
+         * Shared synthetic DS fixture for Save/Load tests (Tasks 4–6):
+         * `SyntheticBoot.ds()` + `MainStartup.apply`, font 0 copied to `0x9B56` with blank space glyph,
+         * `PROMPT_ERASE`, `FOOTER`, `SLOT_CLIP`, `SLOT_MENU` + 9 items `"1 -"`..`"9 -"`,
+         * all Save/Load DS strings, and the full 24-chunk table summing to `SaveChunks.SIZE` (1,780 bytes).
+         */
+        internal fun saveLoadDs(noMouse: Boolean = false): DsImage = SyntheticBoot.ds().also { ds ->
+            MainStartup.apply(ds, BootOptions(biosTicks = 4, noMouse = noMouse))
+            // Active font 0 (`ov1:B18A` copies 10-byte descriptor A05C -> 9B56) and blank space glyph (char 32).
+            ds.bytes.copyInto(ds.bytes, 0x9B56, SyntheticBoot.FONT0_DS, SyntheticBoot.FONT0_DS + 10)
+            ds.bytes.fill(0, 0x2100, 0x2106)
+            ds.w16(PROMPT_ERASE, 0x0007)
+
+            ds.strcpy(0x3E16, "Hit any key to continue")
+            ds.strcpy(0x3E2E, "Click to continue")
+            ds.w16(FOOTER, if (noMouse) 0x3E16 else 0x3E2E)
+
+            // Save/Load DS strings at their shipped OVL0 DGROUP offsets.
+            ds.strcpy(SAVE_VERSION, "10A")
+            ds.strcpy(SAVE_FILENAME, "0.csv")
+            ds.strcpy(SAVE_TITLE, "Select a Save Position")
+            ds.strcpy(SAVE_DESC_TITLE, "Enter a Game Description")
+            ds.strcpy(LOAD_TITLE, "Select a Game to Load")
+            ds.strcpy(SAVE_WRITE_ERR, "Save Failed\nCould not write file")
+            ds.strcpy(SAVE_CREATE_ERR, "Save Failed\nCould not create file")
+            ds.strcpy(LOAD_EMPTY_ERR, "No saved game\nat that position")
+            ds.strcpy(LOAD_OPEN_ERR, "Load Failed\nCould not open file")
+            ds.strcpy(UNTITLED, "Untitled")
+
+            // Slot menu items ("1 -".."9 -" at 0x5A8A..0x5AAD, 9 × 12-byte descriptors at 0x5B60..0x5BCB).
+            val itemsBase = 0x5B60
+            val labelsBase = 0x5A8A
+            val emptyTitle = 0x5AAE
+            ds.w8(emptyTitle, 0)
+            for (i in 0 until SaveStorage.SLOTS) {
+                val labelAddr = labelsBase + 4 * i
+                ds.strcpy(labelAddr, "${i + 1} -")
+                val itemAddr = itemsBase + 12 * i
+                ds.w16(itemAddr, labelAddr)
+                ds.w8(itemAddr + 2, '1'.code + i)
+                ds.w8(itemAddr + 3, 0)
+                listOf(6, 23 + 10 * i, 254, 33 + 10 * i).forEachIndexed { j, v ->
+                    ds.w16(itemAddr + 4 + 2 * j, v)
+                }
+            }
+            // 18-byte SLOT_MENU descriptor at 0x5BCC (x1=30, y1=40, x2=290, y2=159, colour=0, count=9, flag=0xFF, active=0xFFFF).
+            listOf(30, 40, 290, 159, 0, itemsBase, emptyTitle).forEachIndexed { j, v ->
+                ds.w16(SLOT_MENU + 2 * j, v)
+            }
+            ds.w8(SLOT_MENU + 0x0E, SaveStorage.SLOTS)
+            ds.w8(SLOT_MENU + 0x0F, 0xFF)
+            ds.w16(SLOT_MENU + 0x10, 0xFFFF)
+
+            // Full 24-chunk gather/scatter table at DS:5BDE..5C3D + (0, 0) terminator at 5C3E..5C41.
+            SAVE_CHUNKS.forEachIndexed { i, (ptr, len) ->
+                ds.w16(SaveChunks.TABLE + 4 * i, ptr)
+                ds.w16(SaveChunks.TABLE + 4 * i + 2, len)
+            }
+            ds.w16(SaveChunks.TABLE + 4 * SAVE_CHUNKS.size, 0)
+            ds.w16(SaveChunks.TABLE + 4 * SAVE_CHUNKS.size + 2, 0)
+
+            // SLOT_CLIP at DS:5C42..5C49 (36, 46, 284, 153).
+            listOf(36, 46, 284, 153).forEachIndexed { i, v -> ds.w16(SLOT_CLIP + 2 * i, v) }
+        }
+
+        internal fun saveLoadMachine(
+            ds: DsImage = saveLoadDs(),
+            saves: SaveStorage = MemorySaveStorage(),
+        ): GameMachine = GameMachine(ds, SyntheticBoot.assets(), saves = saves)
+    }
+}
