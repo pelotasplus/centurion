@@ -1,7 +1,6 @@
 package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.machine.GameMachine
-import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.strategic.StrategicHooks
 import pl.pelotasplus.centurion.strategic.fleetMoveTo
 import pl.pelotasplus.centurion.strategic.waitInput
@@ -31,11 +30,9 @@ class FleetDuelVectorTest {
                 fun arg(name: String) = Regex("\"$name\": (\\d+)").find(args)!!.groupValues[1].toInt()
                 if (arg("player_fleet") to arg("ai_fleet") != player to ai) problems += "$d: args $args, called ($player, $ai)"
                 problems += m.ds.stateEquals(capture("$d/entry.bin")!!).map { "$d entry: $it" }
-                m.ds.copyState(capture("$d/after.bin")!!)
-                val s = GameState(m.ds)
-                val pl = (0 until 3).sumOf { s.ships(player, it) } and 0xFFFF != 0
-                val en = (0 until 3).sumOf { s.ships(ai, it) } and 0xFFFF != 0
-                return if (pl && en) 4 else (if (pl) 0 else 1) or (if (en) 0 else 2)
+                val out = capture("$d/after.bin")!!
+                m.ds.copyState(out)
+                return duelOutcome(out, player, ai)
             }
         }
         var result: Boolean? = null

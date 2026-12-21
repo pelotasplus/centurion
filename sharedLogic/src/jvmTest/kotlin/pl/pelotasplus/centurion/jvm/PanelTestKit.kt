@@ -5,6 +5,7 @@ import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.render.Framebuffer
 import pl.pelotasplus.centurion.render.toArgb
 import pl.pelotasplus.centurion.state.DsImage
+import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.strategic.GameHooks
@@ -210,7 +211,13 @@ internal fun GameMachine.clickAnchor(loc: Int, button: Int = 1) = anchor(ds, loc
 /** What `tools/turn.py` compares: the save chunks, the RNG `C8..CB`, `3D9C` and slot 6, the Marauding Fleet `1156..1161`. */
 private val stateExtras = listOf(0xC8 to 4, 0x3D9C to 1, 0x1156 to 12)
 
-private fun stateRanges(ds: DsImage) = SaveChunks.table(ds) + stateExtras
+internal fun stateRanges(ds: DsImage) = SaveChunks.table(ds) + stateExtras
+
+/** Legion slot 12, Rome's garrison `1A08..1A1B` (no save holds it). */
+internal val GARRISON_RANGE = 0x1A08 to 20
+
+/** `tools/turn.py` `diff` for End Turn: the save chunks, `C8..CB`, `3D9C` and the garrison (no slot 6). */
+internal fun turnRanges(ds: DsImage) = SaveChunks.table(ds) + listOf(0xC8 to 4, 0x3D9C to 1, GARRISON_RANGE)
 
 /** Copies [from]'s game state (as [stateEquals] compares it) into this DS. */
 internal fun DsImage.copyState(from: DsImage) {
@@ -218,8 +225,29 @@ internal fun DsImage.copyState(from: DsImage) {
     for ((at, n) in stateExtras) from.bytes.copyInto(bytes, at, at, at + n)
 }
 
-/** The state bytes that differ from [other], as "DS:xxxx ours/theirs"; empty when equal. */
-internal fun DsImage.stateEquals(other: DsImage): List<String> =
-    stateRanges(this).flatMap { (at, n) -> at until at + n }.distinct()
-        .filter { u8(it) != other.u8(it) }
+/** The bytes of [addresses] that differ from [other], as "DS:xxxx ours/theirs". */
+internal fun DsImage.differences(other: DsImage, addresses: Iterable<Int>): List<String> =
+    addresses.distinct().filter { u8(it) != other.u8(it) }
         .map { "DS:%04X %02X/%02X".format(Locale.ROOT, it, u8(it), other.u8(it)) }
+
+private fun List<Pair<Int, Int>>.addresses() = flatMap { (at, n) -> at until at + n }
+
+/** The state bytes that differ from [other], as "DS:xxxx ours/theirs"; empty when equal. */
+internal fun DsImage.stateEquals(other: DsImage): List<String> = differences(other, stateRanges(this).addresses())
+
+/** As [stateEquals] over [turnRanges]. */
+internal fun DsImage.turnEquals(other: DsImage): List<String> = differences(other, turnRanges(this).addresses())
+
+/** The addresses of [turnRanges]. */
+internal fun turnAddresses(ds: DsImage): List<Int> = turnRanges(ds).addresses()
+
+/**
+ * `ov5:B4C6`'s duel outcome from the ships in [ds] (`tools/turn.py` `chain_duel`): both fleets left → 4, else
+ * bit 0 = [player] sunk, bit 1 = [ai] sunk (Σ ships u16).
+ */
+internal fun duelOutcome(ds: DsImage, player: Int, ai: Int): Int {
+    val s = GameState(ds)
+    val pl = (0 until 3).sumOf { s.ships(player, it) } and 0xFFFF != 0
+    val en = (0 until 3).sumOf { s.ships(ai, it) } and 0xFFFF != 0
+    return if (pl && en) 4 else (if (pl) 0 else 1) or (if (en) 0 else 2)
+}

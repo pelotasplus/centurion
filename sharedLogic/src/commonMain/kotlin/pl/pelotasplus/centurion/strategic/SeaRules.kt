@@ -92,3 +92,19 @@ fun GameState.closeShipyard(p: Int, f: Int, reinforce: Boolean, old: List<Int>) 
         setFleetStatus(f, 2)
     }
 }
+
+/**
+ * `541F`: each navy 3..5 (k = slot − 3) homed at [p] loses all ships and gets `3D96[k]` of kind `3D90[k]` (u16
+ * tables), a fifth of it when it had none (u16 Σ); `+08` 0, so a dead navy comes back.
+ */
+fun GameState.navyBack(p: Int) {
+    for (f in NAVIES) {
+        if (fleetHome(f) != p) continue
+        val k = f - NAVIES.first
+        val total = (0 until SHIP_KINDS).sumOf { ships(f, it) } and 0xFFFF
+        repeat(SHIP_KINDS) { setShips(f, it, 0) }
+        val n = ds.u16(NAVY_SHIPS + 2 * k)
+        setShips(f, ds.u16(NAVY_KINDS + 2 * k), if (total != 0) n else n / 5)
+        setFleetStatus(f, 0)
+    }
+}

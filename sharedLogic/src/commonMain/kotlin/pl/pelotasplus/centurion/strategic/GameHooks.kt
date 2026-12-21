@@ -22,4 +22,6 @@ open class GameHooks : StrategicHooks {
     override suspend fun GameScheduler.legionCommand(m: GameMachine) = legionMenu(m, this@GameHooks)
 
     override suspend fun GameScheduler.buildFleet(m: GameMachine, loc: Int) = shipyardPanel(m, loc)
+
+    override suspend fun GameScheduler.endTurn(m: GameMachine) = with(EndTurn(m, this@GameHooks)) { play() }
 }

@@ -212,6 +212,29 @@ class SeaRulesTest {
         assertEquals(listOf(0xFF, 0, 0xFF), (3..5).map { s.fleetStatus(it) })
     }
 
+    /**
+     * `541F` with the listing tables `3D90` (u16: 1, 2, 1) and `3D96` (u16: 50, 100, 30): fleet 4 (k 1) had ships →
+     * kind 2 gets 100; dead fleet 5 (k 2) had none → kind 1 gets 30/5 = 6 and comes alive; fleet 3 homed elsewhere stays.
+     */
+    @Test
+    fun navyBack() {
+        listOf(1, 2, 1).forEachIndexed { i, v -> ds.w16(NAVY_KINDS + 2 * i, v) }
+        listOf(50, 100, 30).forEachIndexed { i, v -> ds.w16(NAVY_SHIPS + 2 * i, v) }
+        fleet(3, 33, 1, listOf(4, 5, 6))
+        s.setFleetHome(3, 9)
+        fleet(4, 33, 1, listOf(7, 0, 3))
+        s.setFleetHome(4, 20)
+        fleet(5, 34, 0xFF, listOf(0, 0, 0))
+        s.setFleetHome(5, 20)
+        s.navyBack(20)
+        assertEquals(listOf(4, 5, 6), shipsOf(3))
+        assertEquals(1, s.fleetStatus(3))
+        assertEquals(listOf(0, 0, 100), shipsOf(4))
+        assertEquals(0, s.fleetStatus(4))
+        assertEquals(listOf(0, 6, 0), shipsOf(5))
+        assertEquals(0, s.fleetStatus(5))
+    }
+
     private companion object {
         const val ITALIA = 0
         const val ITALIA_SEA = 32
