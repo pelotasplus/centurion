@@ -14,7 +14,16 @@ import kotlin.test.assertTrue
 /** What [replayTurn] compares with `tNNN-after.bin` (besides the trace). */
 internal enum class Compare { Economy, NoEvents, Full }
 
-internal class TurnRun(val trace: List<String>, val problems: List<String>, val clicks: Int, val battles: Int, val duels: Int)
+/** [ds] is the port's DS at the end, [after] the capture's `tNNN-after.bin`. */
+internal class TurnRun(
+    val trace: List<String>,
+    val problems: List<String>,
+    val clicks: Int,
+    val battles: Int,
+    val duels: Int,
+    val ds: DsImage,
+    val after: DsImage,
+)
 
 /** End Turn's tables `3D2E..3D9B` (invasion odds, rebel odds, sea weights, navies), copied with every dump. */
 private val TURN_TABLES = 0x3D2E until 0x3D9C
@@ -110,13 +119,14 @@ internal fun replayTurn(
     val hooks = ChainHooks(captures, base)
     val problems = mutableListOf<String>()
     lateinit var endTurn: EndTurn
+    val ghost = File(captures, "$base-ghost.json").takeIf { it.exists() }?.let { jsonInt(it.readText(), "dest")!! }
     var done = false
     val m = mapHandoff { run ->
         val ds = run.m.ds
         ds.copyTurn(before, garrison = true)
         problems += ds.differences(before, READ_SET.flatten()).map { "read set: $it" }
         endTurn = EndTurn(run.m, hooks)
-        File(captures, "$base-ghost.json").takeIf { it.exists() }?.let { endTurn.ghostDest = jsonInt(it.readText(), "dest")!! }
+        ghost?.let { endTurn.ghostDest = it }
         File(captures, "$base-stale.json").takeIf { it.exists() }?.let { endTurn.staleWord = jsonInt(it.readText(), "slot")!! }
         hooks.turn = endTurn
         with(endTurn) { play() }
@@ -131,6 +141,10 @@ internal fun replayTurn(
         clicks++
     }
     problems += hooks.problems
+    ghost?.let {
+        assertEquals(it, endTurn.ghostDest, "$base ghost seam")
+        assertTrue(endTurn.trace.any { e -> e.endsWith(": the ghost, to $it") }, "$base: the ghost seam was not read")
+    }
     problems += when (compare) {
         Compare.Economy -> m.ds.differences(after, economyAddresses())
         Compare.NoEvents -> m.ds.differences(after, noEventsAddresses(m.ds, expected.any { it.startsWith("event ") }))
@@ -139,5 +153,5 @@ internal fun replayTurn(
     val want = expected.filter(keep)
     val got = endTurn.trace.filter(keep)
     if (got != want) problems += "$base trace: ours $got, turn.py $want"
-    return TurnRun(endTurn.trace.toList(), problems, clicks, hooks.battles, hooks.duels)
+    return TurnRun(endTurn.trace.toList(), problems, clicks, hooks.battles, hooks.duels, m.ds, after)
 }

@@ -18,6 +18,16 @@ private const val REVOLT_FAILS = 0x1C6
 private const val REVOLT_FAILS_END = 0x1CC
 private const val POPULAR = 75
 
+/** "The Marauding Army of " and "\nMeets the Roman Garrison" (`508D`, `50B0`). */
+private const val GARRISON_HEAD = 0x3D9D
+private const val GARRISON_TAIL = 0x3DB4
+
+/** `4C27`: the turn the foreign armies start (`cmp [634Ch],5; jnb`). */
+private const val ARMIES_FROM = 5
+
+/** `4F27`'s DX after a takeover (Q-TURN-07). */
+private const val TAKEOVER_DX = 0xFFFF
+
 /**
  * One End Turn (`017f:09BA`), with the stack words the original leaks between calls and a [trace] in
  * `tools/turn.py`'s message format.
@@ -105,16 +115,147 @@ class EndTurn(val m: GameMachine, val hooks: StrategicHooks) {
         }
     }
 
-    /** `B06E(p, k, enemy)` through [StrategicHooks.landBattle]; DX 0 after it (Q-TURN-07). */
+    /**
+     * `B06E(p, k, enemy)` through [StrategicHooks.landBattle]; DX 0 after it (Q-TURN-07). An ended army (`+08` 0,
+     * Q-TURN-06, the ghost) never reaches the hook: `ov2:DF24..DFAA` counts a won battle (`C0F8` u16 + 1), writes the
+     * legion's commander to `C28C` and the army's `+02..+0D` to `C29A..C2A5`, finds `C2A0` (its `+08`) 0 and returns
+     * a Roman win; DX stays (0, set by the ghost path). That branch is ov2 code, so Plan 4's `landBattle` starts
+     * after `ov2:DFAA` and must not repeat it.
+     */
     internal suspend fun GameScheduler.battle(p: Int, k: Int, enemy: Int, what: String): Boolean {
+        if (enemy != NONE && !s.armyActive(enemy)) {
+            val ds = m.ds
+            ds.w16(BATTLES_WON, (ds.u16(BATTLES_WON) + 1) and 0xFFFF)
+            ds.w8(BATTLE_COMMANDER, s.commander(k))
+            ds.bytes.copyInto(ds.bytes, BATTLE_ENEMY, GameState.ARMIES + 14 * enemy + 2, GameState.ARMIES + 14 * enemy + 14)
+            trace += "$what: won, the army has ended (DFAA)"
+            return true
+        }
         val won = with(hooks) { landBattle(m, p, k, enemy) }
         dx = 0
         trace += "$what: ${if (won) "won" else "lost"}"
         return won
     }
 
-    /** `4C24`, step 6 (Task 6). */
-    internal suspend fun GameScheduler.foreignArmies() {}
+    /** `4C24`, step 6: from turn 5, armies 0..10 alive march in slot order, then [raiseArmies], growth. */
+    internal suspend fun GameScheduler.foreignArmies() {
+        if (s.turn < ARMIES_FROM) return
+        lastDest = null
+        dx = 0
+        for (a in 0 until ARMY_SLOTS) if (s.armyActive(a)) march(a)
+        raiseArmies()
+        s.armiesGrow()
+        s.naviesGrow()
+    }
+
+    /**
+     * `4F27(a)`, THE MARCH. Dest: a wanderer (`+00` 1) draws among its non-FF neighbours (DX 0, the `mul` at
+     * `4F32`); a marcher in Italia is the ghost (Q-TURN-06): `+08` 0, dest = the last move's ([lastDest], else
+     * [ghostDest]), DX 0; any other marcher draws among the neighbours of lower weight (province `+1E`, sea
+     * `3D55[x]`), DX = its location (`4F7E`). With no candidate the original draws `rand(0)` and reads the stack
+     * byte `[bp-14h]` (`4F6F..4F75`); unreachable with the shipped tables (only Italia, the ghost path, has no
+     * lower neighbour), so the port checks it.
+     *
+     * Sea (dest ≥ 27, unsigned): [atSea]. Land: dest 0 sets up the garrison slot 12 (`4FFD`); each legion 0..11 in
+     * dest fights (`501E`, won → `+08` 0, stop); the garrison fights for Italia (`506C`); an army still alive
+     * disbands the legions there and stands in dest, taking it from Rome (`5118..51C3`, Q-TURN-01).
+     */
+    internal suspend fun GameScheduler.march(a: Int) {
+        val ds = m.ds
+        val loc = s.armyLoc(a)
+        val dest: Int
+        if (s.armyWanders(a) == 1) {
+            val candidates = neighbours(ds, loc).filter { it != NONE }
+            dest = candidates[m.rng.next(candidates.size)]
+            dx = 0
+        } else if (loc == 0) {
+            s.clearArmy(a)
+            dest = lastDest ?: ghostDest
+            dx = 0
+            trace += "army $a: the ghost, to $dest"
+        } else {
+            val candidates = neighbours(ds, loc).filter { it != NONE && marchWeight(it) < marchWeight(loc) }
+            check(candidates.isNotEmpty()) { "army $a: no neighbour of $loc nearer Italia" }
+            dest = candidates[m.rng.next(candidates.size)]
+            dx = loc
+        }
+        lastDest = dest
+        if (dest >= GameState.PROVINCE_COUNT) {
+            atSea(a, dest)
+            return
+        }
+        if (dest == 0) garrisonHeader()
+        for (k in 0 until LEGION_SLOTS) {
+            if (!s.legionActive(k) || s.legionLoc(k) != dest) continue
+            messageBox(m, armyBox(m, a, dest, s.legionNumber(k), GameState.LEGIONS + 20 * k))
+            if (battle(dest, k, a, "army $a meets legion $k in $dest")) {
+                s.clearArmy(a)
+                break
+            }
+        }
+        if (dest == 0 && s.armyActive(a) && s.provinceStatus(0) != 0) garrison(a)
+        if (!s.armyActive(a)) return
+        for (k in 0 until LEGION_SLOTS) {
+            if (s.legionLoc(k) != dest) continue
+            s.disbandLegion(k)
+            dx = 0
+        }
+        s.setArmyLoc(a, dest)
+        if (s.provinceStatus(dest) == 0) return
+        s.setRevolt(dest, NONE)
+        s.setProvinceStatus(dest, 0)
+        s.navyBack(dest)
+        s.losePopularity(0)
+        s.addPrestige(-provinceLoss(dest))
+        dx = TAKEOVER_DX
+        trace += "army $a takes province $dest"
+    }
+
+    /** `51C5`, an army onto a sea (Task 7): `+01` = dest's low byte; DX 0 (the `imul` at `51E6`). */
+    internal suspend fun GameScheduler.atSea(a: Int, dest: Int) {
+        s.setArmyLoc(a, dest and 0xFF)
+        dx = 0
+    }
+
+    /** Province `+1E` or sea `3D55[x]` (`4F8F`, `4F97`). */
+    private fun marchWeight(loc: Int): Int =
+        if (loc < GameState.PROVINCE_COUNT) s.weight(loc) else m.ds.u8(SEA_WEIGHTS + loc)
+
+    /** `4FFD`: slot 12 becomes Rome's garrison: `+0B` = Italia's courage, type 2, not aboard, `+0A +0C +0E +0F +12` 0. */
+    private fun garrisonHeader() {
+        val g = GameState.GARRISON
+        s.setLegionCourage(g, s.courage(0))
+        s.setLegionType(g, 2)
+        s.setLegionFleet(g, NONE)
+        s.setLegionNumber(g, 0)
+        s.setLegionLoc(g, 0)
+        s.setLegionStatus(g, 0)
+        s.setAfterBattle(g, 0)
+        s.setLegionHome(g, 0)
+    }
+
+    /**
+     * `506C..5112`: the box built in `[bp-64h]` (never `AC60`); a new commander (`4733`, its box) when slot 12 has
+     * none or one not commanding; Italia's natives man it; won → the survivors go back, the army ends.
+     */
+    private suspend fun GameScheduler.garrison(a: Int) {
+        val ds = m.ds
+        val g = GameState.GARRISON
+        val nation = ds.cstr(ds.u16(PLACE_NAMES + 2 * s.armyNation(a)))
+        messageBox(m, ds.cstr(GARRISON_HEAD) + nation + ds.cstr(GARRISON_TAIL))
+        val c = s.commander(g)
+        if (c == NONE || s.commanderState(c) != 0) {
+            messageBox(m, s.assignCommander(g, m.rng))
+            trace += "commander ${s.commander(g)} to legion $g"
+        }
+        s.setInfantry(g, s.nativeInfantry(0))
+        s.setCavalry(g, s.nativeCavalry(0))
+        if (battle(0, g, a, "army $a meets the Roman Garrison")) {
+            s.setNativeInfantry(0, s.infantry(g))
+            s.setNativeCavalry(0, s.cavalry(g))
+            s.clearArmy(a)
+        }
+    }
 
     /** `1E98`, step 12 (Task 8). */
     @Suppress("UNUSED_PARAMETER")

@@ -16,7 +16,8 @@ class ForeignArmiesTest {
     private val m = SyntheticMap.machine()
     private val ds = m.ds
     private val s = GameState(ds)
-    private val turn = EndTurn(m, RecordingHooks())
+    private val hooks = RecordingHooks()
+    private val turn = EndTurn(m, hooks)
 
     init {
         listOf(
@@ -234,5 +235,50 @@ class ForeignArmiesTest {
         s.setProvinceStatus(9, 2)
         assertFalse(s.fillArmy(3, 9, 9))
         assertFalse(s.armyActive(3))
+    }
+
+    /** Army 0 marching (`+00` 0) in Italia, alive, the turn's first move; fleets 0..2 off sea 30. */
+    private fun ghostPose() {
+        s.setArmyWanders(0, 0)
+        s.setArmyLoc(0, 0)
+        s.setArmyActive(0, 0xFFFF)
+        for (f in 0 until ROME_FLEETS) s.setFleetLoc(f, 27)
+    }
+
+    /** `4F27(a)` run to its end; no box may wait. */
+    private fun march(a: Int) {
+        var done = false
+        m.start {
+            with(turn) { march(a) }
+            done = true
+        }
+        m.tick()
+        assertTrue(done, "march waited")
+    }
+
+    /**
+     * Q-TURN-06 (slice38/first): `4FE5` writes `+08` 0, dest = `[bp-0Ah]` = the default 0x0FE2 (4066); `4FEE`
+     * `cmp si,1Bh; jb` unsigned → the sea path, `51CA` writes the low byte E2 to `+01`; no battle.
+     */
+    @Test
+    fun Q_TURN_06_ghostFirstMove() {
+        ghostPose()
+        march(0)
+        assertFalse(s.armyActive(0))
+        assertEquals(0xE2, s.armyLoc(0))
+        assertEquals(emptyList(), hooks.calls)
+        assertEquals(listOf("army 0: the ghost, to 4066"), turn.trace)
+    }
+
+    /** The [EndTurn.ghostDest] seam is read: 30 → the sea path, `+01` 30, no fleet there, no hook call. */
+    @Test
+    fun Q_TURN_06_ghostSeam() {
+        ghostPose()
+        turn.ghostDest = 30
+        march(0)
+        assertFalse(s.armyActive(0))
+        assertEquals(30, s.armyLoc(0))
+        assertEquals(emptyList(), hooks.calls)
+        assertEquals(listOf("army 0: the ghost, to 30"), turn.trace)
     }
 }

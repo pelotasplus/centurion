@@ -126,6 +126,11 @@ internal const val EVENT_TEXTS = 0x0F48
 internal const val GAMES_HELD = 0xC100
 internal const val TRIBUTE_TOTAL = 0xC092
 
+/** Battles won (u16, career), the battle's Roman commander (u8) and its enemy army record (`+02..+0D`, `ov2:DF24`). */
+internal const val BATTLES_WON = 0xC0F8
+internal const val BATTLE_COMMANDER = 0xC28C
+internal const val BATTLE_ENEMY = 0xC29A
+
 /** Rank names (pointers), prestige thresholds (s16 ×8, `72E8`), legions allowed by rank (u8: 1 2 3 4 6 8 10 12 12). */
 internal const val RANK_NAMES = 0x5972
 internal const val RANK_THRESHOLDS = 0x594E
