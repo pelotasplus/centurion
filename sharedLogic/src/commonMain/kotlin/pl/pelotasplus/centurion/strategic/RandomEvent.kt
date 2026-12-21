@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.strategic
 
+import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.Rng
 import pl.pelotasplus.centurion.state.cstr
@@ -15,12 +16,21 @@ private const val GOVERNOR_TAIL = 0x0FC3
 private const val DISEASE_HEAD = 0x0F44
 private const val DISEASE_TAIL = 0x0F46
 
+/** Pointers to "Storms rage across Mare Nostrum!!  The\nnavy ", " ships are lost.", "is caught at sea!  ", "rides at anchor but " (`2110..2151`). */
+private const val STORM_HEAD = 0x0F3C
+private const val STORM_TAIL = 0x0F3E
+private const val STORM_AT_SEA_TEXT = 0x0F40
+private const val STORM_AT_ANCHOR_TEXT = 0x0F42
+
+/** `2064`: fleets at locations from 0x22 on ride out the storm. */
+private const val STORM_SEAS_END = 0x22
+
+private const val PERCENT = 100
+
 private const val DEMAND_ODDS_STEP = 5
 private const val DEMAND_ODDS_MAX = 100
 private const val HALF_INCOME = 0x80
 private const val ALL_INCOME = 0x7F
-
-private fun s8(v: Int) = v.toByte().toInt()
 
 /**
  * `21A4`, the games demands. a: no governor's demand → `rand(100) < s8(ED4)` (byte `jge`) sets Rome's show;
@@ -73,6 +83,48 @@ fun GameState.disease(rng: Rng): String? {
     val where = legionLoc(rng.next(0))
     for (k in 0 until LEGION_SLOTS) if (legionLoc(k) == where) setInfantry(k, infantry(k) - infantry(k) / 10)
     val text = ds.cstr(ds.u16(DISEASE_HEAD)) + ds.cstr(ds.u16(PLACE_NAMES + 2 * where)) + ds.cstr(ds.u16(DISEASE_TAIL))
+    ds.strcpy(MESSAGE, text)
+    return text
+}
+
+/**
+ * `205E..2107`, THE STORM: fleets 0..2 alive (`+08` ≠ FF) at a location below 0x22; each kind with ships loses
+ * [stormLoss]; `+09` ≠ FF → the legion is fitted (`3A32`) to what is left, `+0A` = (4·cav + inf, u16) / left
+ * (u16 `div`, byte store; left 0 divides by zero as `boardFleet`). Returns the ships lost (u16).
+ */
+fun GameState.storm(pct: Int): Int {
+    var lost = 0
+    for (f in 0 until ROME_FLEETS) {
+        if (!fleetActive(f) || fleetLoc(f) >= STORM_SEAS_END) continue
+        var left = 0
+        for (t in 0 until SHIP_KINDS) {
+            val n = ships(f, t)
+            if (n == 0) continue
+            val x = stormLoss(n, pct)
+            lost = (lost + x) and 0xFFFF
+            setShips(f, t, n - x)
+            left = (left + n - x) and 0xFFFF
+        }
+        val k = fleetLegion(f)
+        if (k == NONE) continue
+        val fit = fitLegion(k, f)
+        setCavalry(k, fit.cavalry)
+        setInfantry(k, fit.infantry)
+        setMenPerShip(f, ((((fit.cavalry shl 2) + fit.infantry) and 0xFFFF) / left) and 0xFF)
+    }
+    return lost
+}
+
+/** `2089..209E`: x = (n·pct, low word of `mul`) / 100; a loss of 1 becomes 2. */
+internal fun stormLoss(n: Int, pct: Int): Int {
+    val x = ((n * pct) and 0xFFFF) / PERCENT
+    return if (x == 1) 2 else x
+}
+
+/** `2110..2155`: `[0F3C]` + (`[0F40]` event 0, `[0F42]` event 1) + itoa(lost) + `[0F3E]`, into `AC60`. */
+internal fun stormText(ds: DsImage, n: Int, lost: Int): String {
+    val text = ds.cstr(ds.u16(STORM_HEAD)) + ds.cstr(ds.u16(if (n == 0) STORM_AT_SEA_TEXT else STORM_AT_ANCHOR_TEXT)) +
+        lost.toShort().toString() + ds.cstr(ds.u16(STORM_TAIL))
     ds.strcpy(MESSAGE, text)
     return text
 }

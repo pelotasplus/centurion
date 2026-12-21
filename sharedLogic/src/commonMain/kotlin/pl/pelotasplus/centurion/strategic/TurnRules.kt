@@ -12,8 +12,6 @@ private const val CITIZENS = 4
 private const val RANKS = 8
 
 private fun s16(v: Int) = v.toShort().toInt()
-private fun s8(v: Int) = v.toByte().toInt()
-
 /** Steps 1–4, `09CE..0A7A`: popularity, a games demand's unrest, legions rest and refill, Rome's fleets reset. */
 fun GameState.turnStart() {
     popularity = addCapped(popularity, 5, POPULARITY_CAP)

@@ -7,6 +7,7 @@ import pl.pelotasplus.centurion.state.cstr
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * Games demands `21A4`, the event effects `1FB0..2195` and the disease `1F88..205B` on a zeroed DS with the `0F02`
@@ -35,6 +36,8 @@ class RandomEventTest {
         ds.w16(0x0F46, DISEASE_TAIL)
         ds.strcpy(DISEASE_TAIL, ".  You lose every tenth man.")
         repeat(LEGION_SLOTS) { s.setLegionType(it, NONE) }
+        repeat(ROME_FLEETS) { s.setFleetStatus(it, NONE) }
+        listOf(50, 100, 200).forEachIndexed { t, men -> ds.w8(SHIP_MEN + t, men) }
         rng.seed(0x1B0F, 0xE6F9)
     }
 
@@ -187,7 +190,65 @@ class RandomEventTest {
         assertEquals(listOf(100, 100), listOf(SHOW_ODDS, DEMAND_CHANCE).map { ds.u8(it) })
     }
 
+    private fun fleet(f: Int, loc: Int, vararg ships: Int, legion: Int = NONE) {
+        ships.forEachIndexed { t, n -> s.setShips(f, t, n) }
+        s.setFleetLoc(f, loc)
+        s.setFleetStatus(f, 0)
+        s.setFleetLegion(f, legion)
+    }
+
+    /** `2089..2091`: `mul` then `div` of AX only: 4000·19 = 76000 → 10464/100 = 104 (not 760); 6 → 1 → 2; 5 → 0; `2064` loc ≥ 0x22 skipped; `2062` `+08` FF skipped. */
+    @Test
+    fun stormProduct16() {
+        fleet(0, 30, 4000, 6, 5)
+        s.setMenPerShip(0, 7)
+        fleet(1, 0x22, 4000, 0, 0)
+        fleet(2, 30, 4000, 0, 0)
+        s.setFleetStatus(2, NONE)
+        assertEquals(106, s.storm(19))
+        assertEquals(listOf(3896, 4, 5), (0 until 3).map { s.ships(0, it) })
+        assertEquals(7, s.menPerShip(0))
+        assertEquals(listOf(4000, 4000), listOf(1, 2).map { s.ships(it, 0) })
+    }
+
+    /** `20B5..20F5`: legion `+09` refitted (`3A32`): room 8·50 = 400, cav 50 → 200 places, inf 300 → 200; `+0A` = 400/8. */
+    @Test
+    fun stormRefitsLegion() {
+        val g = 4
+        fleet(0, 30, 10, 0, 0, legion = g)
+        s.setLegionType(g, 0)
+        s.setCavalry(g, 50)
+        s.setInfantry(g, 300)
+        assertEquals(2, s.storm(19))
+        assertEquals(8, s.ships(0, 0))
+        assertEquals(200, s.infantry(g))
+        assertEquals(50, s.cavalry(g))
+        assertEquals(50, s.menPerShip(0))
+    }
+
+    /** Q-FLEET-01: pct ≤ 19 (`1F34..1F40`), so a storm never empties a kind. */
+    @Test
+    fun Q_FLEET_01_stormNeverSinks() {
+        for (n in 1..0xFFFF) for (pct in 0..19) assertTrue(stormLoss(n, pct) < n, "n $n pct $pct")
+    }
+
+    /** `2110..2155`: `[0F3C]` + `[0F40]` (event 0) + itoa(lost) + `[0F3E]`, built in `AC60`. */
+    @Test
+    fun stormText() {
+        listOf(
+            "Storms rage across Mare Nostrum!!  The\nnavy ", " ships are lost.", "is caught at sea!  ", "rides at anchor but ",
+        ).forEachIndexed { i, t ->
+            ds.w16(0x0F3C + 2 * i, STORM_TEXTS + 0x40 * i)
+            ds.strcpy(STORM_TEXTS + 0x40 * i, t)
+        }
+        val text = pl.pelotasplus.centurion.strategic.stormText(ds, 0, 104)
+        assertEquals("Storms rage across Mare Nostrum!!  The\nnavy is caught at sea!  104 ships are lost.", text)
+        assertEquals(text, ds.cstr(MESSAGE))
+        assertEquals("Storms rage across Mare Nostrum!!  The\nnavy rides at anchor but 4 ships are lost.", pl.pelotasplus.centurion.strategic.stormText(ds, 1, 4))
+    }
+
     private companion object {
+        const val STORM_TEXTS = 0x7600
         const val NAMES = 0x7000
         const val DISEASE_HEAD = 0x7400
         const val DISEASE_TAIL = 0x7440

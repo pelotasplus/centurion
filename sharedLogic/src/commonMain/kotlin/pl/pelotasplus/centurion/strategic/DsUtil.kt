@@ -2,6 +2,9 @@ package pl.pelotasplus.centurion.strategic
 
 import pl.pelotasplus.centurion.state.DsImage
 
+/** A byte as the original's `cbw` sees it. */
+internal fun s8(v: Int) = v.toByte().toInt()
+
 /** `359B` / `5901` key byte. */
 internal const val KEY = 0xC07F
 

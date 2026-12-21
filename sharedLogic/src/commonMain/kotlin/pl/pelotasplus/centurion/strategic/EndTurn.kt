@@ -39,6 +39,10 @@ private const val NERO = 2
 private const val DISEASE = 3
 private const val FULL_STOP = 0x0ED1
 
+/** `1F34..1F40`: event 0 pct = 10 + rand(10), event 1 rand(10). */
+private const val STORM_BASE = 10
+private const val STORM_SPREAD = 10
+
 /** `4F27`'s DX after a takeover (Q-TURN-07). */
 private const val TAKEOVER_DX = 0xFFFF
 
@@ -320,7 +324,7 @@ class EndTurn(val m: GameMachine, val hooks: StrategicHooks) {
     /**
      * `1E98`, step 12: [demands] and its box; a demand standing (`ED8`/`EDA`) or `rand(100) ≥ 20` → no event. Else
      * n = rand(19) until repeatable (`0F02[3n]` 1) or not yet happened (`EDC[n]` 0); `EDC[n]` = FFFF. Its text in
-     * `AC60`: 0/1 the storm (Task 9: silent until then); 2 Nero's fiddle + `5974[2·rank]`, the next rank's name
+     * `AC60`: 0/1 [storm] (nothing lost → silent, nothing paid) and [stormText]; 2 Nero's fiddle + `5974[2·rank]`, the next rank's name
      * (Q-TURN-04: rank 8 reads past the table) + "."; 3 [disease] (null → silent, nothing paid); else `ptr 0F48[n]`.
      * Then [applyEvent] and the box.
      */
@@ -338,7 +342,12 @@ class EndTurn(val m: GameMachine, val hooks: StrategicHooks) {
         } while (rep != 1 && (rep != 0 || ds.u16(EVENTS_DONE + 2 * n) != 0))
         ds.w16(EVENTS_DONE + 2 * n, 0xFFFF)
         val text = when (n) {
-            STORM_AT_SEA, STORM_AT_ANCHOR -> return
+            STORM_AT_SEA, STORM_AT_ANCHOR -> {
+                val pct = (if (n == STORM_AT_SEA) STORM_BASE else 0) + m.rng.next(STORM_SPREAD)
+                val lost = s.storm(pct)
+                if (lost == 0) return
+                stormText(ds, n, lost)
+            }
             NERO -> (ds.cstr(ds.u16(EVENT_TEXTS + 2 * n)) + ds.ptrStr(RANK_NAMES, s.rank + 1) + ds.cstr(FULL_STOP))
                 .also { ds.strcpy(MESSAGE, it) }
             DISEASE -> s.disease(m.rng) ?: return

@@ -196,19 +196,43 @@ class TurnReplayTest {
     }
 
     /**
-     * The appendix's single vectors but slice21/storm (Task 9): 40 dirs, 41 turns, `Full` and every message; clicks as
-     * `turns.jsonl` where no battle/duel dump exists.
+     * The appendix's single vectors: 41 dirs, 42 turns, `Full` and every message; clicks as `turns.jsonl` where no
+     * battle/duel dump exists.
      */
     @Test
     fun fullSingles() {
-        val singles = TurnTraces.keys.filter { it !in TurnTraces.LIVE && it.first != "slice21/storm" }
-        assertEquals(41, singles.size)
-        assertEquals(40, singles.map { it.first }.distinct().size)
+        val singles = TurnTraces.keys.filter { it !in TurnTraces.LIVE }
+        assertEquals(42, singles.size)
+        assertEquals(41, singles.map { it.first }.distinct().size)
         for ((dir, t) in singles) {
             val r = replayTurn(dir, t, Compare.Full) ?: return
             assertEquals(emptyList(), r.problems, "$dir t$t")
             if (battleDirs(dir, t) + dumps(dir, t, "duel") == 0) assertEquals(liveClicks(dir, t), r.clicks, "$dir t$t clicks")
         }
+    }
+
+    /**
+     * Event 1 with legion 0 aboard Fleet I (slice21/storm, THE STORM): pct 7, 30/20/12 → 28/18/12, infantry 1,900 →
+     * 1,600, `+0A` 96; one box, built in `AC60`.
+     */
+    @Test
+    fun storm() {
+        val text = "Storms rage across Mare Nostrum!!  The\nnavy rides at anchor but 4 ships are lost."
+        val seen = mutableListOf<Int>()
+        val r = replayTurn("slice21/storm", 37, Compare.Full, onWait = { i ->
+            if (i == 0) {
+                assertBox(text)
+                assertEquals(text, ds.cstr(0xAC60))
+            }
+            seen += i
+        }) ?: return
+        val s = GameState(r.ds)
+        assertEquals(listOf(28, 18, 12, 96), (0 until 3).map { s.ships(0, it) } + s.menPerShip(0))
+        assertEquals(1600, s.infantry(0))
+        assertEquals(listOf(0), seen)
+        assertEquals(1, r.clicks)
+        assertEquals(emptyList(), r.problems)
+        assertEquals(listOf("rebels: army 7 in 6", "event 1"), r.trace)
     }
 
     /** Q-TURN-04 (slice34/rank8): event 2 reads `5974[2·rank]` at rank 8, `DS:5984` → the legend line; built in `AC60`. */
