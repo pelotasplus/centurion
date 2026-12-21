@@ -14,15 +14,20 @@ private const val NEGFG = 0x58C2
 private const val SKY_ODDS = 0x58A6
 private const val BG_KIND = 0x588A
 
-/**
- * `708A`/`70BA`: the city banner into the back buffer; Italia (p 0) is ROME.CBM, any other province a sky strip,
- * an optional sky (rand(100) >= `58A6[p]`), its background and foreground. Then [bannerEdge]. The target stays back.
- */
+/** `708A`: [scenery] into the back buffer; the target stays back. */
 fun banner(m: GameMachine, p: Int) {
+    m.gfx.targetBack()
+    scenery(m, p)
+}
+
+/**
+ * `70BA`: into the current target, Italia (p 0) is ROME.CBM, any other province a sky strip, an optional sky
+ * (rand(100) >= `58A6[p]`), its background and foreground. Then [bannerEdge] (`71B1`), on every path.
+ */
+fun scenery(m: GameMachine, p: Int) {
     val ds = m.ds
     val gfx = m.gfx
     fun draw(at: Int, y: Int) = gfx.sprite(CbmDecoder.decode(m.strategic.mnego(ds.cstr(at)), m.tables), 0, y)
-    gfx.targetBack()
     if (p == 0) {
         draw(ROME, 0)
     } else {

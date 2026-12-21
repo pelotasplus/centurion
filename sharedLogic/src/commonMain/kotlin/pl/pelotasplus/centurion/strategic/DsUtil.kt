@@ -220,3 +220,30 @@ internal const val EMPTY_TEXT = 0x3E02
 
 /** Erase colour of `7CB2`'s prompt (u16, set to 0x10C by `ov1:B18A`). */
 internal const val PROMPT_ERASE = 0x6348
+
+/**
+ * MNEGO names (`6570`): "textA.lzw" (letter at +4), "leaderA.cbm" (letter at +6), "scout.lzw", and the sprite-set
+ * prefixes "love1", "love2", "tab".
+ */
+internal const val TEXT_NAME = 0x4EE4
+internal const val LEADER_NAME = 0x4EEE
+internal const val SCOUT_NAME = 0x5EA1
+internal const val LOVE1_NAME = 0x4ED4
+internal const val LOVE2_NAME = 0x4EDA
+internal const val TAB_NAME = 0x4EE0
+
+/**
+ * Scouts' report (`7B56`): "The wealth of ", " is ", ", the army is ", " and the soldiers are known for their ";
+ * ", the leader of ", ", offers a greeting:".
+ */
+internal const val SCOUT_WEALTH = 0x5EAB
+internal const val SCOUT_IS = 0x5EBA
+internal const val SCOUT_ARMY = 0x5EBF
+internal const val SCOUT_COURAGE = 0x5ECE
+internal const val LEADER_OF = 0x5EF5
+internal const val GREETING = 0x5F06
+
+/** Scouts' words (pointers ×4 each, read past the end unchecked): wealth, army, courage. */
+internal const val WEALTH_WORDS = 0x5F52
+internal const val ARMY_WORDS = 0x5F5A
+internal const val COURAGE_WORDS = 0x5F62
