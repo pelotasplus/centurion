@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.strategic
 
+import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.cstr
@@ -21,6 +22,9 @@ private const val POPULAR = 75
 /** "The Marauding Army of " and "\nMeets the Roman Garrison" (`508D`, `50B0`). */
 private const val GARRISON_HEAD = 0x3D9D
 private const val GARRISON_TAIL = 0x3DB4
+
+/** "Your fleet has\nnowhere to retreat\nand is destroyed!" (`52F4`). */
+private const val NOWHERE_TO_RETREAT = 0x3DCE
 
 /** `4C27`: the turn the foreign armies start (`cmp [634Ch],5; jnb`). */
 private const val ARMIES_FROM = 5
@@ -214,10 +218,53 @@ class EndTurn(val m: GameMachine, val hooks: StrategicHooks) {
         trace += "army $a takes province $dest"
     }
 
-    /** `51C5`, an army onto a sea (Task 7): `+01` = dest's low byte; DX 0 (the `imul` at `51E6`). */
-    internal suspend fun GameScheduler.atSea(a: Int, dest: Int) {
-        s.setArmyLoc(a, dest and 0xFF)
+    /**
+     * `51C5..523A`, an army onto a sea: `+01` = [sea]'s low byte. Fleets 0..2 in order, each starting with DX 0
+     * (`51E6` imul): alive and `+06` (zero-extended, `51F4`) = [sea] → the `4BAC` box (`ptr 1100[f]`), `531F`,
+     * `B0C2(6, f)` ([StrategicHooks.seaDuel]): bit 2 sinks the army, stop; 0 (refused) leaves B0C2's DX
+     * ([refusedDx], else 1 with a mouse, 0 without: slices 45, 49), 1 and 4 leave 0; 4 → [retreat].
+     */
+    internal suspend fun GameScheduler.atSea(a: Int, sea: Int) {
+        val ds = m.ds
+        s.setArmyLoc(a, sea and 0xFF)
+        lastDest = sea
+        for (f in 0 until ROME_FLEETS) {
+            dx = 0
+            if (!s.fleetActive(f) || s.fleetLoc(f) != sea) continue
+            messageBox(m, armyBox(m, a, sea, 0, ds.u16(FLEET_NAMES + 2 * f)))
+            s.marauders(a, m.rng)
+            val r = with(hooks) { seaDuel(m, f, GameState.MARAUDERS) }
+            trace += "army $a meets fleet $f at sea $sea: outcome $r"
+            if (r and 2 != 0) return
+            dx = if (r == 0) refusedDx ?: (if (ds.u16(MouseDriver.PRESENT) != 0) 1 else 0) else 0
+            if (r and 4 != 0) retreat(f)
+        }
+    }
+
+    /**
+     * `5244(f)`, the forced retreat: w = `3D55[+06]`; the first `50EC` neighbour that is not FF, is a sea (≥ 27,
+     * `5288`), weighs ≤ w (`ja`) and holds no navy 3..5 alive → `+06`, and the legion at `+09` (≠ FF, no type check)
+     * gets `+0C`. None: `59D4(3DCE)`, `+08` FF (ships kept), the legion aboard disbanded (`4816`); DX 0.
+     */
+    internal suspend fun GameScheduler.retreat(f: Int) {
+        val ds = m.ds
+        val w = ds.u8(SEA_WEIGHTS + s.fleetLoc(f))
+        val x = neighbours(ds, s.fleetLoc(f)).firstOrNull { n ->
+            n != NONE && n >= GameState.PROVINCE_COUNT && ds.u8(SEA_WEIGHTS + n) <= w &&
+                NAVIES.none { s.fleetLoc(it) == n && s.fleetActive(it) }
+        }
+        val g = s.fleetLegion(f)
+        if (x != null) {
+            s.setFleetLoc(f, x)
+            if (g != NONE) s.setLegionLoc(g, x)
+            trace += "fleet $f retreats to $x"
+            return
+        }
+        messageBox(m, ds.cstr(NOWHERE_TO_RETREAT))
+        s.setFleetStatus(f, NONE)
+        if (g != NONE) s.disbandLegion(g)
         dx = 0
+        trace += "fleet $f has nowhere to retreat"
     }
 
     /** Province `+1E` or sea `3D55[x]` (`4F8F`, `4F97`). */

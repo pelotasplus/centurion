@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.jvm
 
+import pl.pelotasplus.centurion.state.GameState
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,8 +14,10 @@ class TurnReplayTest {
     private val armies: (String) -> Boolean = { it != "show" && it != "governor" && !it.startsWith("event ") }
 
     /** The `tNNN-battleK` dumps turn.py chains for [dir] turn [t]. */
-    private fun battleDirs(dir: String, t: Int): Int =
-        File(TestData.reDirOrSkip()!!, "captures/$dir").list()!!.count { it.startsWith("t%03d-battle".format(t)) }
+    private fun battleDirs(dir: String, t: Int): Int = dumps(dir, t, "battle")
+
+    private fun dumps(dir: String, t: Int, kind: String): Int =
+        File(TestData.reDirOrSkip()!!, "captures/$dir").list()!!.count { it.startsWith("t%03d-$kind".format(t)) }
 
     /** The 29 live turns with no event, takeover or army battle: steps 1–5 and 7–11 (economy fields) equal. */
     @Test
@@ -131,5 +134,34 @@ class TurnReplayTest {
         assertEquals(listOf(0, 1), seen.take(2))
         assertEquals(emptyList(), r.problems)
         assertEquals(1, r.battles)
+    }
+
+    /**
+     * Armies at sea (`51C5`, `5244`): the sea single vectors, each duel's entry equal (`duelK` problems), state (no
+     * events) and trace equal, duels as the dumps. NoEvents covers navies 3..5 (`541F`), legion `+0C/+0D` and the
+     * commanders (`4816`) the Economy mask omits; 21/cross2 and 44/disband disband a legion aboard. Refused duels
+     * take their DX from args.json (48/low 138, 48/top 2, 49/keys 0; slice45 1); 45/refused-interrupted reads stale slot 3.
+     */
+    @Test
+    fun seaDuels() {
+        val dirs = listOf(
+            "slice21/cross", "slice21/cross2", "slice22/cross-lost", "slice22/cross-won", "slice30/two", "slice37/ghost",
+            "slice42/duel-army0", "slice42/duel-army10", "slice42/duel-stale", "slice43/nowhere", "slice43/retreat",
+            "slice44/disband", "slice45/refused", "slice45/refused-interrupted", "slice48/low", "slice48/top", "slice49/keys",
+        )
+        val aboard = (0 until 12).flatMap { k -> listOf(0x0C, 0x0D, 0x10).map { GameState.LEGIONS + 20 * k + it } } +
+            (GameState.COMMANDERS until GameState.COMMANDERS + 6 * GameState.COMMANDER_COUNT)
+        val navies = (3..5).flatMap { f -> (0 until 12).map { GameState.FLEETS + 12 * f + it } }
+        var duels = 0
+        for (dir in dirs) {
+            val r = replayTurn(dir, 37, Compare.NoEvents, keep = armies) ?: return
+            assertTrue(turnAddresses(r.ds).containsAll(aboard + navies), dir)
+            assertEquals(emptyList(), r.problems, dir)
+            assertEquals(dumps(dir, 37, "duel"), r.duels, dir)
+            assertEquals(battleDirs(dir, 37), r.battles, dir)
+            assertTrue(r.trace.any { " meets fleet " in it }, dir)
+            duels += r.duels
+        }
+        assertEquals(19, duels)
     }
 }

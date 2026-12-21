@@ -1,8 +1,12 @@
 package pl.pelotasplus.centurion.strategic
 
 import pl.pelotasplus.centurion.audio.MusicSink
+import pl.pelotasplus.centurion.input.GameAction
+import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.state.GameState
+import pl.pelotasplus.centurion.timing.GameScheduler
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -317,5 +321,201 @@ class ForeignArmiesTest {
         assertEquals(0, turn.dx)
         assertEquals(emptyList(), hooks.calls)
         assertEquals(listOf("army 0 meets legion 3 in 7: won, the army has ended (DFAA)"), turn.trace)
+    }
+
+    /**
+     * 51F4..51FA: the fleet's `+06` byte is zero-extended and compared with the 16-bit dest, so the first-move ghost's
+     * 4066 (0x0FE2) never meets a fleet on sea 0xE2 (an 8-bit compare would); with the seam at 30 fleet 2 there fights.
+     */
+    @Test
+    fun Q_TURN_06_ghostSeaFleet() {
+        ghostPose()
+        SyntheticMap.fleet(ds, 2, 0xE2)
+        march(0)
+        assertEquals(emptyList(), hooks.calls)
+        assertEquals(listOf("army 0: the ghost, to 4066"), turn.trace)
+
+        val other = ForeignArmiesTest()
+        other.ghostPose()
+        SyntheticMap.fleet(other.ds, 2, 30)
+        other.turn.ghostDest = 30
+        other.drive(clicks = 1) { other.turn.run { march(0) } }
+        assertEquals(listOf("seaDuel(2,6)"), other.hooks.calls)
+    }
+
+    /** Runs [block] to its end, dismissing each `59D4` box with a key (else a click); exactly [clicks] boxes. */
+    private fun drive(clicks: Int, key: Boolean = false, block: suspend GameScheduler.() -> Unit) {
+        var done = false
+        m.start {
+            block()
+            done = true
+        }
+        m.tick()
+        var n = 0
+        while (!done) {
+            assertTrue(n++ < 10, "stalled after ${n - 1} boxes")
+            if (key) {
+                m.post(GameAction.Char('x'.code))
+                repeat(3) { m.tick() }
+            } else {
+                m.post(GameAction.PointerMove(160, 100))
+                m.post(GameAction.PointerButton(1, true))
+                m.tick()
+                m.post(GameAction.PointerButton(1, false))
+                repeat(3) { m.tick() }
+            }
+        }
+        assertEquals(clicks, n, "boxes")
+    }
+
+    /** Sea 30's `50EC` row [row] (FF-padded) and `3D55` weights. */
+    private fun seaRow(row: List<Int>, weights: Map<Int, Int>) {
+        for (i in 0 until 8) ds.w8(NEIGHBOURS + 8 * 30 + i, row.getOrElse(i) { NONE })
+        for ((x, w) in weights) ds.w8(SEA_WEIGHTS + x, w)
+    }
+
+    /** `5244`: 29 (weight 2 ≤ 2) holds navy 3 alive → skipped; 31 (1) taken; legion 1 (type FF: no check) follows. */
+    @Test
+    fun retreatSkipsNavy() {
+        seaRow(listOf(29, 31), mapOf(30 to 2, 29 to 2, 31 to 1))
+        SyntheticMap.fleet(ds, 0, 30)
+        s.setFleetLegion(0, 1)
+        SyntheticMap.fleet(ds, 3, 29)
+        turn.dx = 0x1234
+        drive(clicks = 0) { turn.run { retreat(0) } }
+        assertEquals(31, s.fleetLoc(0))
+        assertEquals(31, s.legionLoc(1))
+        assertEquals(NONE, s.legionType(1))
+        assertEquals(0x1234, turn.dx)
+        assertEquals(listOf("fleet 0 retreats to 31"), turn.trace)
+    }
+
+    /** `5284..5297`: land 5 (< 27), 32 (weight 3 > 2) skipped; 29 of equal weight taken, navy 4 there dead (`+08` FF). */
+    @Test
+    fun retreatEqualWeight() {
+        seaRow(listOf(5, 32, 29, 31), mapOf(30 to 2, 32 to 3, 29 to 2, 31 to 1))
+        SyntheticMap.fleet(ds, 0, 30)
+        s.setFleetLegion(0, NONE)
+        s.setFleetLoc(4, 29)
+        drive(clicks = 0) { turn.run { retreat(0) } }
+        assertEquals(29, s.fleetLoc(0))
+        assertEquals(listOf("fleet 0 retreats to 29"), turn.trace)
+    }
+
+    private val nowhere = "Your fleet has\nnowhere to retreat\nand is destroyed!"
+
+    /** `52F4..5314`: `59D4(3DCE)`; `+08` FF, ships kept, legion 1 aboard disbanded (`4816`: commander 3 freed); DX 0. */
+    @Test
+    fun retreatNowhere() {
+        nowhere.forEachIndexed { i, c -> ds.w8(0x3DCE + i, c.code) }
+        ds.w8(0x3DCE + nowhere.length, 0)
+        seaRow(listOf(5, 32, 29), mapOf(30 to 2, 32 to 3, 29 to 2))
+        SyntheticMap.fleet(ds, 3, 29)
+        SyntheticMap.fleet(ds, 0, 30)
+        listOf(5, 6, 7).forEachIndexed { k, n -> s.setShips(0, k, n) }
+        s.setFleetLegion(0, 1)
+        s.setLegionType(1, 0)
+        s.setLegionLoc(1, 30)
+        s.setCommander(1, 3)
+        s.setCommanderState(3, 0)
+        turn.dx = 0x1234
+        val twin = SyntheticMap.machine()
+        twin.start { messageBox(twin, nowhere) }
+        twin.tick()
+        m.start { turn.run { retreat(0) } }
+        m.tick()
+        assertContentEquals(twin.display.screen.pixels, m.display.screen.pixels)
+        m.post(GameAction.PointerMove(160, 100))
+        m.post(GameAction.PointerButton(1, true))
+        m.tick()
+        m.post(GameAction.PointerButton(1, false))
+        repeat(3) { m.tick() }
+        assertEquals(NONE, s.fleetStatus(0))
+        assertEquals(30, s.fleetLoc(0))
+        assertEquals(listOf(5, 6, 7), (0 until 3).map { s.ships(0, it) })
+        assertEquals(NONE, s.legionType(1))
+        assertEquals(NONE, s.legionLoc(1))
+        assertEquals(1, s.commanderState(3))
+        assertEquals(0, turn.dx)
+        assertEquals(listOf("fleet 0 has nowhere to retreat"), turn.trace)
+    }
+
+    private val q = 7
+    private val p = 9
+
+    /**
+     * Turn 5; only provinces [q] and [p] Rome's. [q]: rate 4 (unrest 60 + 20 = 80, awe 0, loyalty 1 after step 5) with
+     * legion 2 → revolt. Army 0 marching at 12 (rows: 14 weight 9, sea 30 weight 2; 12 weighs 5) → sea 30, fleet 2
+     * alive there, fleets 0, 1 at 31. Army 1 marching at 13 (9 weight 1, 15 weight 8) onto [p] with legion 4.
+     */
+    private fun defaultHooksPose(mouse: Int) {
+        ds.w16(MouseDriver.PRESENT, mouse)
+        s.turn = 5
+        m.rng.seed(0x1B0F, 0xE6F9)
+        for (x in listOf(q, p)) {
+            s.setProvinceStatus(x, 1)
+            ds.w16(GameState.PROVINCES + 32 * x + 0x0A, 1000)
+            s.setManpower(x, 500)
+        }
+        s.setUnrest(q, 60)
+        s.setTributeRate(q, 4)
+        ds.w8(GameState.PROVINCES + 32 * q + 0x17, 4)
+        ds.w8(GameState.PROVINCES + 32 * p + 0x11, 50)
+        for ((x, w) in listOf(12 to 5, 13 to 5, 14 to 9, 15 to 8, p to 1)) ds.w8(GameState.PROVINCES + 32 * x + 0x1E, w)
+        ds.w8(SEA_WEIGHTS + 30, 2)
+        for ((x, row) in listOf(12 to listOf(14, 30), 13 to listOf(15, p))) {
+            for (i in 0 until 8) ds.w8(NEIGHBOURS + 8 * x + i, row.getOrElse(i) { NONE })
+        }
+        for ((k, loc) in listOf(2 to q, 4 to p)) {
+            s.setLegionType(k, 0)
+            s.setLegionLoc(k, loc)
+            s.setCommander(k, k)
+        }
+        for ((a, loc) in listOf(0 to 12, 1 to 13)) {
+            s.setArmyActive(a, 0xFFFF)
+            s.setArmyWanders(a, 0)
+            s.setArmyLoc(a, loc)
+            s.setArmyNation(a, 1)
+            s.setArmyInfantry(a, 1000)
+        }
+        SyntheticMap.fleet(ds, 0, 31)
+        SyntheticMap.fleet(ds, 1, 31)
+        SyntheticMap.fleet(ds, 2, 30)
+    }
+
+    /**
+     * Review Focus "default hooks": `landBattle` false, `seaDuel` 0 through a whole End Turn — the revolt loses [q],
+     * the refused duel leaves fleet 2 on 30, army 1 takes [p]; every box dismissed by a click.
+     */
+    @Test
+    fun defaultHooksTurn() {
+        defaultHooksPose(0xFFFF)
+        drive(clicks = 4) { turn.run { play() } }
+        assertEquals(listOf("landBattle($q,2,255)", "seaDuel(2,6)", "landBattle($p,4,1)"), hooks.calls)
+        assertEquals(0, s.provinceStatus(q))
+        assertEquals(0, s.provinceStatus(p))
+        assertEquals(30, s.fleetLoc(2))
+        assertEquals(0, s.fleetStatus(2))
+        assertEquals(30, s.armyLoc(0))
+        assertEquals(p, s.armyLoc(1))
+        assertEquals(6, s.turn)
+        assertTrue("army 0 meets fleet 2 at sea 30: outcome 0" in turn.trace)
+        assertTrue("army 1 takes province $p" in turn.trace)
+    }
+
+    /** `5224`: a refused duel (0) with fleet 2, the last iteration, leaves B0C2's DX: 1 with a mouse (slice45), 0 without (slice49). */
+    @Test
+    fun atSeaRefusedDx() {
+        for ((mouse, dx) in listOf(0xFFFF to 1, 0 to 0)) {
+            val t = ForeignArmiesTest()
+            t.defaultHooksPose(mouse)
+            t.turn.dx = 0x1234
+            t.drive(clicks = 1, key = true) { t.turn.run { atSea(0, 30) } }
+            assertEquals(dx, t.turn.dx, "00BA $mouse")
+            assertEquals(30, t.s.armyLoc(0))
+            assertEquals(30, t.turn.lastDest)
+            assertEquals(listOf("seaDuel(2,6)"), t.hooks.calls)
+            assertEquals(listOf("army 0 meets fleet 2 at sea 30: outcome 0"), t.turn.trace)
+        }
     }
 }
