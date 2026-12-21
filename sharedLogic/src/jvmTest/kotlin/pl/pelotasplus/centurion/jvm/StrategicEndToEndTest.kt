@@ -20,9 +20,12 @@ import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.OvlDgroup
 import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.cstr
+import pl.pelotasplus.centurion.strategic.END_TURN_RECT
 import pl.pelotasplus.centurion.strategic.GameHooks
+import pl.pelotasplus.centurion.strategic.LEGION_SLOTS
 import pl.pelotasplus.centurion.strategic.MenuDesc
 import pl.pelotasplus.centurion.strategic.MapOutcome
+import pl.pelotasplus.centurion.strategic.NONE
 import pl.pelotasplus.centurion.strategic.RecordingHooks
 import pl.pelotasplus.centurion.strategic.StrategicHooks
 import pl.pelotasplus.centurion.strategic.anchor
@@ -34,6 +37,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * Boot to the strategic map and through it, input only via `post` → `tick` (runReplay). Seed 4, Confirm at tick 100,
@@ -173,6 +177,7 @@ class StrategicEndToEndTest {
         fun key(a: GameAction) = apply { log += t to a; t += 3 }
         fun char(c: Char) = key(GameAction.Char(c.code))
         fun esc() = key(GameAction.Cancel)
+        fun wait(n: Int) = apply { t += n }
         fun click(x: Int, y: Int, button: Int = 1) = apply {
             log += t to GameAction.PointerMove(x, y)
             log += t to GameAction.PointerButton(button, true)
@@ -335,6 +340,158 @@ class StrategicEndToEndTest {
         )
         assertEquals(m.snapshot(), b.m.snapshot())
         assertEquals(a.songs, b.songs)
+    }
+
+    private fun DsImage.dword(at: Int) = u16(at).toLong() or (u16(at + 2).toLong() shl 16)
+
+    /** `captures/[path]`'s state (`copyState`) and Rome's garrison, poked at the handoff, so `showMap` draws it. */
+    private fun turnFrom(path: String): ((GameMachine) -> Unit)? {
+        val before = capture(path) ?: return null
+        return { m ->
+            m.ds.copyState(before)
+            GARRISON_RANGE.let { (at, n) -> before.bytes.copyInto(m.ds.bytes, at, at, at + n) }
+        }
+    }
+
+    /** End Turn by 'E' from slice10/turns t076-before: one box (the games demand, "show"), one click. */
+    private fun endTurnKey(dir: File, poke: (GameMachine) -> Unit, click: Boolean = true): Pair<Run, TurnHooks> {
+        val s = Script().char('E').wait(20)
+        if (click) s.click(160, 100).wait(20)
+        val hooks = TurnHooks()
+        return replay(dir, BOOT + s.log, s.t, hooks = hooks, poke = poke) to hooks
+    }
+
+    /**
+     * slice10/turns t076 from the map: 'E' -> `09BA` (turn 76 -> 77); step 12 shows the games demand (`turn.py`
+     * "show"), one click; then `1D8A` shows the pointer and MAIN waits again. The turn state equals t076-after.bin.
+     */
+    @Test
+    fun endTurnKey() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val poke = turnFrom("slice10/turns/t076-before.bin") ?: return
+        val after = capture("slice10/turns/t076-after.bin") ?: return
+        val (waiting, w) = endTurnKey(dir, poke, click = false)
+        assertEquals(emptyList(), w.turns.single().trace)
+        assertFalse(waiting.m.cursor.visible)
+        waiting.m.assertBox("The people of Rome are bored.\nThe citizens demand a gladiator show.")
+        val (r, hooks) = endTurnKey(dir, poke)
+        assertNull(r.outcome)
+        assertEquals(InputContext.StrategicMap, r.m.context)
+        assertTrue(r.m.cursor.visible)
+        assertEquals(listOf("show"), hooks.turns.single().trace)
+        assertEquals(emptyList(), r.m.ds.turnEquals(after))
+        assertEquals(emptyList(), hooks.calls)
+    }
+
+    /** [endTurnKey] twice: equal DS and screen; both reached step 12. */
+    @Test
+    fun endTurnDeterministic() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val poke = turnFrom("slice10/turns/t076-before.bin") ?: return
+        val (a, ha) = endTurnKey(dir, poke)
+        val (b, hb) = endTurnKey(dir, poke)
+        assertEquals(listOf("show"), ha.turns.single().trace)
+        assertEquals(listOf("show"), hb.turns.single().trace)
+        assertContentEquals(a.m.ds.bytes, b.m.ds.bytes)
+        assertContentEquals(a.m.display.screen.pixels, b.m.display.screen.pixels)
+        assertEquals(a.m.snapshot(), b.m.snapshot())
+    }
+
+    /**
+     * slice34/rank8 t037 from the map, End Turn clicked (`END_TURN_RECT`): event 2, Nero's fiddle with Q-TURN-04's
+     * out-of-bounds rank name, one click; MAIN sees rank 8 (`099E`) -> `victory`: the career box and the known-world
+     * box (one click each, built in `AC60`), the parade hook, the credits (a key ends the pages, then the ides page).
+     */
+    @Test
+    fun rank8Victory() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val poke = turnFrom("slice34/rank8/t037-before.bin") ?: return
+        val nero = "You discover Nero's fiddle in a junk shop\nand donate it to a museum.  The publicity\n" +
+            "will help you reach    Upon reaching manhood, the twins founded Rome on the banks\n."
+        val known = "The known world lies at your feet."
+        fun run(s: Script): Pair<Run, ScriptedHooks> = ScriptedHooks().let { replay(dir, BOOT + s.log, s.t, hooks = it, poke = poke) to it }
+        val ds0 = run(Script()).first.m.ds
+        val s = Script().click(
+            (ds0.s16(END_TURN_RECT) + ds0.s16(END_TURN_RECT + 4)) / 2,
+            (ds0.s16(END_TURN_RECT + 2) + ds0.s16(END_TURN_RECT + 6)) / 2,
+        ).wait(20)
+        run(s).first.m.let { m ->
+            m.assertBox(nero)
+            assertEquals(8, m.ds.u8(0x5971))
+        }
+        s.click(160, 100).wait(20)
+        run(s).let { (r, hooks) ->
+            assertTrue(r.m.ds.cstr(0xAC60).startsWith("THE MAKING OF A CONQUEROR\n"), r.m.ds.cstr(0xAC60))
+            assertFalse(r.m.cursor.visible)
+            assertEquals(emptyList(), hooks.calls)
+            assertNull(r.outcome)
+        }
+        s.click(160, 100).wait(20)
+        run(s).let { (r, hooks) ->
+            assertTrue(r.m.ds.cstr(0xAC60).startsWith(known), r.m.ds.cstr(0xAC60))
+            assertEquals(emptyList(), hooks.calls)
+        }
+        s.click(160, 100).wait(20)
+        run(s).let { (r, hooks) ->
+            assertEquals(listOf("parade"), hooks.calls)
+            assertNull(r.outcome)
+        }
+        s.char(' ').wait(0x168 + 10)
+        val (r, hooks) = run(s)
+        assertEquals(BootOutcome.GameOver(MapOutcome.Victory), r.outcome)
+        assertEquals(listOf("parade"), hooks.calls)
+    }
+
+    /**
+     * Map-new, turn 3 (no foreign armies, no step 12), Italia the only Roman province (status 4, unrest 50, awe 0,
+     * rate 0, no legion), popularity 0, prestige 0. 'E': popularity 5, Italia rate 0 -> unrest 40, loyalty 0 ->
+     * 1 (clamp), 40 > 1 -> revolt (`0D13`): no legion, so "Rebellious citizens in Italia…"; popularity (1·5·25)/100
+     * = 1, prestige 0 (floored). Steps 9–11 still run: turn 4, treasury unchanged (no income), `C092` += 108. MAIN
+     * then shows the loss box `DS:017F` and returns Fallen. Two clicks.
+     */
+    @Test
+    fun fallenAfterEndTurn() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val poke: (GameMachine) -> Unit = { m ->
+            val st = GameState(m.ds)
+            st.turn = 3
+            for (p in 1 until GameState.PROVINCE_COUNT) st.setProvinceStatus(p, 0)
+            st.setProvinceStatus(0, 4)
+            st.setUnrest(0, 50)
+            m.ds.w8(GameState.PROVINCES + 0x11, 0)
+            st.setTributeRate(0, 0)
+            for (k in 0 until LEGION_SLOTS) if (st.legionLoc(k) == 0) { st.setLegionType(k, NONE); st.setLegionLoc(k, NONE) }
+            st.popularity = 0
+            st.prestige = 0
+        }
+        val lost = "Rebellious citizens in Italia\nthrow off the Roman yoke!\nYou have lost a province."
+        val s = Script().char('E').wait(20)
+        TurnHooks().let { h ->
+            val r = replay(dir, BOOT + s.log, s.t, hooks = h, poke = poke)
+            r.m.assertBox(lost)
+            assertNull(r.outcome)
+        }
+        s.click(160, 100).wait(20)
+        val (treasury, c092) = replay(dir, BOOT, MAP, hooks = TurnHooks(), poke = poke).m.ds.let { GameState(it).treasury to it.dword(0xC092) }
+        TurnHooks().let { h ->
+            val r = replay(dir, BOOT + s.log, s.t, hooks = h, poke = poke)
+            r.m.assertBox(r.m.ds.cstr(0x017F))
+            assertNull(r.outcome)
+            assertEquals(listOf("revolt: province 0 lost"), h.turns.single().trace)
+        }
+        s.click(160, 100).wait(20)
+        val h = TurnHooks()
+        val r = replay(dir, BOOT + s.log, s.t, hooks = h, poke = poke)
+        val st = GameState(r.m.ds)
+        assertEquals(BootOutcome.GameOver(MapOutcome.Fallen), r.outcome)
+        assertEquals(listOf("revolt: province 0 lost"), h.turns.single().trace)
+        assertEquals(0, st.provinceStatus(0))
+        assertEquals(1, st.popularity)
+        assertEquals(0, st.prestige)
+        assertEquals(4, st.turn)
+        assertEquals(treasury, st.treasury)
+        assertEquals(c092 + 108, r.m.ds.dword(0xC092))
+        assertEquals(emptyList(), h.calls)
     }
 
     private companion object {

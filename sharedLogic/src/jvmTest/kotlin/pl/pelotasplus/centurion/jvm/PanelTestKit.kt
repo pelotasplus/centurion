@@ -8,6 +8,7 @@ import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.cstr
+import pl.pelotasplus.centurion.strategic.EndTurn
 import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.StrategicHooks
 import pl.pelotasplus.centurion.strategic.anchor
@@ -54,6 +55,16 @@ internal open class ScriptedHooks(
 
     override suspend fun GameScheduler.parade(m: GameMachine) {
         calls += "parade"
+    }
+}
+
+/** [ScriptedHooks] whose End Turn keeps its [EndTurn] in [turns] (for the trace; `GameHooks.endTurn` drops it). */
+internal class TurnHooks : ScriptedHooks() {
+    val turns = mutableListOf<EndTurn>()
+    override suspend fun GameScheduler.endTurn(m: GameMachine) {
+        val t = EndTurn(m, this@TurnHooks)
+        turns += t
+        with(t) { play() }
     }
 }
 
