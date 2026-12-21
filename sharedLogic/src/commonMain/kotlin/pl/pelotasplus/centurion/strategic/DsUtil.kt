@@ -110,7 +110,7 @@ internal const val ROME_FLEETS = 3
 internal val NAVIES = 3..5
 internal const val SHIP_KINDS = 3
 
-/** Games demand: show chance (u8), % chance a governor demands games (s8), the asking province (u8), Rome's demand flag (u16), the governor's demand flag (u16). */
+/** Games demand: show chance (s8, chani L1654/L1658), % chance a governor demands games (s8), the asking province (u8), Rome's demand flag (u16), the governor's demand flag (u16). */
 internal const val SHOW_ODDS = 0x0ED4
 internal const val DEMAND_CHANCE = 0x0ED5
 internal const val DEMAND_PROVINCE = 0x0ED6
@@ -126,7 +126,7 @@ internal const val EVENT_TEXTS = 0x0F48
 internal const val GAMES_HELD = 0xC100
 internal const val TRIBUTE_TOTAL = 0xC092
 
-/** Rank names (pointers), prestige thresholds (u8 ×8), legions allowed by rank (u8: 1 2 3 4 6 8 10 12 12). */
+/** Rank names (pointers), prestige thresholds (s16 ×8, `72E8`), legions allowed by rank (u8: 1 2 3 4 6 8 10 12 12). */
 internal const val RANK_NAMES = 0x5972
 internal const val RANK_THRESHOLDS = 0x594E
 internal const val LEGION_LIMIT = 0x595E
