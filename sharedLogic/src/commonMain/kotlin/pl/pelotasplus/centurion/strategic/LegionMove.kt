@@ -176,9 +176,7 @@ suspend fun GameScheduler.enterProvince(m: GameMachine, p: Int, k: Int, hooks: S
     messageBox(m, joined(ds, numeral, REVOLT_TEXT, 4))
     val r = if (with(hooks) { landBattle(m, p, k, 0xFF) }) 0xFFFF else 0
     if (r != 0) {
-        s.setProvinceStatus(p, 1)
-        s.setTurnsInStatus(p, 0)
-        s.setTributeRate(p, ds.u8(GameState.TRIBUTE_POLICY))
+        s.occupy(p)
         s.recallNavies(p)
     }
     return r

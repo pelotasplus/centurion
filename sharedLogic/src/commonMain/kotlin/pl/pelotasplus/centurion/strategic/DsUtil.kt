@@ -172,3 +172,37 @@ internal fun DsImage.strcpy(at: Int, s: CharSequence) {
 
 /** C `toupper` (`9DDC`; ctype `DS:A435` bit 2 is set for 'a'..'z' only). */
 internal fun toUpper(c: Int) = if (c in 0x61..0x7A) c - 0x20 else c
+
+/**
+ * Negotiation tables by province (`602E`): rank and popularity to be heard, highest tribute accepted (u8 ×27); option
+ * and matrix tables (u16 ×27); matrix row (u8 ×27).
+ */
+internal const val NEGO_RANK = 0x4092
+internal const val NEGO_POPULARITY = 0x40AE
+internal const val NEGO_ACCEPT = 0x40CA
+internal const val NEGO_OPTIONS = 0x42EC
+internal const val NEGO_MATRIX = 0x455A
+internal const val NEGO_ROW = 0x4322
+
+/** By option code (u8 ×62): action, matrix column; the player's line (u16 ×62, `61DD`). */
+internal const val NEGO_ACTIONS = 0x40E6
+internal const val NEGO_COLUMNS = 0x4124
+internal const val NEGO_LINES = 0x4C92
+
+/** By action: label pointer (u16 ×17), hotkey (u8 ×17). */
+internal const val NEGO_LABELS = 0x4028
+internal const val NEGO_HOTKEYS = 0x404A
+
+/** The talk menu (count byte at `+0x0E` = `408E`) and its 3 items of 12 bytes. */
+internal const val NEGO_MENU = 0x4080
+internal const val NEGO_ITEMS = 0x405C
+
+/** Leader names by province (u16 ×27). */
+internal const val LEADER_NAMES = 0x5F1C
+
+/** Career alliances (u16, `6251`). */
+internal const val ALLIANCES = 0xC106
+
+/** Option code that cuts the menu to two items (`6122`); first tribute action, Low (`61FB`). */
+internal const val TWO_ITEMS = 0x3D
+internal const val LOW = 14

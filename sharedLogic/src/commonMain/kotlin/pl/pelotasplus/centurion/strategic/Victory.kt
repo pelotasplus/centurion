@@ -17,12 +17,11 @@ private const val SHIPS_LOST = 0xC08E
 private const val BETS = 0xC096
 private const val PLUNDER = 0xC09A
 
-/** Career words after [BATTLES_WON]: fleet battles, fleet battles won, [GAMES_HELD], races, races won, alliances. */
+/** Career words after [BATTLES_WON]: fleet battles, fleet battles won, [GAMES_HELD], races, races won, then [ALLIANCES]. */
 private const val FLEET_BATTLES = 0xC0FC
 private const val FLEET_WON = 0xC0FE
 private const val RACES = 0xC102
 private const val RACES_WON = 0xC104
-private const val ALLIANCES = 0xC106
 
 /** Pointer to "The known world lies at your feet. …" (`DS:8BD8`). */
 private const val KNOWN_WORLD = 0x8CCE

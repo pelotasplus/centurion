@@ -31,6 +31,7 @@ class GameState(val ds: DsImage) {
     fun tributeRate(p: Int): Int = ds.u8(prov(p) + 0x16)
     fun setTributeRate(p: Int, v: Int) = ds.w8(prov(p) + 0x16, v)
     fun tolerated(p: Int): Int = ds.u8(prov(p) + 0x17)
+    fun setTolerated(p: Int, v: Int) = ds.w8(prov(p) + 0x17, v)
     fun plunder(p: Int): Int = ds.u8(prov(p) + 0x18)
     fun setPlunder(p: Int, v: Int) = ds.w8(prov(p) + 0x18, v)
     fun maxManpower(p: Int): Int = ds.u16(prov(p) + 0x0A)
