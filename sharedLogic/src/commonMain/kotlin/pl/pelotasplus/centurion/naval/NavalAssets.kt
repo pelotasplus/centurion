@@ -34,6 +34,11 @@ class NavalAssets(
         sheet.map { HullBounds(it.width, it.height, it.hotX, it.hotY) }
     }
 
+    /** Arrow volley sprite bounds (`MNAVAL/BOMBS[32..47]`), used by `ov5:D11B` (`hitArrow`) rect pre-check. */
+    val arrowBounds: List<HullBounds> = bombs.drop(32).take(16).map {
+        HullBounds(it.width, it.height, it.hotX, it.hotY)
+    }
+
     companion object {
         const val GALLEYS_SIZE = 64_000
 
