@@ -205,7 +205,17 @@ class OverlayStateTest {
         val actions = Bindings.forContext(InputContext.StrategicMap).map { it.action }
         assertTrue("End Turn" in actions)
         assertTrue("Game Control Menu" in actions)
-        assertTrue(Binding("panel: Esc, C", "leave panel") in Bindings.forContext(InputContext.StrategicMap))
+        val rows = Bindings.forContext(InputContext.StrategicMap)
+        assertTrue(Binding("panel: Esc, C", "leave panel") in rows)
+        val moves = listOf(
+            Binding("move: click a marked place", "move there"),
+            Binding("move: Esc, own place", "stay"),
+            Binding("ships: + / -, held repeats", "count"),
+            Binding("ships, no mouse: Up / Down, Enter", "count, buy"),
+        )
+        val at = rows.indexOf(moves[0])
+        assertTrue(at > rows.indexOf(Binding("lists: click, no mouse: Space", "continue")), "after the panel rows")
+        assertEquals(moves, rows.subList(at, at + 4))
     }
 
     @Test

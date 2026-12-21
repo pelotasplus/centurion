@@ -21,6 +21,7 @@ import pl.pelotasplus.centurion.state.OvlDgroup
 import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.strategic.GameHooks
+import pl.pelotasplus.centurion.strategic.MenuDesc
 import pl.pelotasplus.centurion.strategic.MapOutcome
 import pl.pelotasplus.centurion.strategic.RecordingHooks
 import pl.pelotasplus.centurion.strategic.StrategicHooks
@@ -30,6 +31,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 
@@ -47,13 +49,17 @@ class StrategicEndToEndTest {
         lateinit var m: GameMachine
     }
 
-    /** [hooks] replace [Run.hooks] in the entry; [save] (a game file) is scattered into DS at the handoff. */
+    /**
+     * [hooks] replace [Run.hooks] in the entry; [save] (a game file) is scattered into DS at the handoff, then [poke]
+     * runs on the machine.
+     */
     private fun replay(
         dir: File,
         log: List<Pair<Long, GameAction>>,
         ticks: Long,
         hooks: StrategicHooks? = null,
         save: String? = null,
+        poke: (GameMachine) -> Unit = {},
     ): Run {
         val ready = assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir)))
         val r = Run()
@@ -70,6 +76,7 @@ class StrategicEndToEndTest {
                 r.outcome = play(m, StrategicMapEntry(hooks ?: r.hooks), onHandoff = {
                     r.songs.clear()
                     if (save != null) SaveChunks.scatter(it.ds, TestData.readGameFile(dir, save))
+                    poke(it)
                 })
             },
             log = log,
@@ -166,10 +173,10 @@ class StrategicEndToEndTest {
         fun key(a: GameAction) = apply { log += t to a; t += 3 }
         fun char(c: Char) = key(GameAction.Char(c.code))
         fun esc() = key(GameAction.Cancel)
-        fun click(x: Int, y: Int) = apply {
+        fun click(x: Int, y: Int, button: Int = 1) = apply {
             log += t to GameAction.PointerMove(x, y)
-            log += t to GameAction.PointerButton(1, true)
-            log += t + 1 to GameAction.PointerButton(1, false)
+            log += t to GameAction.PointerButton(button, true)
+            log += t + 1 to GameAction.PointerButton(button, false)
             t += 4
         }
     }
@@ -247,6 +254,87 @@ class StrategicEndToEndTest {
         val b = panels(dir, s.at(), "0.CSV")
         assertEquals(2, GameState(a.m.ds).tributeRate(0))
         assertEquals(a.m.snapshot(), b.m.snapshot())
+        assertEquals(a.songs, b.songs)
+    }
+
+    /** Map-new as booted (RNG 1B0F/E6F9), rank poked 2, treasury 1000, with [GameHooks]. */
+    private fun legions(dir: File, at: Pair<List<Pair<Long, GameAction>>, Long>) =
+        replay(dir, BOOT + at.first, at.second, hooks = GameHooks()) {
+            it.rank(2)
+            GameState(it.ds).treasury = 1000
+        }
+
+    /**
+     * Map-new, rank 2, treasury 1000, through MAIN from boot. Italia (145,117), 'l' -> `4065`, 'r', 'i' -> `4392(0, 0)`:
+     * the `4733` box shows before `44AE` charges 20 (`1EC8[0]`); its only draw is `rand(23)` = 11 -> commander 12
+     * (Italia's banner draws nothing, Q-PANEL-01), RNG 1B0F/E6F9 -> 3B22/4654. Click, 'c' (`1C0A` Continue). 'b' ->
+     * `2458(0)`, 't' -> `26D0`, '+' twice, 'o' (OK) buys 2 triremes at 5 (`11FB`); 'c' (`11DC` Continue, `2615`:
+     * slot 0 Forming at 32); 'c' (`5A30` Continue) leaves the panel. Right click Italia -> `08EF` -> `3BAF(0, 0)`: two
+     * legions, one ready -> "  Select Legion  " in `1B7E` (`1B84` 52); '2' (legion 1, Forming) -> box `1D0E`; click,
+     * '1' -> `3EA3(0)` (`1B52` 31) and `382A` waits; Esc -> `494A(FF)`, nothing moved. 'f' -> `2FD6` lists the one
+     * fleet; a click at the pointer restores the screen. End Turn is never pressed, so no later draw: final RNG 3B22/4654. A second run is equal.
+     */
+    @Test
+    fun legionsAndFleets() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val s = Script().click(145, 117).char('l').char('r').char('i')
+        legions(dir, s.at()).m.let { m ->
+            m.assertBox("Fabius Hirrus is assigned\nto command II Ital")
+            assertEquals(1000, GameState(m.ds).treasury)
+            assertEquals(0x3B22 to 0x4654, m.rng.state())
+        }
+        s.click(160, 100).char('c').char('b').char('t').char('+').char('+').char('o')
+        legions(dir, s.at()).m.let { m ->
+            assertEquals(2, GameState(m.ds).ships(0, 0))
+            assertEquals(970, GameState(m.ds).treasury)
+        }
+        s.char('c').char('c')
+        val map = legions(dir, s.at()).m
+        assertEquals(2, GameState(map.ds).fleetStatus(0))
+        s.click(145, 117, 2)
+        legions(dir, s.at()).m.let { m ->
+            assertEquals("  Select Legion  ", m.ds.cstr(0x1F5E))
+            assertEquals(0xFFFF, MenuDesc(m.ds, 0x1B7E).active)
+            assertEquals(52, m.ds.u16(0x1B84))
+        }
+        s.char('2')
+        legions(dir, s.at()).m.assertBox(map.ds.cstr(0x1D0E))
+        s.click(160, 100).char('1')
+        legions(dir, s.at()).m.let { m ->
+            assertEquals(31, m.ds.u16(0x1B52))
+            assertEquals(0, m.ds.u16(0x1B90))
+            assertFalse(map.rect(2, 0, 317, 31) == m.rect(2, 0, 317, 31), "move box")
+        }
+        s.esc()
+        val stayed = legions(dir, s.at()).m
+        assertEquals(map.rect(2, 0, 317, 31), stayed.rect(2, 0, 317, 31))
+        s.char('f')
+        legions(dir, s.at()).m.let { m ->
+            assertEquals(1, m.ds.u8(0xA6A1))
+            assertFalse(stayed.rect(2, 76, 317, 123) == m.rect(2, 76, 317, 123), "fleet list")
+        }
+        s.click(160, 100)
+        val a = legions(dir, s.at())
+        val b = legions(dir, s.at())
+        val m = a.m
+        val st = GameState(m.ds)
+        assertEquals(stayed.pointer(), m.pointer())
+        assertContentEquals(stayed.display.screen.pixels, m.display.screen.pixels)
+        assertEquals(InputContext.StrategicMap, m.context)
+        assertNull(a.outcome)
+        assertEquals(970, st.treasury)
+        assertEquals(800, st.manpower(0))
+        assertEquals(
+            listOf(0, 4200, 2, 2, 12, 0, 0),
+            listOf(st.legionType(1), st.infantry(1), st.legionNumber(1), st.legionStatus(1), st.commander(1), st.legionLoc(1), st.legionStatus(0)),
+        )
+        assertEquals(0, st.legionLoc(0))
+        assertEquals(0x3B22 to 0x4654, m.rng.state())
+        assertEquals(
+            listOf(2, 0, 0, 32, 0, 2, 0xFF),
+            listOf(st.ships(0, 0), st.ships(0, 1), st.ships(0, 2), st.fleetLoc(0), st.fleetHome(0), st.fleetStatus(0), st.fleetLegion(0)),
+        )
+        assertEquals(m.snapshot(), b.m.snapshot())
         assertEquals(a.songs, b.songs)
     }
 

@@ -40,6 +40,10 @@ object Bindings {
             Binding("panel, no mouse: Enter, Space", "lit item"),
             Binding("panel: Esc, C", "leave panel"),
             Binding("lists: click, no mouse: Space", "continue"),
+            Binding("move: click a marked place", "move there"),
+            Binding("move: Esc, own place", "stay"),
+            Binding("ships: + / -, held repeats", "count"),
+            Binding("ships, no mouse: Up / Down, Enter", "count, buy"),
         )
     }
 }
