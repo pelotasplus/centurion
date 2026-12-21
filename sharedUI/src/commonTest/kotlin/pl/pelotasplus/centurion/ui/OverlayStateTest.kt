@@ -4,16 +4,21 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import pl.pelotasplus.centurion.boot.BootOutcome
+import pl.pelotasplus.centurion.boot.readLine
 import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.Binding
 import pl.pelotasplus.centurion.input.Bindings
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
+import pl.pelotasplus.centurion.machine.BootOptions
+import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.strategic.MapOutcome
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class OverlayStateTest {
@@ -224,5 +229,118 @@ class OverlayStateTest {
         assertEquals("The Roman Empire Has Fallen", gameOverTitle(BootOutcome.GameOver(MapOutcome.Fallen)))
         assertEquals("Victory", gameOverTitle(BootOutcome.GameOver(MapOutcome.Victory)))
         assertEquals("Quit", gameOverTitle(BootOutcome.Exit(1)))
+    }
+
+    @Test
+    fun saveDescriptionTextEntryVisibilityAndLabel() {
+        assertTrue(textEntryVisible(InputContext.SaveDescription, touch = true))
+        assertFalse(textEntryVisible(InputContext.SaveDescription, touch = false))
+        assertEquals("Save description", textEntryLabel(InputContext.SaveDescription))
+        assertEquals("Answer", textEntryLabel(InputContext.CopyProtection))
+        assertEquals(MAX_SAVE_DESC_CHARS, maxFieldChars(InputContext.SaveDescription))
+        assertEquals(MAX_FIELD_CHARS, maxFieldChars(InputContext.CopyProtection))
+        assertEquals("Save description", contextLabel(InputContext.SaveDescription))
+        val bindings = helpBindings(InputContext.SaveDescription)
+        assertTrue(Binding("Enter", "save (empty -> Untitled)") in bindings)
+        assertTrue(Binding("Esc", "cancel") in bindings)
+    }
+
+    @Test
+    fun saveDescriptionTouchActions() {
+        assertEquals(listOf(TYPE_DESCRIPTION, OK, CANCEL), overlayActions(InputContext.SaveDescription, touch = true))
+        assertEquals(emptyList(), overlayActions(InputContext.SaveDescription, touch = false))
+    }
+
+    @Test
+    fun saveDescriptionSanitizesTo48Chars() {
+        val capped = sanitizeFieldEdit(TextFieldValue("a".repeat(100)), MAX_SAVE_DESC_CHARS)
+        assertEquals(48, capped.text.length)
+        assertEquals("a".repeat(48), capped.text)
+        assertEquals(
+            TextFieldValue("Rom", TextRange(3)),
+            sanitizeFieldEdit(TextFieldValue("Rom\u00B4\u00E9\n", TextRange(6)), MAX_SAVE_DESC_CHARS),
+        )
+        assertEquals(20, sanitizeFieldEdit(TextFieldValue("a".repeat(100))).text.length)
+    }
+
+    @Test
+    fun saveDescriptionOverlayDrivesReadLineViaPostTick() {
+        val ds = TestSessions.keypadDs().apply {
+            w16(0x9B56, 0x2000)
+            w16(0x9B58, 0x2060)
+            w16(0x9B5A, 0x2100)
+            w8(0x9B5C, 8)
+            w8(0x9B5D, 3)
+            w8(0x9B5E, 1)
+            w8(0x9B5F, 0)
+            for (i in 0 until 96) w8(0x2000 + i, 7)
+            "Falcon\u0000".forEachIndexed { i, c -> w8(0xA8F0 + i, c.code) }
+        }
+        var readResult: Int? = null
+        val session = GameSession(
+            LoadResult.Ready(emptyMap()),
+            BootOptions(biosTicks = 4),
+            machineFactory = { _, _ -> GameMachine(ds, TestSessions.assets) },
+            script = { m ->
+                m.context = InputContext.SaveDescription
+                readResult = readLine(m, StringBuilder("Falcon"), 0x41, 0x3F, 48, 0xD5, dsAddr = 0xA8F0)
+                BootOutcome.Exit(0)
+            },
+        )
+        val m = session.machine
+        var nowMs = 0L
+        session.onFrame(nowMs)
+        fun drain() {
+            var frames = 0
+            while (!m.inputIdle && frames < 60) {
+                nowMs += 14L
+                session.onFrame(nowMs)
+                frames++
+            }
+            assertTrue(m.inputIdle, "expected queued input to drain within 60 frames")
+        }
+
+        assertEquals(InputContext.SaveDescription, m.context)
+        assertEquals(48, m.lineMaxChars)
+        var field = reconcileField(TextFieldValue(), m.lineInput, m.inputIdle)
+        assertEquals(TextFieldValue("Falcon", TextRange(6)), field)
+
+        val addTwo = textEntryActions("Falcon", "Falcon2")
+        assertEquals(listOf(GameAction.Char('2'.code)), addTwo)
+        addTwo.forEach(session::post)
+        field = TextFieldValue("Falcon2", TextRange(7))
+        drain()
+        assertEquals("Falcon2", ds.cstr(0xA8F0))
+        field = reconcileField(field, m.lineInput, m.inputIdle)
+        assertEquals("Falcon2", field.text)
+
+        val trimToFalc = textEntryActions("Falcon2", "Falc")
+        assertEquals(List(3) { GameAction.Backspace }, trimToFalc)
+        trimToFalc.forEach(session::post)
+        field = TextFieldValue("Falc", TextRange(4))
+        drain()
+        assertEquals("Falc", ds.cstr(0xA8F0))
+        field = reconcileField(field, m.lineInput, m.inputIdle)
+        assertEquals("Falc", field.text)
+
+        val pasted = sanitizeFieldEdit(TextFieldValue("Falc" + "M".repeat(40), TextRange(44)), m.lineMaxChars)
+        assertEquals(44, pasted.text.length)
+        val pasteActions = textEntryActions("Falc", pasted.text)
+        assertEquals(List(40) { GameAction.Char('M'.code) }, pasteActions)
+        pasteActions.forEach(session::post)
+        field = pasted
+        drain()
+        val expectedCapped = "Falc" + "M".repeat(22)
+        assertEquals(26, expectedCapped.length)
+        assertEquals(expectedCapped, m.lineInput)
+        assertEquals(expectedCapped, ds.cstr(0xA8F0))
+        field = reconcileField(field, m.lineInput, m.inputIdle)
+        assertEquals(TextFieldValue(expectedCapped, TextRange(26)), field)
+
+        session.post(GameAction.Confirm)
+        drain()
+        assertEquals(-1, readResult)
+        assertNull(m.lineInput)
+        assertEquals(0, m.lineMaxChars)
     }
 }

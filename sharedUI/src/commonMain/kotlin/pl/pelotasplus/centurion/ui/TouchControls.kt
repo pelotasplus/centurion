@@ -13,7 +13,9 @@ import pl.pelotasplus.centurion.input.ScanCodes
 
 const val SKIP = "Skip"
 const val TYPE_ANSWER = "Type answer"
+const val TYPE_DESCRIPTION = "Type description"
 const val OK = "OK"
+const val CANCEL = "Cancel"
 const val RIGHT_CLICK = "Right click"
 const val MENU = "Menu"
 
@@ -22,7 +24,7 @@ fun overlayActions(context: InputContext, touch: Boolean): List<String> = if (!t
     InputContext.Attract -> listOf(SKIP)
     InputContext.CopyProtection -> listOf(TYPE_ANSWER, OK)
     InputContext.StrategicMap -> listOf(RIGHT_CLICK, MENU)
-    InputContext.SaveDescription -> emptyList()
+    InputContext.SaveDescription -> listOf(TYPE_DESCRIPTION, OK, CANCEL)
 }
 
 /** [onTypeAnswer] focuses the text field (shows the soft keyboard); "Right click" arms [touchPress]'s next tap. */
@@ -42,8 +44,9 @@ fun TouchControls(
             Button({
                 when (a) {
                     SKIP -> post(GameAction.Skip)
-                    TYPE_ANSWER -> onTypeAnswer()
+                    TYPE_ANSWER, TYPE_DESCRIPTION -> onTypeAnswer()
                     OK -> post(GameAction.Confirm)
+                    CANCEL -> post(GameAction.Cancel)
                     RIGHT_CLICK -> touchPress.rightNext = !touchPress.rightNext
                     MENU -> {
                         post(GameAction.Key(ScanCodes.ESC, 0x1B, pressed = true))

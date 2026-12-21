@@ -25,7 +25,8 @@ import androidx.compose.ui.unit.dp
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
 
-fun textEntryVisible(context: InputContext, touch: Boolean): Boolean = touch && context == InputContext.CopyProtection
+fun textEntryVisible(context: InputContext, touch: Boolean): Boolean =
+    touch && (context == InputContext.CopyProtection || context == InputContext.SaveDescription)
 
 /** Paused sessions drop posts, so the field would drift. */
 fun textEntryEnabled(session: GameSession): Boolean = !session.paused
@@ -39,9 +40,18 @@ fun textEntryActions(old: String, new: String): List<GameAction> {
 /** readLine's maxChars on the copy-protection question (QuestionScreen). */
 const val MAX_FIELD_CHARS = 20
 
+/** readLine's maxChars on save description entry (`017f:78B4` = `0x30`). */
+const val MAX_SAVE_DESC_CHARS = 48
+
+fun maxFieldChars(context: InputContext): Int =
+    if (context == InputContext.SaveDescription) MAX_SAVE_DESC_CHARS else MAX_FIELD_CHARS
+
+fun textEntryLabel(context: InputContext): String =
+    if (context == InputContext.SaveDescription) "Save description" else "Answer"
+
 /** Only what the game can take: printable ASCII (others are dropped by ActionInjector and would desync) and a bounded paste. */
-fun sanitizeFieldEdit(v: TextFieldValue): TextFieldValue {
-    val clean = v.text.filter { it.code in 0x20..0x7E }.take(MAX_FIELD_CHARS)
+fun sanitizeFieldEdit(v: TextFieldValue, maxChars: Int = MAX_FIELD_CHARS): TextFieldValue {
+    val clean = v.text.filter { it.code in 0x20..0x7E }.take(maxChars)
     return if (clean == v.text) v else TextFieldValue(clean, TextRange(clean.length))
 }
 
@@ -73,19 +83,20 @@ fun TextEntryOverlay(
     modifier: Modifier = Modifier,
 ) {
     val m = session.machine
+    val maxChars = m.lineMaxChars.takeIf { it > 0 } ?: maxFieldChars(m.context)
     var field by remember(session) { mutableStateOf(reconcileField(TextFieldValue(), m.lineInput, idle = true)) }
     LaunchedEffect(frame) { field = reconcileField(field, m.lineInput, m.inputIdle) }
     TextField(
         value = field,
         onValueChange = { raw ->
-            val v = sanitizeFieldEdit(raw)
+            val v = sanitizeFieldEdit(raw, maxChars)
             textEntryActions(field.text, v.text).forEach(session::post)
             field = v
         },
         modifier = modifier.widthIn(max = 280.dp).focusRequester(focusRequester).onFocusChanged { onFocused(it.isFocused) },
         enabled = textEntryEnabled(session),
         singleLine = true,
-        label = { Text("Answer") },
+        label = { Text(textEntryLabel(m.context)) },
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.None,
             autoCorrectEnabled = false,
