@@ -189,3 +189,35 @@ text-, and unit-level only, and the tests say so:
 - C-33: Map, Esc, S, key 4 (empty slot) and key 1 (occupied `"Falcon2"`): raw shots of `"Enter a Game Description"` waiting in `36ED` + DS; plus a 48-`'M'` description clipped at `DS:5C42` `(36,46)-(284,153)` (standalone `7852`/`36ED` & `5C42` clip goldens; today `7852` is verified behind the error boxes in `slice74`/`slice78`).
 - C-34: `--args k` (no mouse): Esc, Enter (Save slots), raw shot + DS of `5BCC` with sprite #1 marks and lit slot 1; plus Load empty slot 4 `"Hit any key to continue"` box (no-mouse Save/Load slot & error box goldens).
 - C-35: Save slot 4, delete `3.csv` outside DOS, reopen Load slots; and boot with 0 `.csv` files, open Load slots, logging `7996` return and `7A54` `[bp-2]` (live confirmation of Q-SAVE-02, proven by listing `7A5C..7A75` & `799E..7A4A`).
+
+## Land Battle (Plan 4a)
+
+Tests: `BattleGoldenTest` and `BattleEndToEndTest`. Run with `CENTURION_DATA_DIR=<game dir>`; DS cross-checks and captured battle
+state loading also need `CENTURION_RE_DIR=<RE repo>`. All 13 PNGs are byte copies of verified 320×200 captures: 10 are 8-bit sRGB
+RGBA with alpha 255 everywhere (`20-battle-tactic-raw.png`, `01..08-*-raw.png`, `02-battle-report-raw.png`) and 3 are 8-bit sRGB
+RGB (`09`/`10`/`11-*-vga.png`). All 13 are accepted by `compareGolden` and verified against `tools/panel.py` at 64,000/64,000 pixels
+equal.
+
+| golden | source | stop / seed | compared through |
+|---|---|---|---|
+| `battle-tactic` | raw shot `captures/slice15/screens/20-battle-tactic-raw.png` (copied byte for byte, RGBA, alpha 255); DS `slice15/panels/battle-tactic.bin` | Asia (`p = 9`, desert `DESERT.CBM`) deployed units + `Choose Tactic` menu `DS:73C8` mode 2 (`tools/panel.py battle --menu 73C8 2`, 64,000/64,000) | DAC |
+| `battle-bar` | raw shot `captures/slice16/screens/01-battle-bar-raw.png` (copied byte for byte, RGBA, alpha 255); DS `slice16/panels/battle-bar.bin` | Asia battle command bar open (`ov2:D92D`, `tools/panel.py battle --bar`, 64,000/64,000) | DAC |
+| `battle-orders` | raw shot `captures/slice16/screens/02-battle-orders-raw.png` (copied byte for byte, RGBA, alpha 255); DS `slice16/panels/battle-orders.bin` | Command bar + all Roman orders overlay (`ov2:DA00`, `tools/panel.py battle --bar --orders`, 64,000/64,000) | DAC |
+| `battle-cohort` | raw shot `captures/slice16/screens/03-battle-cohort-raw.png` (copied byte for byte, RGBA, alpha 255); DS `slice16/panels/battle-cohort.bin` | Command bar + Roman cohort 4 unit panel & order path (`ov2:DC72`, `DA35`, `tools/panel.py battle --bar --unit 4 --path 4`, 64,000/64,000) | DAC |
+| `battle-after-drag` | raw shot `captures/slice16/screens/04-after-drag-raw.png` (copied byte for byte, RGBA, alpha 255); DS `slice16/panels/after-drag.bin` | Command bar after dragging cohort 4 (`tools/panel.py battle --bar`, 64,000/64,000) | DAC |
+| `battle-release-cohort` | raw shot `captures/slice16/screens/05-release-cohort-raw.png` (copied byte for byte, RGBA, alpha 255); DS `slice16/panels/release-cohort.bin` | Command bar + `"Release Cohort IV"` box (`ov2:D7E8`, `tools/panel.py battle --bar --release 4`, 64,000/64,000) | DAC |
+| `battle-cohort3` | raw shot `captures/slice16/screens/06-cohort3-raw.png` (copied byte for byte, RGBA, alpha 255); DS `slice16/panels/cohort3.bin` | Command bar + Roman cohort 3 unit panel & order path (`tools/panel.py battle --bar --unit 3 --path 3`, 64,000/64,000) | DAC |
+| `battle-run-away` | raw shot `captures/slice16/screens/07-run-away-raw.png` (copied byte for byte, RGBA, alpha 255); DS `slice16/panels/run-away.bin` | Command bar + `"Run Away!"` box (`ov2:D77C`, `tools/panel.py battle --bar --run-away`, 64,000/64,000) | DAC |
+| `battle-roman-general` | raw shot `captures/slice16/screens/08-roman-general-raw.png` (copied byte for byte, RGBA, alpha 255); DS `slice16/panels/roman-general.bin` | Command bar + Roman general (unit 12) Charisma/Voice panel, order path & voice circle (`ov2:DC72`, `DA35`, `tools/panel.py battle --bar --unit 12 --path 12`, 64,000/64,000) | DAC |
+| `battle-enemy-unit` | raw shot `captures/slice16/screens/09-enemy-unit-vga.png` (copied byte for byte, RGB); DS `slice16/panels/enemy-unit.bin` | Command bar + enemy unit 21 panel (`ov2:DC72`, `tools/panel.py battle --bar --unit 21`, 64,000/64,000) | DAC |
+| `battle-enemy-general` | raw shot `captures/slice16/screens/10-enemy-general-vga.png` (copied byte for byte, RGB); DS `slice16/panels/enemy-general.bin` | Command bar + enemy general (unit 29) `"General"` panel (`ov2:DC72`, `tools/panel.py battle --bar --unit 29`, 64,000/64,000) | DAC |
+| `battle-panicked` | raw shot `captures/slice16/screens/11-panicked-vga.png` (copied byte for byte, RGB); DS `slice16/panels/panicked.bin` | Command bar + panicked Roman cohort 5 panel (`"Panicked"` in colour 4) & path (`tools/panel.py battle --bar --unit 5 --path 5`, 64,000/64,000) | DAC |
+| `battle-report` | raw shot `captures/slice17/screens/02-battle-report-raw.png` (copied byte for byte, RGBA, alpha 255); DS `slice17/panels/report.bin` + `report-before.bin` | Defeat battle report (`ov2:E3FA..E58B`, legion 0 vs army 0 in Asia, numbers `4295/2541/155/2139`, `tools/panel.py report`, 64,000/64,000) | DAC |
+
+Provenance gap (owner captures C-36..C-39, not yet archived in the RE repo). Until they are, the assertions they unblock are DS-,
+text-, and unit-level only, and the tests say so:
+
+- C-36: New game, Legion I Ital → Alpes (`p = 11`), Go to War: raw 320×200 shots + DS of `Choose Formation` (`DS:73B6`, over `BATTLENW.CBM + WATER.CBM`), `Choose Tactic` (`DS:73C8`, `BG`/`BI` barbarian sprites & remap `DS:7262[11] = 8`), and victory `Battle Report` (`"A Glorious Victory!"`) (grassland, `Choose Formation`, barbarian `BG`/`BI`, and victory report pixel goldens; all 13 existing raw goldens are desert + non-barbarian + defeat).
+- C-37: `--args k` (no-mouse battle): raw 320×200 shots + DS of `Choose Formation` / `Choose Tactic` (`5901` marks + lit item) and command bar keypad target editing (no-mouse battle pixel goldens; `slice27/28` logs are DS-only and `slice27/screens/23-k-tactic.png` is 320×240 stretched).
+- C-38: Live battle with sound enabled (`DS:3EE9 = 0xFF`): tick log across `ov2:E052..E079` (live confirmation of the 432-tick `0x1B0` fanfare wait `C2A6` → `C2A7`; code-read today).
+- C-39: Live battle with `> 17` units on one side (`ov2:C478`/`C581`), plus live `453B` Strengthen on a 0-man legion (live confirmation of `Q-LAND-03` deployment overflow and `Q-LEGION-03` divide-by-zero; proven by listing today).

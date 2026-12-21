@@ -690,25 +690,90 @@ This file is the source of truth for tests and debug behaviour.
 - Tests: `SaveLoadTest.Q_SAVE_05_full48CharDescription`, `SaveLoadTest.Q_SAVE_05_enterDescriptionEdges`, `SaveLoadGoldenTest.Q_SAVE_05_realFontWidthCapsAndClip`
 - Status: decided
 
+## Land Battle (Plan 4a)
+
+### Q-LAND-01 THE ELEPHANT BUG: melee elephant-shock panic test reads `DS:C28E[attacker.side]` (`C290`) instead of defender's side (`C28E`)
+- Subsystem: land battle / melee (`ov2:B0E0`, `E003`)
+- Proof: `ov2:E003..E023` sets `C28E = (legion +0x0F == 0 ? 1 : 0)` and, when `C2A2 != 0`, sets `legion +0x0F = 0xFF` and `C290 = 0`; `ov2:B1C9..B1DC` reads `[bx-3D72h]` (`C28E + 2*attacker.side`); chani L2951–2953, L3107–3115; `tools/battle.py:277–281`; proven `captures/slice14/asia1..3` (120 elephant strikes, 0 shock tests, RNG tick-for-tick exact)
+- Observed: Elephants are always side 1, where `C290 == 0`, so the inexperienced-legion elephant panic test (`rand(100) > max(eff(t) - 25, 0)`) never runs; `legion +0x0F` is still marked `0xFF`
+- Test vector: Side-1 elephant strikes inexperienced side-0 infantry (`C28E = 1`, `C290 = 0`): 0 shock RNG draws, defender does not panic; poking `C290 = 1` runs the test (`rand(100) > max(eff - 25, 0)` → state 3 & flee); `slice14/asia1..3` match tick-for-tick
+- Decision: faithful
+- Rationale: read `DS:C28E + 2 * attacker.side`; keeps original balance and RNG parity across all elephant captures
+- Owner discussion: 2026-12-21, Recommend value adopted
+- Tests: `BattleSimTest.Q_LAND_01_elephantBugSkipsPanicTest`, `BattleSimTest.Q_LAND_01_pokedC290RunsPanicTest`, `BattleReplayTest.elephantsSlice14And29`
+- Status: decided
+
+### Q-LAND-02 1-wide unit (general) reads an uninitialised second front cell in `seek` and `step`
+- Subsystem: land battle / movement (`ov2:B5E3`, `C948`, `CDC7`)
+- Proof: `ov2:C948..CA54` writes only `W` bytes (`k = 0..W-1`; `W(3) = 1` for general); `ov2:B744..B789` (`seek`, `[bp-0Eh]`) and `ov2:CEF2..CF34` (`step`, `[bp-0Ch]`) both loop `si = 0..1` testing both bytes; chani L3532–3545; `tools/battle.py:150–170, 388–394, 469–473`; proven live `captures/slice23/garrison-lost/t037-battle1` tick 158 (enemy general took `oy` `0x43` instead of `ox` `0x86` because `[bp-0Dh]` held a friendly unit id)
+- Observed: A general seeking or blocked-stepping reads 1 byte of uninitialised stack memory as `cells[1]`; if it equals a friendly (in `seek`) or enemy (in `step`) unit id, behaviour changes
+- Test vector: General (`W = 1`) seeking with `cells[0] = 0`: default (`staleFrontCell = 0`) keeps `ox`; with seam `staleFrontCell = friendId`, switches to `oy`; `slice23/garrison-lost` matches 264/265 ticks with default `0` and all 265/265 when seam supplies tick 158's byte
+- Decision: deterministic-default
+- Rationale: `cells[1] = 0`, matching `tools/battle.py`; optional test seam `staleFrontCell` reproduces `slice23/garrison-lost` tick 158
+- Owner discussion: 2026-12-21, Recommend value adopted
+- Tests: `BattleSimTest.Q_LAND_02_oneWideSeekStaleFrontCell`, `BattleSimTest.Q_LAND_02_oneWideStepBlockedFrontCell`, `BattleReplayTest.Q_LAND_02_garrisonLostTick158`
+- Status: decided
+
+### Q-LAND-03 Ghost / stale slots & deployment overflow in `ov2`: ended army (`DFAA`), slot 17 & >17 unplaced units (`C478`), `TACTICS.LZW` OOB read (`C59B`)
+- Subsystem: land battle / entry & deployment (`ov2:DFAA`, `C478`, `C583`)
+- Proof: `ov2:DFAA..DFB9`: if `C2A0 == 0` after `DF31..DFA8` (music stopped, `C28C` set, `C0F8 += 1`, army copied to `C29A..C2A5`), returns `0xFFFF` (win) with no battle/writeback/`C0FA` (cf. `Q-TURN-06`); `ov2:C478..C50F`: formation has 17 slots (`0..16`), `cmp [bp-10h], 11h; ja` lets slot 17 read `rec + 0x24` (Rome's base pair) as a slot, and units past 17 stay unplaced at `(0,0)` with `+0x06 = 0x80` (`state` then set to `1` at `C56A`); `ov2:C583..C59B` indexes `TACTICS.LZW[off + tmp]`, which reads past 629 bytes for unplaced `tmp = 0x80` on high offsets or slot 17 on `0x264`
+- Observed: Ended army counts as a won battle (`C0F8 += 1`, `C0FA` unchanged); 18th non-cav unit deploys at `base + base`; 19th+ unit stays off-grid at `(0,0)` and its `C525` order read spills past `TACTICS.LZW` into DOS heap
+- Test vector: Ended army `C2A0 == 0` → returns `true`, `C0F8 += 1`, `C0FA` unchanged, 0 ticks; 19 infantry units → unit 18 reads `rec + 0x24`, unit 19 stays `(0,0)` off-grid; `TacticsTable.order(0x264, 17)` and `order(0x242, 0x80)` return `0x80`
+- Decision: deterministic-default
+- Rationale: faithful for `DFAA`, slot 17 `rec + 0x24`, unplaced `(0,0)` units, and in-bounds `0..628` `TACTICS.LZW` reads; deterministic `0x80` for reads `>= 629`
+- Owner discussion: 2026-12-21, Recommend value adopted
+- Tests: `TacticsTableTest.Q_LAND_03_oobReturnsNoOrder`, `BattleSetupTest.Q_LAND_03_slot17AndUnplacedUnits`, `LandBattleFlowTest.Q_LAND_03_endedArmyEarlyWin`
+- Status: decided
+
+### Q-LAND-04 Escape from Choose Formation or Choose Tactic counts as a defeat with `BATTLES_FOUGHT` (`DS:C0F8`) incremented and no writeback
+- Subsystem: land battle / pre-battle menus (`ov2:DF46`, `BFA5`, `C0BC`)
+- Proof: `ov2:DF46` increments `DS:C0F8` before `BE3C`; `ov2:BFA5..BFC8` (Formation Esc) and `ov2:C0BC..C0C0` (Tactic Esc) jump to `BFA9` → `E205`, returning `[bp-2] = 0` (defeat) without calling `E21A` (`writeback`) or `E1B9`; chani L2923–2925, L2944
+- Observed: Cancelling setup leaves casualties/courage/enemy untouched, increments `BATTLES_FOUGHT`, and returns defeat to caller (e.g. a revolt disbands the legion; a parley war stays outside the province with legion status `1`)
+- Test vector: Enter battle with `C0F8 = 5`, press Esc at Choose Formation (or Choose Tactic) → returns `false`, `C0F8 == 6`, `C0FA == 0`, legion men/courage and enemy record unchanged, 0 battle ticks
+- Decision: faithful
+- Rationale: original menu/escape flow and `C0F8` count
+- Owner discussion: 2026-12-21, Recommend value adopted
+- Tests: `LandBattleFlowTest.Q_LAND_04_escFormationCountsBattleAndReturnsFalse`, `LandBattleFlowTest.Q_LAND_04_escTacticCountsBattleAndReturnsFalse`, `BattleEndToEndTest.Q_LAND_04_escapeFormationReturnsDefeatToMap`
+- Status: decided
+
+### Q-LAND-05 Writeback & report oddities: `C29A == province` test, `DS:77F0` size bucket spill, report Survivors omits elephants, general men u16 wrap
+- Subsystem: land battle / setup, combat, writeback & report (`ov2:BF4F`, `B288`, `E1B9`, `E314`, `E357`)
+- Proof: `ov2:E1B9` & `E357` compare `[C29A] == province` (nation == province) instead of `enemy == 0xFF`; `ov2:BF4F..BF96` computes `bucket = (enemyUnits - 2) >> 2` with no clamp, running `row = (style*4 + bucket)*5` into the next style's `DS:77F0` rows when `enemyUnits >= 18`; `ov2:E314..E31D` sums `ei + ec` (omitting `ee` elephants) for report Survivors while `E2FB..E311` subtracts `ei + ee + ec` for Casualties; `ov2:B288` does `dec word ptr [bx]` on a struck general so two hits on the same tick at `men == 1` wrap to `0xFFFF`
+- Observed: Fighting a foreign army inside its own home province writes survivors to the province instead of the army; huge enemy armies read later `DS:77F0` rows; report shows fewer enemy survivors than elephants left (`slice14/asia1`); general hit twice at 1 HP wraps to 65535
+- Test vector: Foreign army of nation `p` fighting in `p` writes back to province `p` on defeat / updates `p` manpower on win; `enemyUnits = 18` (`bucket = 4`) reads `DS:77F0[(style*4 + 4)*5]`; battle with 20 surviving elephants reports `enemySurvivors = ei + ec` and `enemyCasualties = e0 - ei - ec - 20`; general at `men = 1` struck twice on same tick wraps `men` to `0xFFFF`
+- Decision: faithful
+- Rationale: all deterministic in-DS arithmetic/tables; matches `tools/battle.py`, `tools/panel.py`, and all 27 battle captures
+- Owner discussion: 2026-12-21, Recommend value adopted
+- Tests: `BattleSetupTest.Q_LAND_05_formationBucketOverflow`, `BattleSimTest.Q_LAND_05_generalMenWrap`, `BattleSimTest.Q_LAND_05_c29aProvinceWriteback`, `BattleReportTest.Q_LAND_05_reportOmitsElephantsFromSurvivors`
+- Status: decided
+
+### Q-LAND-06 `ov2:BB97` / `BE3C` / `DFEE` asset load or heap `calloc` failure returns defeat or falls back to non-VGA `BB1`/`BB2.CBM`
+- Subsystem: land battle / asset loading (`ov2:BB97`, `BE3C`, `DFEE`)
+- Proof: `ov2:DFEE`, `BEB6`, `BF21`, `BD15..BD2A` (non-VGA `BB1`/`BB2.CBM` fallback on load failure or `DS:9B26 != 2`); chani L2746–2753, L2908
+- Observed: Depends on floppy I/O and DOS conventional heap; `BB1`/`BB2.CBM` are EGA/Tandy fallbacks (out of scope per `design.md` Decision 8)
+- Test vector: n/a (validated `BATL` archive and fixed high-DS scratch never fail)
+- Decision: deterministic-default
+- Rationale: allocations and validated `BATL` asset loads never fail; VGA `DESERT.CBM` / `BATTLENW.CBM + WATER.CBM` always used, matching `Q-MAP-04` and `Q-PANEL-03`
+- Owner discussion: 2026-12-21, Recommend value adopted
+- Tests: none (no failure path modelled)
+- Status: decided
+
+### Q-LEGION-03 Strengthen (`017f:453B` / `46C3`) on a 0-man legion with 0 men added divides by `(cur + added) == 0`
+- Subsystem: Strengthen `453B`
+- Proof: `017f:4689..46C9`: `add ax, [bp-4]` (`cur + added`), `call 0A048` (`div cx` at `A05C` with `cx == 0`); `LegionRules.kt:138` currently divides and throws `ArithmeticException`
+- Observed: DOS divide error crash (`INT 00h`) if an alive legion with 0 infantry & 0 cavalry is strengthened when `manpower == 0` or `treasury == 0` (reachable via debug edits or zero-ship boarding `Q-NAVAL-03`; note `ov2:E3C1` disbands 0-man legions on defeat)
+- Test vector: Alive legion (`type = 0`, `inf = 0`, `cav = 0`, `courage = 60`) strengthened in province with `manpower = 0` (or `treasury = 0`): `strengthenLegion` returns `true`, `courage` stays `60`, `inf/cav/treasury/status` unchanged, no crash
+- Decision: deterministic-default
+- Rationale: when `(cur + added) and 0xFFFF == 0`, skip the courage division and keep `legionCourage(k)` unchanged, no crash; matches `Q-FLEET-03`'s policy for DOS divide-by-zero
+- Owner discussion: 2026-12-21, Recommend value adopted
+- Tests: `LegionRulesTest.Q_LEGION_03_zeroManStrengthenNoCrash`
+- Status: decided
+
 ## Pending
 
 Stubs from design candidates. No decision yet; complete the entry with the owner before the subsystem is implemented.
 
 ### Plan 4 (battles, arena, race, gallery)
-
-#### Q-LAND-01 THE ELEPHANT BUG: panic-test side
-- Subsystem: land battle
-- Status: pending (Plan 4)
-
-#### Q-LAND-02 1-wide unit stale second front cell
-- Subsystem: land battle
-- Note: host/uninitialised state; candidate `deterministic-default` (Python oracle value)
-- Status: pending (Plan 4)
-
-#### Q-LAND-03 Ghost / stale slots
-- Subsystem: land battle
-- Note: the End Turn part is decided as Q-TURN-06 (ghost march, `ov2:DFAA` ended-army branch) and Q-TURN-07 (stale rebel slot); the battle part stays Plan 4
-- Status: pending (Plan 4)
 
 #### Q-ARENA-01 Escape-training status
 - Subsystem: arena
@@ -750,11 +815,6 @@ Stubs from design candidates. No decision yet; complete the entry with the owner
 - Subsystem: gallery
 - Note: host timing; candidate `deterministic-default`
 - Status: pending (Plan 4)
-
-#### Q-LEGION-03 Strengthen a legion with no men
-- Subsystem: Strengthen `453B`
-- Note: a legion with 0 men and nothing added divides by 0 in the courage blend (`46C3` → `0A048`, `div cx` at `A05C`); the port divides too (JVM throws). Reachable once battles can empty a legion
-- Status: pending (Plan 4 decides)
 
 #### Q-NAVAL-03 Boarding a fleet with no ships
 - Subsystem: boarding `3B39..3BA0`
