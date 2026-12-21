@@ -4,6 +4,8 @@ import pl.pelotasplus.centurion.archive.Archive
 import pl.pelotasplus.centurion.archive.BlockCodec
 import pl.pelotasplus.centurion.boot.GameAssets
 import pl.pelotasplus.centurion.data.LoadResult
+import pl.pelotasplus.centurion.picture.Picture
+import pl.pelotasplus.centurion.picture.SpriteSheetDecoder
 
 interface StrategicAssets {
     /** MMAP/MAP.CBM stored block (header + LZSS). */
@@ -13,6 +15,13 @@ interface StrategicAssets {
 
     /** MNEGO stored block [name] (CBM, case-insensitive). */
     fun mnego(name: String): ByteArray = error("no MNEGO")
+
+    /** MNEGO block [name] unpacked (`TEXT?.LZW`, `SCOUT.LZW`). */
+    fun mnegoBlock(name: String): ByteArray = BlockCodec.decodePacked(mnego(name))
+
+    /** `163B`: MNEGO sprite set `<prefix>HDR.LZW` + `<prefix>DAT.LZW` ("LOVE1", "LOVE2", "TAB"). */
+    fun mnegoSprites(prefix: String): List<Picture> =
+        SpriteSheetDecoder.decode(mnegoBlock("${prefix}HDR.LZW"), mnegoBlock("${prefix}DAT.LZW"))
 
     /** No strategic data (boot-only machines); any access throws. */
     object Missing : StrategicAssets {
