@@ -92,6 +92,9 @@ internal const val LEGION_SLOTS = 12
 /** Foreign armies `DS:C112` 0..10 (`4B3F` stops at `C1B4`). */
 internal const val ARMY_SLOTS = 11
 internal const val ROME_FLEETS = 3
+
+/** Foreign navies, fleet slots 3..5. */
+internal val NAVIES = 3..5
 internal const val SHIP_KINDS = 3
 
 /** All 8 bytes at `50EC + 8·loc`, 0xFF included. */

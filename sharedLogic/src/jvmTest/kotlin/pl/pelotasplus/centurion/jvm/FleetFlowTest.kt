@@ -27,7 +27,8 @@ import kotlin.test.assertTrue
 
 /**
  * Boarding `3AE4` and landing (`382A` `393D..397B`, `39F6..3A11`) through MAIN's right-click chain `08EF` (Task 9);
- * the fleet list `2FD6`, the picker `2C6F` / `2DB2` and the fleet click `08C9` (Task 10).
+ * the fleet list `2FD6`, the picker `2C6F` / `2DB2` and the fleet click `08C9` (Task 10); moving a fleet `2B40`,
+ * `2C05..2C49`, `4ADA` and `ov5:B0E0` (Task 11).
  */
 class FleetFlowTest {
     private fun GameMachine.state() = GameState(ds)
@@ -356,5 +357,162 @@ class FleetFlowTest {
         w.gfx.textCentred(w.ds.cstr(0x1390), 0xA0, 5)
         assertEquals(0xFFFF, r.m.ds.u16(0x1B90))
         assertContentEquals(w.display.screen.pixels, r.m.display.screen.pixels)
+    }
+
+    /** Pixels of the `2F5A` box: bevel (2,0)-(0x13D, 31). */
+    private fun GameMachine.moveBox() = rect(2, 0, 0x13D, 31)
+
+    /**
+     * `2F5A(f)` on a copy of [m]: `1B52` = (8+6)·2 + 3 = 31, bevel (2,0)-(0x13D,31) in `6346`, header `1314` at (0x50, 5),
+     * fleet [f]'s row at y = 8 + 3 + 5 = 16 (literal inputs, as [fleetListOne]).
+     */
+    private fun GameMachine.wantMoveBox(f: Int, ships: List<Int>): List<Int> {
+        val want = copy()
+        with(want.gfx) {
+            bevel(2, 0, 0x13D, 31, want.ds.u16(0x6346))
+            want.ds.w16(0x9B69, 0)
+            text(want.ds.cstr(0x1314), 0x50, 5)
+            text(if (f == 0) "Fleet I" else "Fleet II", 0x19, 16)
+            for ((i, x) in listOf(0x68, 0xA2, 0xD8).withIndex()) textRight(ships[i].toString(), x, 16)
+            textCentred("None", 0x100, 16)
+            textCentred("Ready", 0x127, 16)
+        }
+        return want.moveBox()
+    }
+
+    /**
+     * 0.CSV: click Mare (33) -> `2F5A(0)` box while `2B40` waits (pixels as [wantMoveBox]); click Mare (32), a sea
+     * neighbour with no army or navy: `2C05` `+08` 1, `4ADA` and `B0E0` pass, `2C30` `+06` 32; `494A(32)` warps.
+     */
+    @Test
+    fun fleetMovesFree() {
+        val hooks = ScriptedHooks()
+        val m = csvMap(hooks) ?: return
+        val s = m.state()
+        assertTrue(32 in neighbours(m.ds, 33))
+        m.moveTo(160, 150)
+        repeat(3) { m.tick() }
+        val box = m.wantMoveBox(0, listOf(4, 3, 4))
+        m.clickAnchor(33)
+        assertEquals(31, m.ds.u16(0x1B52))
+        assertEquals(box, m.moveBox())
+        val off = m.offAnchor(32)
+        m.click(off.first, off.second)
+        assertEquals(listOf(32, 1), listOf(s.fleetLoc(0), s.fleetStatus(0)))
+        assertEquals(anchor(m.ds, 32), m.pointer())
+        assertEquals(emptyList(), hooks.calls)
+    }
+
+    /**
+     * Two fleets at 33 (fleet 1 ships 1/0/0, as [fleetPickTwo]): click Mare (33), '2' -> `2C6F` = 1, so `2F5A(1)` shows
+     * fleet 1's row and `2B40(1)` moves fleet 1 to 32; fleet 0 stays on 33, Ready.
+     */
+    @Test
+    fun fleetPickTwoMoves() {
+        val hooks = ScriptedHooks()
+        val m = csvMap(hooks) {
+            val s = it.state()
+            s.setShips(1, 0, 1)
+            s.setFleetLoc(1, 33)
+            s.setFleetStatus(1, 0)
+            s.setFleetLegion(1, 0xFF)
+        } ?: return
+        val s = m.state()
+        m.moveTo(160, 150)
+        repeat(3) { m.tick() }
+        val box = m.wantMoveBox(1, listOf(1, 0, 0))
+        m.clickAnchor(33)
+        assertEquals(2, m.ds.u8(0xA69C))
+        m.char('2')
+        assertEquals(box, m.moveBox())
+        m.clickAnchor(32)
+        assertEquals(listOf(32, 1), listOf(s.fleetLoc(1), s.fleetStatus(1)))
+        assertEquals(listOf(33, 0), listOf(s.fleetLoc(0), s.fleetStatus(0)))
+        assertEquals(anchor(m.ds, 32), m.pointer())
+    }
+
+    /**
+     * docs/quirks.md Q-MOVE-01 at sea: navy 3 poked onto 30; fleet 0 onto 30 -> `+08` 1 first, `B0E0`'s
+     * `seaDuel(0, 3)` 0 (the default) -> no `2C30`, fleet stays on 33, yet `[bp-4]` = 30 and `494A(30)` warps there.
+     */
+    @Test
+    fun Q_MOVE_01_fleetMovedAndWarped() {
+        val hooks = ScriptedHooks()
+        val m = csvMap(hooks) {
+            val s = it.state()
+            s.setFleetLoc(3, 30)
+            s.setFleetStatus(3, 0)
+        } ?: return
+        val s = m.state()
+        assertTrue(30 in neighbours(m.ds, 33))
+        m.clickAnchor(33)
+        val off = m.offAnchor(30)
+        m.click(off.first, off.second)
+        assertEquals(listOf(33, 1), listOf(s.fleetLoc(0), s.fleetStatus(0)))
+        assertEquals(anchor(m.ds, 30), m.pointer())
+        assertEquals(listOf("seaDuel(0,3)"), hooks.calls)
+    }
+
+    /**
+     * 0.CSV, RNG 1B0F/E6F9, army 0 (elephants 80, cav 600, inf 4000) poked active on 32: fleet 0 onto 32 -> `4BAC` box,
+     * a click, `531F`: rand(3) = 1, men = (2·80 + 600)·4 + 4000 = 7040, 7040 / 100 = 70, ships 70 + 8 = 78
+     * quinqueremes, `+0A` 7040 / 78 = 90; `seaDuel(0, 6)` 0 -> fleet stays on 33, moved, pointer at 32.
+     */
+    @Test
+    fun defaultDuelStays() {
+        val hooks = ScriptedHooks()
+        val army = GameState.ARMIES
+        val m = csvMap(hooks) {
+            it.rng.seed(0x1B0F, 0xE6F9)
+            it.ds.w8(army + 1, 32)
+            it.ds.w16(army + 4, 600)
+            it.ds.w16(army + 6, 4000)
+            it.ds.w16(army + 8, 1)
+            it.ds.w8(army + 0x0A, 80)
+        } ?: return
+        val s = m.state()
+        m.clickAnchor(33)
+        val off = m.offAnchor(32)
+        m.click(off.first, off.second)
+        m.assertBox(m.ds.cstr(0xAC60))
+        assertEquals(emptyList(), hooks.calls)
+        m.click(160, 100)
+        assertEquals(listOf(0, 78, 0, 32, 0, 0, 90), with(s) {
+            listOf(ships(6, 0), ships(6, 1), ships(6, 2), fleetLoc(6), fleetStatus(6), fleetLegion(6), menPerShip(6))
+        })
+        assertEquals(0x3B22 to 0x4654, m.rng.state())
+        assertEquals(listOf(33, 1), listOf(s.fleetLoc(0), s.fleetStatus(0)))
+        assertEquals(anchor(m.ds, 32), m.pointer())
+        assertEquals(listOf("seaDuel(0,6)"), hooks.calls)
+    }
+
+    /** Esc in `2B40`: `di` FFFF with `[bp-4]` FF -> `494A(FF)`; nothing written, no warp. */
+    @Test
+    fun fleetMoveEsc() {
+        val hooks = ScriptedHooks()
+        val m = csvMap(hooks) ?: return
+        val off = m.offAnchor(33)
+        m.click(off.first, off.second)
+        val saved = SaveChunks.gather(m.ds)
+        m.esc()
+        assertContentEquals(saved, SaveChunks.gather(m.ds))
+        assertEquals(listOf(33, 0), listOf(m.state().fleetLoc(0), m.state().fleetStatus(0)))
+        assertEquals(off, m.pointer())
+        assertEquals(emptyList(), hooks.calls)
+    }
+
+    /** Legion 0 poked aboard fleet 0 (`+09` 0, `+11` 0, `+0C` 33): `2C3F..2C49` writes legion `+0C` = 32. */
+    @Test
+    fun legionRidesAlong() {
+        val m = csvMap {
+            val s = it.state()
+            s.setFleetLegion(0, 0)
+            s.setLegionFleet(0, 0)
+            s.setLegionLoc(0, 33)
+        } ?: return
+        val s = m.state()
+        m.clickAnchor(33)
+        m.clickAnchor(32)
+        assertEquals(listOf(32, 32, 1), listOf(s.legionLoc(0), s.fleetLoc(0), s.fleetStatus(0)))
     }
 }

@@ -11,7 +11,6 @@ private const val THREE_FLEETS = 0x12B6
 private const val RANK_LIMIT = 0x1244
 
 private const val DEAD = 0xFF
-private val NAVIES = 3..5
 
 /** `2D60`: Rome's fleets at [loc]; writes `A6A1` (alive), `A69E[]` (here) and `A69C` (here, status 0). */
 fun GameState.countFleets(loc: Int): Int {

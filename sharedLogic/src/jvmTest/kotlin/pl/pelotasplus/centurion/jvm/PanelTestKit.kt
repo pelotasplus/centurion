@@ -191,3 +191,20 @@ internal fun GameMachine.pointer() = ds.u16(0xB6) to ds.u16(0xB8)
 internal fun GameMachine.around(loc: Int) = anchor(ds, loc).let { (x, y) -> rect(x - 10, y - 10, x + 10, y + 10) }
 
 internal fun GameMachine.clickAnchor(loc: Int, button: Int = 1) = anchor(ds, loc).let { (x, y) -> click(x, y, button) }
+
+/** What `tools/turn.py` compares: the save chunks, the RNG `C8..CB`, `3D9C` and slot 6, the Marauding Fleet `1156..1161`. */
+private val stateExtras = listOf(0xC8 to 4, 0x3D9C to 1, 0x1156 to 12)
+
+private fun stateRanges(ds: DsImage) = SaveChunks.table(ds) + stateExtras
+
+/** Copies [from]'s game state (as [stateEquals] compares it) into this DS. */
+internal fun DsImage.copyState(from: DsImage) {
+    SaveChunks.scatter(this, SaveChunks.gather(from))
+    for ((at, n) in stateExtras) from.bytes.copyInto(bytes, at, at, at + n)
+}
+
+/** The state bytes that differ from [other], as "DS:xxxx ours/theirs"; empty when equal. */
+internal fun DsImage.stateEquals(other: DsImage): List<String> =
+    stateRanges(this).flatMap { (at, n) -> at until at + n }.distinct()
+        .filter { u8(it) != other.u8(it) }
+        .map { "DS:%04X %02X/%02X".format(Locale.ROOT, it, u8(it), other.u8(it)) }
