@@ -1,6 +1,9 @@
 package pl.pelotasplus.centurion.jvm
 
+import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.render.numberLeft
+import pl.pelotasplus.centurion.render.numberRight
 import pl.pelotasplus.centurion.render.textRight
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
@@ -16,7 +19,9 @@ import pl.pelotasplus.centurion.strategic.localFleetList
 import pl.pelotasplus.centurion.strategic.neighbours
 import pl.pelotasplus.centurion.strategic.pickFleet
 import pl.pelotasplus.centurion.strategic.redrawMap
+import pl.pelotasplus.centurion.strategic.shipyardPanel
 import pl.pelotasplus.centurion.strategic.waitInput
+import pl.pelotasplus.centurion.timing.GameScheduler
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -28,7 +33,7 @@ import kotlin.test.assertTrue
 /**
  * Boarding `3AE4` and landing (`382A` `393D..397B`, `39F6..3A11`) through MAIN's right-click chain `08EF` (Task 9);
  * the fleet list `2FD6`, the picker `2C6F` / `2DB2` and the fleet click `08C9` (Task 10); moving a fleet `2B40`,
- * `2C05..2C49`, `4ADA` and `ov5:B0E0` (Task 11).
+ * `2C05..2C49`, `4ADA` and `ov5:B0E0` (Task 11); the shipyard `2458` / `2615` and the count dialog `26D0` / `2900` (Tasks 12, 13).
  */
 class FleetFlowTest {
     private fun GameMachine.state() = GameState(ds)
@@ -516,10 +521,6 @@ class FleetFlowTest {
         assertEquals(listOf(32, 32, 1), listOf(s.legionLoc(0), s.fleetLoc(0), s.fleetStatus(0)))
     }
 
-    private fun GameMachine.rank(r: Int) = ds.w8(0x5971, r)
-
-    private fun GameMachine.shipLabels() = listOf(0x116A, 0x1176, 0x1182).map { ds.cstr(ds.u16(it)) }
-
     /**
      * Map-new (no Roman fleet), rank 2 (`5968[2]` 1 > 0 alive), treasury 1000: Italia, 'b' -> `2458(0)` opens slot 0 at
      * sea 32 (`2A32(0)` labels "… 0 ships"); 'c' -> `2615`: Σ 0, so `2642..2644` leaves the slot dead.
@@ -558,5 +559,197 @@ class FleetFlowTest {
         assertEquals("The enemy fleet\nprevents any shipbuilding", m.ds.cstr(0x128C))
         m.assertBox(m.ds.cstr(0x128C))
         assertEquals("Triremes:\n              ", m.shipLabels()[0])
+    }
+
+    /** Counts `buildFleet` calls, then runs the real `2458`. */
+    private class YardHooks : GameHooks() {
+        var opened = 0
+        override suspend fun GameScheduler.buildFleet(m: GameMachine, loc: Int) {
+            opened++
+            shipyardPanel(m, loc)
+        }
+    }
+
+    /**
+     * Map-new, rank 2, Italia, 'b' -> `2458(0)` (new slot 0), Esc in `54C8(11DC)` -> 0xFF: `2615` (Σ 0) leaves the
+     * slot dead, the cursor stack is back where the panel had it, and the next key reaches the panel's `54C8`.
+     */
+    @Test
+    fun shipMenuEsc() {
+        val hooks = YardHooks()
+        val m = mapLoop(hooks = hooks) { run -> run.m.rank(2) }?.m ?: return
+        m.click(145, 117)
+        val depth = m.ds.u8(0x068A)
+        m.char('b')
+        assertEquals(1, hooks.opened)
+        m.esc()
+        assertEquals(0xFF, m.state().fleetStatus(0))
+        assertEquals(depth, m.ds.u8(0x068A))
+        m.char('b')
+        assertEquals(2, hooks.opened)
+    }
+
+    /**
+     * Map-new (no Roman fleet), rank 2, treasury 1000: Italia, 'b' -> `2458(0)` slot 0, 't', '+', OK, 'c' -> `2615`
+     * on a new fleet with ships (listing "Continue (017f:2615)"): +08 = 2 Forming, +07 = the province (0), +06 = the
+     * shipyard sea (32), +09 = FF.
+     */
+    @Test
+    fun newFleetForming() {
+        val m = mapLoop { run ->
+            run.m.rank(2)
+            GameState(run.m.ds).treasury = 1000
+        }?.m ?: return
+        val s = m.state()
+        m.click(145, 117)
+        m.char('b')
+        m.char('t')
+        m.char('+')
+        m.char('o')
+        m.char('c')
+        assertEquals(listOf(1, 0, 0, 995), listOf(s.ships(0, 0), s.ships(0, 1), s.ships(0, 2), s.treasury))
+        assertEquals(listOf(2, 0, 32, 0xFF), listOf(s.fleetStatus(0), s.fleetHome(0), s.fleetLoc(0), s.fleetLegion(0)))
+    }
+
+    /** 2.CSV (rank 7, Fleet I 64/53/37 at 32, status 0, treasury 723), [poke]; Italia, 'b' -> `2458(0)`, 't' -> `26D0(0, 0, 64)`. */
+    private fun countDialog(poke: (GameMachine) -> Unit = {}): GameMachine? {
+        val m = mapLoop { run ->
+            run.loadSave("2.CSV")
+            poke(run.m)
+            redrawMap(run.m, 0xFF)
+        }?.m ?: return null
+        m.click(145, 117)
+        m.char('b')
+        m.char('t')
+        return m
+    }
+
+    /** `11CA` item boxes (x1 0x54, y1 0x4B + item boxes): '+' (91..97, 82..86), '-' (91..97, 92..96), OK, Cancel. */
+    private fun GameMachine.plus() = click(94, 84)
+    private fun GameMachine.minus() = click(94, 94)
+    private fun GameMachine.ok() = click(140, 107)
+    private fun GameMachine.cancel() = click(180, 107)
+
+    private fun GameMachine.yard() = state().let { listOf(it.ships(0, 0), it.treasury, ds.u16(0x12D4)) }
+
+    /**
+     * `271B`: (0x65,0x54)-(0x77,0x5F) in 15 and [count] right at x 0x77 (`8AC8`), (0xC2,0x74)-(0xE5,0x7E) in `[6346]`
+     * and [talents] left at (0xC2,0x74) (`8A9E`), colour 0; drawn on a copy with the pointer moved off first.
+     */
+    private fun GameMachine.assertCount(count: Int, talents: Int) {
+        moveTo(250, 180)
+        val want = copy()
+        with(want.gfx) {
+            want.ds.w16(0x9AFA, 15)
+            fill(0x65, 0x54, 0x77, 0x5F)
+            want.ds.w16(0x9B69, 0)
+            numberRight(count.toLong(), 0x77, 0x55)
+            want.ds.w16(0x9AFA, want.ds.u16(0x6346))
+            fill(0xC2, 0x74, 0xE5, 0x7E)
+            numberLeft(talents.toLong(), 0xC2, 0x74)
+        }
+        assertEquals(want.rect(0x65, 0x54, 0x77, 0x5F), rect(0x65, 0x54, 0x77, 0x5F), "count $count")
+        assertEquals(want.rect(0xC2, 0x74, 0xE5, 0x7E), rect(0xC2, 0x74, 0xE5, 0x7E), "talents $talents")
+    }
+
+    /**
+     * Three '+' clicks: 3 shown, 723 − 3·5 = 708 (cost `11FB` 5), nothing written; Cancel (1) writes nothing; again
+     * '+' and OK (0): ships 65, treasury 718, `12D4[0]` 1, and `2A32` relabels.
+     */
+    @Test
+    fun buyAndCancel() {
+        val m = countDialog() ?: return
+        assertEquals(listOf(64, 723, 0), m.yard())
+        repeat(3) { m.plus() }
+        m.assertCount(3, 708)
+        assertEquals(listOf(64, 723, 0), m.yard())
+        m.cancel()
+        assertEquals(listOf(64, 723, 0), m.yard())
+        assertEquals("Triremes:\n 64 ships", m.shipLabels()[0])
+        m.char('t')
+        m.plus()
+        m.assertCount(1, 718)
+        m.ok()
+        assertEquals(listOf(65, 718, 1), m.yard())
+        assertEquals("Triremes:\n 65 ships", m.shipLabels()[0])
+        m.char('t')
+        m.plus()
+        m.assertCount(2, 713)
+    }
+
+    /** '+', Esc -> `5593` 0xFF: nothing written; Continue: the fleet did not grow, so +08 stays 0. */
+    @Test
+    fun countEsc() {
+        val m = countDialog() ?: return
+        m.plus()
+        m.esc()
+        assertEquals(listOf(64, 723, 0), m.yard())
+        m.char('c')
+        assertEquals(listOf(64, 53, 37), List(3) { m.state().ships(0, it) })
+        assertEquals(0, m.state().fleetStatus(0))
+    }
+
+    /** '-' at the old count does nothing (`2803` `cnt > old`); '+' '-' '-' '+' then OK = one ship bought. */
+    @Test
+    fun minusFloor() {
+        val m = countDialog() ?: return
+        m.minus()
+        m.assertCount(0, 723)
+        m.plus()
+        m.minus()
+        m.minus()
+        m.plus()
+        m.assertCount(1, 718)
+        m.ok()
+        assertEquals(listOf(65, 718, 1), m.yard())
+    }
+
+    /** `27DF`: `cnt < 999` and `cost ≤ talents`. 998 ships take one more; 4 talents buy none; exactly 5 buys one. */
+    @Test
+    fun cap999AndMoney() {
+        countDialog { GameState(it.ds).setShips(0, 0, 998) }?.let { m ->
+            m.plus()
+            m.plus()
+            m.ok()
+            assertEquals(listOf(999, 718, 1), m.yard())
+        } ?: return
+        countDialog { GameState(it.ds).treasury = 4 }!!.let { m ->
+            m.plus()
+            m.ok()
+            assertEquals(listOf(64, 4, 0), m.yard())
+        }
+        countDialog { GameState(it.ds).treasury = 5 }!!.let { m ->
+            m.plus()
+            m.plus()
+            m.ok()
+            assertEquals(listOf(65, 0, 1), m.yard())
+        }
+    }
+
+    /** `2900`: a held button repeats when 10 ticks have passed since `mark0`: held 25 ticks on '+' -> ticks 0, 10, 20. */
+    @Test
+    fun heldRepeat() {
+        val m = countDialog() ?: return
+        m.moveTo(94, 84)
+        m.post(GameAction.PointerButton(1, true))
+        repeat(25) { m.tick() }
+        m.post(GameAction.PointerButton(1, false))
+        repeat(3) { m.tick() }
+        m.assertCount(3, 708)
+        m.ok()
+        assertEquals(listOf(67, 708, 3), m.yard())
+    }
+
+    /** Q-FLEET-02: buy one trireme, OK, Continue: Σ grew so `2615` sets +08 = 2, but +0A (men per ship) is not recomputed. */
+    @Test
+    fun Q_FLEET_02_menPerShipStale() {
+        val m = countDialog() ?: return
+        val s = m.state()
+        val men = s.menPerShip(0)
+        assertEquals(0x36, men)
+        m.plus()
+        m.ok()
+        m.char('c')
+        assertEquals(listOf(65, 2, men), listOf(s.ships(0, 0), s.fleetStatus(0), s.menPerShip(0)))
     }
 }

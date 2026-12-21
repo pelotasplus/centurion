@@ -131,6 +131,21 @@ internal fun GameMachine.hold(bits: Int, limit: Int = 20, repeat: Boolean = fals
     tick()
 }
 
+/** Pokes the rank `DS:5971`. */
+internal fun GameMachine.rank(r: Int) = ds.w8(0x5971, r)
+
+/** The `11DC` item labels (`116A/1176/1182`) as `2A32` rewrites them. */
+internal fun GameMachine.shipLabels() = listOf(0x116A, 0x1176, 0x1182).map { ds.cstr(ds.u16(it)) }
+
+/** No-mouse map (pointer at (125,114)): Right held to x 133, Down to y 122 (Q-INPUT-02), Space -> Italia's panel. */
+internal fun GameMachine.noMouseItalia() {
+    assertEquals(125 to 114, ds.u16(0xB6) to ds.u16(0xB8))
+    hold(1) { ds.u16(0xB6) == 133 }
+    hold(4) { ds.u16(0xB8) == 122 }
+    assertEquals(133 to 122, ds.u16(0xB6) to ds.u16(0xB8))
+    key(GameAction.Char(' '.code))
+}
+
 /** Scatters the save chunks of game file [file] into DS. */
 internal fun MapRun.loadSave(file: String) = SaveChunks.scatter(m.ds, TestData.readGameFile(dir, file))
 

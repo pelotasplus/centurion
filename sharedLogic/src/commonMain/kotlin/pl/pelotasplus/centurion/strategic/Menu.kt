@@ -10,7 +10,7 @@ import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.timing.GameScheduler
 
 /** 0x100 = no pick (`552B` / `5593`); 0xFF = Esc. */
-private const val NONE = 0x100
+internal const val MENU_NONE = 0x100
 const val MENU_ESC = 0xFF
 
 
@@ -151,7 +151,7 @@ suspend fun GameScheduler.runMenu(m: GameMachine, d: MenuDesc, current: Int): In
             MapEvent.Left -> hitTest(m.ds, d)
             else -> hotkey(d, m.ds.u8(KEY))
         }
-        if (r != NONE) break
+        if (r != MENU_NONE) break
         nextTick()
     }
     m.gfx.lightItem(d, r)
@@ -161,23 +161,23 @@ suspend fun GameScheduler.runMenu(m: GameMachine, d: MenuDesc, current: Int): In
 }
 
 /** `017f:552B`: the pointer (`DS:00B6/B8`) in the menu rect, then the first item box holding it (`8238`, inclusive). */
-private fun hitTest(ds: DsImage, d: MenuDesc): Int {
+internal fun hitTest(ds: DsImage, d: MenuDesc): Int {
     val x = ds.s16(MouseDriver.POS_X)
     val y = ds.s16(MouseDriver.POS_Y)
-    if (x < d.x1 || x > d.x2 || y < d.y1 || y > d.y2) return NONE
+    if (x < d.x1 || x > d.x2 || y < d.y1 || y > d.y2) return MENU_NONE
     val px = x - d.x1
     val py = y - d.y1
     for (i in 0 until d.count) {
         if (px >= d.boxX1(i) && px <= d.boxX2(i) && py >= d.boxY1(i) && py <= d.boxY2(i)) return i
     }
-    return NONE
+    return MENU_NONE
 }
 
 /** `017f:5593`: [toUpper] vs each hotkey; Esc -> 0xFF. */
-private fun hotkey(d: MenuDesc, key: Int): Int {
+internal fun hotkey(d: MenuDesc, key: Int): Int {
     val k = toUpper(key)
     for (i in 0 until d.count) if (d.hotkey(i) == k) return i
-    return if (k == 0x1B) MENU_ESC else NONE
+    return if (k == 0x1B) MENU_ESC else MENU_NONE
 }
 
 /**
@@ -212,7 +212,7 @@ private suspend fun GameScheduler.keyboardMenu(m: GameMachine, d: MenuDesc, curr
             0 -> {}
             else -> {
                 val r = hotkey(d, key)
-                if (r != NONE) {
+                if (r != MENU_NONE) {
                     gfx.unlightItem(d, si)
                     gfx.lightItem(d, r)
                     return r

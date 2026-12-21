@@ -417,14 +417,6 @@ class PanelGoldenTest {
     }
 
     /** No-mouse map-new: Right to x 133, Down to y 122 (location 0, nomouse-italia.bin `B6/B8`), Space (left). */
-    private fun GameMachine.noMouseItalia() {
-        assertEquals(125 to 114, ds.u16(0xB6) to ds.u16(0xB8))
-        hold(1) { ds.u16(0xB6) == 133 }
-        hold(4) { ds.u16(0xB8) == 122 }
-        assertEquals(133 to 122, ds.u16(0xB6) to ds.u16(0xB8))
-        key(GameAction.Char(' '.code))
-    }
-
     /** No-mouse [mapLoop] into Italia: `54C8(5A30)` lights item 0 (`5901`), pointer hidden; Italia draws no RNG. */
     private fun noMouseItaliaPanel(hooks: GameHooks = GameHooks()): MapRun? {
         val r = mapLoop(noMouse = true, hooks = hooks) ?: return null

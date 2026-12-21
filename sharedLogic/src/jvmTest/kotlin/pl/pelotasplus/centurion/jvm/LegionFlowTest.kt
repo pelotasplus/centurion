@@ -275,8 +275,6 @@ class LegionFlowTest {
         assertEquals(listOf("buildFleet($loc)"), hooks.calls)
     }
 
-    private fun GameMachine.rank(r: Int) = ds.w8(0x5971, r)
-
     /** `8AF2` rects of `44E5` (0xD3, 0xA7, w 0x37) and `4510` (0xE1, 0x80, w 0x18), yoff(' ') 1, H 8. */
     private fun GameMachine.talentsRect() = rect(0xD3, 0xA8, 0x10A, 0xB0)
     private fun GameMachine.manpowerRect() = rect(0xE1, 0x81, 0xF9, 0x89)
