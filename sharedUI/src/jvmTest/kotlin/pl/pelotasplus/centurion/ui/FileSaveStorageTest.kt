@@ -1,10 +1,24 @@
 package pl.pelotasplus.centurion.ui
 
+import pl.pelotasplus.centurion.boot.BootOutcome
+import pl.pelotasplus.centurion.boot.bootInit
+import pl.pelotasplus.centurion.data.DataSource
+import pl.pelotasplus.centurion.data.GameDataLoader
+import pl.pelotasplus.centurion.data.LoadResult
+import pl.pelotasplus.centurion.input.GameAction
+import pl.pelotasplus.centurion.machine.BootOptions
+import pl.pelotasplus.centurion.machine.nextTick
+import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.SaveMeta
 import pl.pelotasplus.centurion.state.SaveReadResult
 import pl.pelotasplus.centurion.state.SaveStorage
 import pl.pelotasplus.centurion.state.SaveWriteResult
+import pl.pelotasplus.centurion.state.cstr
+import pl.pelotasplus.centurion.state.importShippedSaves
+import pl.pelotasplus.centurion.strategic.loadGame
+import pl.pelotasplus.centurion.strategic.saveGame
+import pl.pelotasplus.centurion.util.findCaseInsensitive
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
@@ -172,5 +186,95 @@ class FileSaveStorageTest {
         storage.writeMeta(2, null)
         assertFalse(upperMeta.exists())
         assertNull(storage.readMeta(2))
+    }
+
+    @Test
+    fun fileSaveStorageGameRoundTrip() {
+        val dataPath = System.getenv("CENTURION_DATA_DIR")
+        if (dataPath.isNullOrBlank()) {
+            println("SKIPPED: CENTURION_DATA_DIR not set")
+            return
+        }
+        val dataDir = File(dataPath)
+        val source = object : DataSource {
+            override fun list(): List<String> = dataDir.list()?.toList().orEmpty()
+            override fun read(name: String): ByteArray? {
+                val actual = findCaseInsensitive(list(), name) ?: return null
+                return runCatching { File(dataDir, actual).readBytes() }.getOrNull()
+            }
+        }
+        val ready = assertIs<LoadResult.Ready>(GameDataLoader.validate(source))
+
+        withTempDir { tempDir ->
+            val saves = FileSaveStorage(tempDir)
+            assertEquals(listOf(0, 1, 2), importShippedSaves(source, saves))
+
+            val m1 = GameSession.bootMachine(ready, BootOptions(biosTicks = 4), saves)
+            var step = 0
+            m1.start {
+                assertEquals(BootOutcome.EnterStrategicMap, bootInit(m1, attract = {}))
+                GameState(m1.ds).turn = 12
+                GameState(m1.ds).treasury = 456
+                m1.debugModified = true
+                saveGame(m1)
+                step = 1
+                nextTick()
+                loadGame(m1)
+                step = 2
+            }
+
+            // Pass copy protection and complete bootInit -> enters saveGame slot menu.
+            m1.post(GameAction.Confirm)
+            m1.tick()
+
+            // Save into slot 4 (index 3) with description "DiskSave".
+            m1.post(GameAction.Char('4'.code))
+            m1.tick()
+            for (c in "DiskSave") {
+                m1.post(GameAction.Char(c.code))
+                m1.tick()
+            }
+            m1.post(GameAction.Confirm)
+            m1.tick()
+            assertEquals(1, step)
+
+            val csvFile = File(tempDir, "3.csv")
+            val metaFile = File(tempDir, "3.csv.meta")
+            assertTrue(csvFile.isFile, "3.csv must exist on disk")
+            assertEquals(SaveChunks.SIZE.toLong(), csvFile.length(), "3.csv must be strictly 1,780 bytes")
+            assertTrue(metaFile.isFile, "3.csv.meta sidecar must exist on disk")
+            val savedBytes = csvFile.readBytes()
+            assertContentEquals(SaveChunks.gather(m1.ds), savedBytes)
+
+            // Advance into loadGame and load slot 1 (0.CSV).
+            m1.tick()
+            m1.post(GameAction.Char('1'.code))
+            m1.tick()
+            assertEquals(2, step)
+            assertEquals(37, GameState(m1.ds).turn)
+            assertEquals(150, GameState(m1.ds).treasury)
+            assertFalse(m1.debugModified)
+
+            // Cold reload from disk on a second FileSaveStorage and freshly bootInit-ed GameMachine.
+            val saves2 = FileSaveStorage(tempDir)
+            val m2 = GameSession.bootMachine(ready, BootOptions(biosTicks = 4), saves2)
+            var reloaded = false
+            m2.start {
+                assertEquals(BootOutcome.EnterStrategicMap, bootInit(m2, attract = {}))
+                loadGame(m2)
+                reloaded = true
+            }
+            m2.post(GameAction.Confirm)
+            m2.tick()
+            m2.post(GameAction.Char('4'.code))
+            m2.tick()
+            assertTrue(reloaded)
+
+            assertContentEquals(savedBytes, SaveChunks.gather(m2.ds))
+            assertEquals(12, GameState(m2.ds).turn)
+            assertEquals(456, GameState(m2.ds).treasury)
+            assertEquals("DiskSave", m2.ds.cstr(0xA8F0))
+            assertTrue(m2.debugModified)
+        }
     }
 }

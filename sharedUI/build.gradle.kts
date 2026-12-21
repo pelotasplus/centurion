@@ -60,7 +60,16 @@ kotlin {
     }
 }
 
+// Full-data tests read CENTURION_DATA_DIR (and optional CENTURION_RE_DIR): declare as task inputs so a cached no-data run is not reused.
+val centurionDataDir = providers.environmentVariable("CENTURION_DATA_DIR").orElse("")
+val centurionReDir = providers.environmentVariable("CENTURION_RE_DIR").orElse("")
+
 tasks.withType<Test>().configureEach {
+    inputs.property("centurionDataDir", centurionDataDir)
+    centurionDataDir.get().takeIf { it.isNotBlank() }?.let {
+        inputs.files(it).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("centurionData")
+    }
+    inputs.property("centurionReDir", centurionReDir)
     testLogging {
         events("passed", "skipped", "failed")
         showStandardStreams = true

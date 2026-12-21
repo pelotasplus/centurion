@@ -11,7 +11,9 @@ import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.MainStartup
+import pl.pelotasplus.centurion.state.MemorySaveStorage
 import pl.pelotasplus.centurion.state.OvlDgroup
+import pl.pelotasplus.centurion.state.SaveStorage
 import pl.pelotasplus.centurion.strategic.showMap
 import pl.pelotasplus.centurion.strategic.strategic
 import pl.pelotasplus.centurion.timing.GameScheduler
@@ -27,7 +29,11 @@ internal class MapRun(val m: GameMachine, val dir: File, val songs: MutableList<
  * (context, [showMap]) and the first `359B` iteration's `1BE6(B6, B8)`, then [after].
  * [after] runs to its first wait before this returns. Null when game data is absent.
  */
-internal fun mapHandoff(noMouse: Boolean = false, after: suspend GameScheduler.(MapRun) -> Unit = {}): MapRun? {
+internal fun mapHandoff(
+    noMouse: Boolean = false,
+    saves: SaveStorage = MemorySaveStorage(),
+    after: suspend GameScheduler.(MapRun) -> Unit = {},
+): MapRun? {
     val dir = TestData.dataDirOrSkip() ?: return null
     val ready = assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir)))
     val ds = OvlDgroup.load(ready.files.getValue("OVL0.OVL"))
@@ -37,7 +43,7 @@ internal fun mapHandoff(noMouse: Boolean = false, after: suspend GameScheduler.(
         override fun play(song: Int) { songs += song }
         override fun stop() {}
     }
-    val m = GameMachine(ds, GameAssets.boot(ready), sink, GameAssets.strategic(ready))
+    val m = GameMachine(ds, GameAssets.boot(ready), sink, GameAssets.strategic(ready), saves = saves)
     val r = MapRun(m, dir, songs)
     var outcome: BootOutcome? = null
     m.start {

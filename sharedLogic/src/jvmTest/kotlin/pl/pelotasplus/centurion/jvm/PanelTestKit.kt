@@ -6,7 +6,9 @@ import pl.pelotasplus.centurion.render.Framebuffer
 import pl.pelotasplus.centurion.render.toArgb
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
+import pl.pelotasplus.centurion.state.MemorySaveStorage
 import pl.pelotasplus.centurion.state.SaveChunks
+import pl.pelotasplus.centurion.state.SaveStorage
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.strategic.EndTurn
 import pl.pelotasplus.centurion.strategic.GameHooks
@@ -130,8 +132,9 @@ private val goldenDir = File(System.getProperty("centurion.golden.dir") ?: "gold
 internal fun mapLoop(
     noMouse: Boolean = false,
     hooks: StrategicHooks = GameHooks(),
+    saves: SaveStorage = MemorySaveStorage(),
     before: suspend GameScheduler.(MapRun) -> Unit = {},
-): MapRun? = mapHandoff(noMouse) { before(it); strategicLoop(it.m, hooks) }
+): MapRun? = mapHandoff(noMouse, saves = saves) { before(it); strategicLoop(it.m, hooks) }
 
 /** Full screen against `golden/[name].png`. */
 internal fun GameMachine.checkGolden(name: String, fb: Framebuffer = display.screen) {

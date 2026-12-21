@@ -17,19 +17,27 @@ import pl.pelotasplus.centurion.machine.snapshot
 import pl.pelotasplus.centurion.render.toArgb
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
+import pl.pelotasplus.centurion.state.MemorySaveStorage
 import pl.pelotasplus.centurion.state.OvlDgroup
 import pl.pelotasplus.centurion.state.SaveChunks
+import pl.pelotasplus.centurion.state.SaveMeta
+import pl.pelotasplus.centurion.state.SaveReadResult
+import pl.pelotasplus.centurion.state.SaveStorage
 import pl.pelotasplus.centurion.state.cstr
+import pl.pelotasplus.centurion.state.importShippedSaves
 import pl.pelotasplus.centurion.strategic.ALLIANCES
 import pl.pelotasplus.centurion.strategic.END_TURN_RECT
 import pl.pelotasplus.centurion.strategic.GameHooks
+import pl.pelotasplus.centurion.strategic.INVASION_ODDS
 import pl.pelotasplus.centurion.strategic.LEGION_SLOTS
 import pl.pelotasplus.centurion.strategic.MenuDesc
 import pl.pelotasplus.centurion.strategic.MapOutcome
 import pl.pelotasplus.centurion.strategic.NEGO_MENU
 import pl.pelotasplus.centurion.strategic.NONE
 import pl.pelotasplus.centurion.strategic.RecordingHooks
+import pl.pelotasplus.centurion.strategic.SAVE_DESC
 import pl.pelotasplus.centurion.strategic.StrategicHooks
+import pl.pelotasplus.centurion.strategic.TRIBUTE_TOTAL
 import pl.pelotasplus.centurion.strategic.anchor
 import pl.pelotasplus.centurion.strategic.strategic
 import pl.pelotasplus.centurion.timing.GameScheduler
@@ -66,6 +74,7 @@ class StrategicEndToEndTest {
         ticks: Long,
         hooks: StrategicHooks? = null,
         save: String? = null,
+        saves: SaveStorage = MemorySaveStorage(),
         poke: (GameMachine) -> Unit = {},
     ): Run {
         val ready = assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir)))
@@ -77,7 +86,7 @@ class StrategicEndToEndTest {
         r.m = runReplay(
             make = {
                 val ds = OvlDgroup.load(ready.files.getValue("OVL0.OVL")).also { MainStartup.apply(it, BootOptions(biosTicks = 4)) }
-                GameMachine(ds, GameAssets.boot(ready), sink, GameAssets.strategic(ready))
+                GameMachine(ds, GameAssets.boot(ready), sink, GameAssets.strategic(ready), saves = saves)
             },
             script = { m ->
                 r.outcome = play(m, StrategicMapEntry(hooks ?: r.hooks), onHandoff = {
@@ -179,6 +188,7 @@ class StrategicEndToEndTest {
         fun move(x: Int, y: Int) = apply { log += t to GameAction.PointerMove(x, y); t += 1 }
         fun key(a: GameAction) = apply { log += t to a; t += 3 }
         fun char(c: Char) = key(GameAction.Char(c.code))
+        fun type(text: String) = apply { for (c in text) char(c) }
         fun esc() = key(GameAction.Cancel)
         fun wait(n: Int) = apply { t += n }
         fun click(x: Int, y: Int, button: Int = 1) = apply {
@@ -650,6 +660,155 @@ class StrategicEndToEndTest {
         assertEquals(ha.parleys.single().trace, hb.parleys.single().trace)
         assertEquals(a.m.snapshot(), b.m.snapshot())
         assertContentEquals(a.m.display.screen.pixels, b.m.display.screen.pixels)
+        assertEquals(a.songs, b.songs)
+    }
+
+    private fun shippedSaves(dir: File): MemorySaveStorage =
+        MemorySaveStorage().also { importShippedSaves(TestData.source(dir), it) }
+
+    private fun runSaveLoadRoundTrip(dir: File, s: Script): Pair<Run, MemorySaveStorage> {
+        val saves = shippedSaves(dir)
+        val r = replay(dir, BOOT + s.log, s.t, hooks = GameHooks(), saves = saves) { m ->
+            m.ds.w8(INVASION_ODDS, 42)
+            m.ds.w8(0x800D, 19)
+        }
+        return r to saves
+    }
+
+    /**
+     * Boot -> map -> End Turn -> Italia rate 2 -> Save slot 4 ("Turn1") -> Load slot 1 (`0.CSV`, `map-0csv` golden +
+     * Q-SAVE-01 unsaved fields preserved) -> Load slot 4 ("Turn1") -> back on map, strictly via `runReplay` `post`->`tick`.
+     */
+    @Test
+    fun saveAndLoadRoundTripFromMap() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val s = Script()
+
+        // Step 1: End Turn (turn 0 -> 1, "274 BC", treasury 28, Italia manpower 5175, C092 == 108).
+        s.char('E')
+        runSaveLoadRoundTrip(dir, s).first.let { r ->
+            val st = GameState(r.m.ds)
+            assertEquals(1, st.turn)
+            assertEquals("274 BC", r.m.ds.cstr(0xAC60))
+            assertEquals(28, st.treasury)
+            assertEquals(5175, st.manpower(0))
+            assertEquals(108L, r.m.ds.dword(TRIBUTE_TOTAL))
+        }
+
+        // Step 2: Click Italia (145,117), 't', 'i' (tribute rate -> 2), 'c' (back on map, pointer warped to (125,114)).
+        s.click(145, 117).char('t').char('i').char('c')
+        runSaveLoadRoundTrip(dir, s).first.let { r ->
+            assertEquals(2, GameState(r.m.ds).tributeRate(0))
+            assertEquals(125 to 114, r.m.pointer())
+            assertEquals("274 BC", r.m.ds.cstr(0xAC60))
+        }
+
+        // Step 3: Esc, 's', '4', type "Turn1", Confirm -> saved slot 3 (1,780 bytes), back on map "274 BC", song 1.
+        s.esc().char('s').char('4').type("Turn1").key(GameAction.Confirm)
+        val slot3Bytes = runSaveLoadRoundTrip(dir, s).let { (r, saves) ->
+            val bytes = assertIs<SaveReadResult.Ok>(saves.read(3)).bytes
+            assertEquals(SaveChunks.SIZE, bytes.size)
+            assertEquals("274 BC", r.m.ds.cstr(0xAC60))
+            assertEquals(1, r.songs.last())
+            assertEquals(InputContext.StrategicMap, r.m.context)
+            bytes
+        }
+
+        // Step 4: Esc, 'l', '1' (loads 0.CSV: turn 37, "238 BC", treasury 150, rank 5, 15 provinces) -> map-0csv golden
+        // + Q-SAVE-01 unsaved fields preserved.
+        s.esc().char('l').char('1')
+        runSaveLoadRoundTrip(dir, s).first.let { r ->
+            val m = r.m
+            val st = GameState(m.ds)
+            assertEquals(37, st.turn)
+            assertEquals("238 BC", m.ds.cstr(0xAC60))
+            assertEquals(150, st.treasury)
+            assertEquals(5, st.rank)
+            assertEquals(15, (0 until GameState.PROVINCE_COUNT).count { st.provinceStatus(it) != 0 })
+            m.checkGolden("map-0csv")
+            assertEquals(0x1B0F to 0xE6F9, m.rng.state())
+            assertEquals(42, m.ds.u8(INVASION_ODDS))
+            assertEquals(19, m.ds.u8(0x800D))
+        }
+
+        // Step 5: Esc, 'l', '4' (reloads slot 3 "Turn1") -> full state + unsaved fields restored.
+        s.esc().char('l').char('4')
+        val (finalRun, finalSaves) = runSaveLoadRoundTrip(dir, s)
+        val m = finalRun.m
+        val st = GameState(m.ds)
+        val storedSlot3 = assertIs<SaveReadResult.Ok>(finalSaves.read(3)).bytes
+        assertContentEquals(slot3Bytes, storedSlot3)
+        assertEquals("274 BC", m.ds.cstr(0xAC60))
+        assertEquals(1, st.turn)
+        assertEquals(28, st.treasury)
+        assertEquals(2, st.tributeRate(0))
+        assertEquals(5175, st.manpower(0))
+        assertEquals(108L, m.ds.dword(TRIBUTE_TOTAL))
+        assertEquals("Turn1", m.ds.cstr(SAVE_DESC))
+        assertContentEquals(storedSlot3, SaveChunks.gather(m.ds))
+        assertEquals(42, m.ds.u8(INVASION_ODDS))
+        assertEquals(19, m.ds.u8(0x800D))
+        assertEquals(0x1B0F to 0xE6F9, m.rng.state())
+        assertEquals(InputContext.StrategicMap, m.context)
+        assertTrue(m.cursor.visible)
+        assertNull(finalRun.outcome)
+    }
+
+    /** Debug-modified sidecar persists across Save, is cleared by New Game, and is restored by Load. */
+    @Test
+    fun saveLoadDebugModifiedEndToEnd() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        fun run(s: Script): Pair<Run, MemorySaveStorage> {
+            val saves = MemorySaveStorage()
+            val r = replay(dir, BOOT + s.log, s.t, hooks = GameHooks(), saves = saves) { it.debugModified = true }
+            return r to saves
+        }
+
+        // Step 1: Save slot 5 ("Cheated") with debugModified == true.
+        val s = Script().esc().char('s').char('5').type("Cheated").key(GameAction.Confirm)
+        run(s).let { (r, saves) ->
+            assertEquals(SaveChunks.SIZE, assertIs<SaveReadResult.Ok>(saves.read(4)).bytes.size)
+            assertEquals(SaveMeta(true), saves.readMeta(4))
+            assertEquals("Cheated", r.m.ds.cstr(SAVE_DESC))
+            assertTrue(r.m.debugModified)
+        }
+
+        // Step 2: New Game clears debugModified.
+        s.esc().char('n')
+        run(s).first.let { r ->
+            assertFalse(r.m.debugModified)
+            assertEquals("New Game", r.m.ds.cstr(SAVE_DESC))
+        }
+
+        // Step 3: Load slot 5 restores debugModified == true from sidecar.
+        s.esc().char('l').char('5')
+        val (r, saves) = run(s)
+        assertEquals(SaveMeta(true), saves.readMeta(4))
+        assertTrue(r.m.debugModified)
+        assertEquals("Cheated", r.m.ds.cstr(SAVE_DESC))
+        assertEquals(InputContext.StrategicMap, r.m.context)
+        assertNull(r.outcome)
+    }
+
+    /** [saveAndLoadRoundTripFromMap] run twice on fresh storages: equal snapshot, slot 3 bytes, and songs. */
+    @Test
+    fun deterministicSaveLoad() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val s = Script()
+            .char('E')
+            .click(145, 117).char('t').char('i').char('c')
+            .esc().char('s').char('4').type("Turn1").key(GameAction.Confirm)
+            .esc().char('l').char('1')
+            .esc().char('l').char('4')
+        val (a, savesA) = runSaveLoadRoundTrip(dir, s)
+        val (b, savesB) = runSaveLoadRoundTrip(dir, s)
+        val slot3A = assertIs<SaveReadResult.Ok>(savesA.read(3)).bytes
+        val slot3B = assertIs<SaveReadResult.Ok>(savesB.read(3)).bytes
+        assertEquals("Turn1", a.m.ds.cstr(SAVE_DESC))
+        assertEquals(1, GameState(a.m.ds).turn)
+        assertEquals(2, GameState(a.m.ds).tributeRate(0))
+        assertEquals(a.m.snapshot(), b.m.snapshot())
+        assertContentEquals(slot3A, slot3B)
         assertEquals(a.songs, b.songs)
     }
 
