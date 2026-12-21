@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.strategic
 
+import pl.pelotasplus.centurion.battle.landBattle as runLandBattle
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.timing.GameScheduler
 
@@ -33,4 +34,7 @@ open class GameHooks : StrategicHooks {
     override suspend fun GameScheduler.save(m: GameMachine) = saveGame(m)
 
     override suspend fun GameScheduler.load(m: GameMachine) = loadGame(m)
+
+    override suspend fun GameScheduler.landBattle(m: GameMachine, p: Int, legion: Int, enemy: Int): Boolean =
+        runLandBattle(m, p, legion, enemy)
 }

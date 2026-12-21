@@ -51,5 +51,18 @@ object Bindings {
             Binding("Enter", "save (empty -> Untitled)"),
             Binding("Esc", "cancel"),
         )
+        InputContext.LandBattle -> listOf(
+            Binding("B, W, R, L / 1-5", "choose formation / tactic"),
+            Binding("Esc", "cancel setup / close bar"),
+            Binding("click, Space, Enter", "open command bar"),
+            Binding("S", "show all orders"),
+            Binding("M", "melee / release cohort"),
+            Binding("R", "retreat / run away"),
+            Binding("D, Esc", "done (resume battle)"),
+            Binding("click + drag cohort", "set unit order"),
+            Binding("no mouse: arrows", "move pointer / target"),
+            Binding("no mouse: Space", "select unit / clear orders"),
+            Binding("no mouse: Enter, Esc", "commit order"),
+        )
     }
 }
