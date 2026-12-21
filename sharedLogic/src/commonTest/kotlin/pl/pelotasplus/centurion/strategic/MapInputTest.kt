@@ -236,6 +236,62 @@ class MapInputTest {
         assertFalse(m.scheduler.isFinished)
     }
 
+    /** Starts `pause(m, n)` at tick 0; the tick it returned at, or -1. */
+    private fun pause(m: GameMachine, n: Int): () -> Long {
+        var at = -1L
+        m.start { pause(m, n); at = m.ticks }
+        return { at }
+    }
+
+    private fun GameMachine.tickTo(t: Long) { while (ticks < t) tick() }
+
+    @Test
+    fun pauseRunsOut() {
+        val m = machine()
+        val at = pause(m, 72)
+        m.tickTo(71)
+        assertEquals(-1L, at())
+        m.tick()
+        assertEquals(72L, at())
+        val z = machine()
+        assertEquals(0L, pause(z, 0)())
+    }
+
+    @Test
+    fun pauseClickEnds() {
+        val m = machine()
+        val at = pause(m, 72)
+        m.tickTo(9)
+        m.post(GameAction.PointerButton(1, true))
+        m.tick()
+        assertEquals(10L, at())
+    }
+
+    @Test
+    fun Q_NEGO_05_pauseEatsKey() {
+        val m = machine()
+        val at = pause(m, 72)
+        m.tickTo(4)
+        m.post(GameAction.Char('d'.code))
+        m.tick()
+        assertEquals(5L, at())
+        assertEquals(0, m.keyboard.pending())
+    }
+
+    @Test
+    fun Q_NEGO_05_noMouseSpace() {
+        // 363F sets B2 = 1 and returns 0; the next pass's 0644 clears B2 before 0162 tests it.
+        val m = machine(noMouse = true)
+        val at = pause(m, 72)
+        m.tickTo(4)
+        m.post(GameAction.Char(' '.code))
+        m.tickTo(71)
+        assertEquals(-1L, at())
+        m.tick()
+        assertEquals(72L, at())
+        assertEquals(0, m.ds.u16(MouseDriver.BUTTONS))
+    }
+
     private fun pointerAt(x: Int, y: Int) = machine(noMouse = true).apply {
         // 494A ranges.
         mouse.setRangeX(0, 0x137); mouse.setRangeY(0, 0xB9)

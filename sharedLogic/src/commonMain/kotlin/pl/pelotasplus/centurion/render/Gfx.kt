@@ -97,6 +97,30 @@ class Gfx(val ds: DsImage, val display: Display, val tables: PaletteTables) {
         }
     }
 
+    /**
+     * 017f:950E with source = destination = the current target (`C0D0`): inclusive (x1, y1)-(x2, y2) to (dx, dy),
+     * rows top to bottom. Callers never overlap downward.
+     */
+    fun copyWithin(x1: Int, y1: Int, x2: Int, y2: Int, dx: Int, dy: Int) {
+        val f = fb
+        val w = x2 - x1 + 1
+        if (w <= 0) return
+        for (row in 0..y2 - y1) {
+            val sy = y1 + row; val ty = dy + row
+            if (sy !in 0 until f.height || ty !in 0 until f.height) continue
+            f.pixels.copyInto(f.pixels, ty * f.width + dx, sy * f.width + x1, sy * f.width + x1 + w)
+        }
+    }
+
+    /** 017f:32E2: colour 0 one pixel below / right of the rect, colour 8 two pixels. Leaves DS:9AFA = 8. */
+    fun dropShadow(x1: Int, y1: Int, x2: Int, y2: Int) {
+        for (d in 1..2) {
+            color(if (d == 1) 0 else 8)
+            hline(x1 + d, y2 + d, x2 + d)
+            vline(x2 + d, y1 + d, y2 + d)
+        }
+    }
+
     /** 017f:3134; [fill] 0xFFFF = no fill. Leaves DS:9AFA = 0x0F. */
     fun bevel(x1: Int, y1: Int, x2: Int, y2: Int, fill: Int) {
         if (fill != 0xFFFF) color(fill).also { fill(x1, y1, x2, y2) }

@@ -37,6 +37,24 @@ suspend fun GameScheduler.waitInput(m: GameMachine): MapEvent {
     }
 }
 
+/**
+ * `017f:0143` (Q-NEGO-05): wait [ticks] from `mark0`, ended early by a button in `B2` or any key (consumed). The
+ * original busy-loops; the port yields one tick per pass.
+ */
+suspend fun GameScheduler.pause(m: GameMachine, ticks: Int) {
+    m.timer.mark0()
+    val target = (m.timer.now + (ticks and 0xFFFF)) and 0xFFFFFFFFL
+    while (true) {
+        val now = m.timer.now
+        if (target shr 16 < now shr 16) return
+        m.mouse.poll()
+        if (m.ds.u16(MouseDriver.BUTTONS) != 0) return
+        if (m.mouseKey() != 0) return
+        if (now >= target) return
+        nextTick()
+    }
+}
+
 /** `017f:35DB`. */
 suspend fun GameScheduler.waitRelease(m: GameMachine) {
     while (m.ds.u16(MouseDriver.BUTTONS) != 0) {

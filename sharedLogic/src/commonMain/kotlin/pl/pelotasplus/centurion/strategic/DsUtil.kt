@@ -206,3 +206,17 @@ internal const val ALLIANCES = 0xC106
 /** Option code that cuts the menu to two items (`6122`); first tribute action, Low (`61FB`). */
 internal const val TWO_ITEMS = 0x3D
 internal const val LOW = 14
+
+/** Dialogue panel (`5AE4`): next line y (u16), quote byte (u8, NUL after it), scroll source rect (s16 x1, y1, x2, y2). */
+internal const val TEXT_Y = 0xC1D8
+internal const val QUOTE = 0x3E72
+internal const val SCROLL_RECT = 0x3E74
+
+/** The scroll rect's y1, written by each `5AE4` call (lh + 0x56). */
+internal const val SCROLL_Y = SCROLL_RECT + 2
+
+/** "" (`5AC2`'s blank line). */
+internal const val EMPTY_TEXT = 0x3E02
+
+/** Erase colour of `7CB2`'s prompt (u16, set to 0x10C by `ov1:B18A`). */
+internal const val PROMPT_ERASE = 0x6348

@@ -2,6 +2,7 @@ package pl.pelotasplus.centurion.boot
 
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.strategic.MapOutcome
+import pl.pelotasplus.centurion.strategic.PROMPT_ERASE
 import pl.pelotasplus.centurion.strategic.StrategicAssets
 import pl.pelotasplus.centurion.timing.GameScheduler
 
@@ -37,7 +38,7 @@ suspend fun GameScheduler.bootInit(
     m.display.dac.loadCmap(m.assets.cmap)
     ds.w16(0x6344, 0x74)
     ds.w16(0x6346, 0x1A)
-    ds.w16(0x6348, 0x10C)
+    ds.w16(PROMPT_ERASE, 0x10C)
     ds.w8(0x636C, 'm'.code)
     attract(m)
     // 1C7F: pointer save-under 24x16; segment DS:A694 is a heap allocation.
