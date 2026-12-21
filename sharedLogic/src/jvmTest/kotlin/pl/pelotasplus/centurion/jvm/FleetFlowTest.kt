@@ -592,13 +592,17 @@ class FleetFlowTest {
     /**
      * Map-new (no Roman fleet), rank 2, treasury 1000: Italia, 'b' -> `2458(0)` slot 0, 't', '+', OK, 'c' -> `2615`
      * on a new fleet with ships (listing "Continue (017f:2615)"): +08 = 2 Forming, +07 = the province (0), +06 = the
-     * shipyard sea (32), +09 = FF.
+     * shipyard sea (32), +09 = FF. Slot 0's +06/+07/+09 are poked to 7/5/3 first so each write shows.
      */
     @Test
     fun newFleetForming() {
         val m = mapLoop { run ->
             run.m.rank(2)
-            GameState(run.m.ds).treasury = 1000
+            val s = GameState(run.m.ds)
+            s.treasury = 1000
+            s.setFleetLoc(0, 7)
+            s.setFleetHome(0, 5)
+            s.setFleetLegion(0, 3)
         }?.m ?: return
         val s = m.state()
         m.click(145, 117)
@@ -612,7 +616,7 @@ class FleetFlowTest {
     }
 
     /** 2.CSV (rank 7, Fleet I 64/53/37 at 32, status 0, treasury 723), [poke]; Italia, 'b' -> `2458(0)`, 't' -> `26D0(0, 0, 64)`. */
-    private fun countDialog(poke: (GameMachine) -> Unit = {}): GameMachine? {
+    private fun openCountDialog(poke: (GameMachine) -> Unit = {}): GameMachine? {
         val m = mapLoop { run ->
             run.loadSave("2.CSV")
             poke(run.m)
@@ -658,7 +662,7 @@ class FleetFlowTest {
      */
     @Test
     fun buyAndCancel() {
-        val m = countDialog() ?: return
+        val m = openCountDialog() ?: return
         assertEquals(listOf(64, 723, 0), m.yard())
         repeat(3) { m.plus() }
         m.assertCount(3, 708)
@@ -677,22 +681,26 @@ class FleetFlowTest {
         m.assertCount(2, 713)
     }
 
-    /** '+', Esc -> `5593` 0xFF: nothing written; Continue: the fleet did not grow, so +08 stays 0. */
+    /**
+     * '+', Esc -> `5593` 0xFF: nothing written and the dialog closes, so 't' reopens it (in `11CA` 't' is no hotkey)
+     * and '+', OK buys exactly one: 65, 718, `12D4[0]` 1. A dialog left open would carry the first '+' (66).
+     */
     @Test
     fun countEsc() {
-        val m = countDialog() ?: return
+        val m = openCountDialog() ?: return
         m.plus()
         m.esc()
         assertEquals(listOf(64, 723, 0), m.yard())
-        m.char('c')
-        assertEquals(listOf(64, 53, 37), List(3) { m.state().ships(0, it) })
-        assertEquals(0, m.state().fleetStatus(0))
+        m.char('t')
+        m.plus()
+        m.ok()
+        assertEquals(listOf(65, 718, 1), m.yard())
     }
 
     /** '-' at the old count does nothing (`2803` `cnt > old`); '+' '-' '-' '+' then OK = one ship bought. */
     @Test
     fun minusFloor() {
-        val m = countDialog() ?: return
+        val m = openCountDialog() ?: return
         m.minus()
         m.assertCount(0, 723)
         m.plus()
@@ -707,18 +715,18 @@ class FleetFlowTest {
     /** `27DF`: `cnt < 999` and `cost ≤ talents`. 998 ships take one more; 4 talents buy none; exactly 5 buys one. */
     @Test
     fun cap999AndMoney() {
-        countDialog { GameState(it.ds).setShips(0, 0, 998) }?.let { m ->
+        openCountDialog { GameState(it.ds).setShips(0, 0, 998) }?.let { m ->
             m.plus()
             m.plus()
             m.ok()
             assertEquals(listOf(999, 718, 1), m.yard())
         } ?: return
-        countDialog { GameState(it.ds).treasury = 4 }!!.let { m ->
+        openCountDialog { GameState(it.ds).treasury = 4 }!!.let { m ->
             m.plus()
             m.ok()
             assertEquals(listOf(64, 4, 0), m.yard())
         }
-        countDialog { GameState(it.ds).treasury = 5 }!!.let { m ->
+        openCountDialog { GameState(it.ds).treasury = 5 }!!.let { m ->
             m.plus()
             m.plus()
             m.ok()
@@ -726,24 +734,29 @@ class FleetFlowTest {
         }
     }
 
-    /** `2900`: a held button repeats when 10 ticks have passed since `mark0`: held 25 ticks on '+' -> ticks 0, 10, 20. */
+    /**
+     * `2900`: a held button repeats once `01AE` (ticks since `mark0`) reaches 10 (`293C cmp ax, 0Ah / jb`): picks on
+     * ticks 0, 10, 20. Held 20 ticks -> 2, held 21 -> 3; a threshold of 9 would give 3 at 20, 11 would give 2 at 21.
+     */
     @Test
     fun heldRepeat() {
-        val m = countDialog() ?: return
-        m.moveTo(94, 84)
-        m.post(GameAction.PointerButton(1, true))
-        repeat(25) { m.tick() }
-        m.post(GameAction.PointerButton(1, false))
-        repeat(3) { m.tick() }
-        m.assertCount(3, 708)
-        m.ok()
-        assertEquals(listOf(67, 708, 3), m.yard())
+        for ((held, n) in listOf(20 to 2, 21 to 3)) {
+            val m = openCountDialog() ?: return
+            m.moveTo(94, 84)
+            m.post(GameAction.PointerButton(1, true))
+            repeat(held) { m.tick() }
+            m.post(GameAction.PointerButton(1, false))
+            repeat(3) { m.tick() }
+            m.assertCount(n, 723 - 5 * n)
+            m.ok()
+            assertEquals(listOf(64 + n, 723 - 5 * n, n), m.yard(), "held $held")
+        }
     }
 
     /** Q-FLEET-02: buy one trireme, OK, Continue: Σ grew so `2615` sets +08 = 2, but +0A (men per ship) is not recomputed. */
     @Test
     fun Q_FLEET_02_menPerShipStale() {
-        val m = countDialog() ?: return
+        val m = openCountDialog() ?: return
         val s = m.state()
         val men = s.menPerShip(0)
         assertEquals(0x36, men)

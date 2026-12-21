@@ -157,7 +157,7 @@ suspend fun GameScheduler.shipCount(m: GameMachine, f: Int, kind: Int, old: Int)
  * arrows `C0EC` (0x5A,0x51) and `C0EE` (0x5A,0x5B); in colour 0 the ship's name (0x7C,0x55), "Cost:" (0xBE,0x55), the
  * cost (0xD6,0x55), "Available talents:" (0x72,0x74), and without a driver the keys line at (0x5A,0x69).
  */
-fun countDialog(m: GameMachine, kind: Int) {
+internal fun countDialog(m: GameMachine, kind: Int) {
     val ds = m.ds
     val gfx = m.gfx
     val mouse = ds.u16(MouseDriver.PRESENT) != 0
@@ -180,7 +180,7 @@ fun countDialog(m: GameMachine, kind: Int) {
  * `1BE6`; no button -> `12D2` = FFFF; with `12D2` 0 (held) and under 10 ticks since mark 0, nothing; a button ->
  * `12D2` = 0 and `552B`, else `5593` of `03AA`; mark 0; until a pick. `1D8A`. A held button repeats every 10 ticks.
  */
-suspend fun GameScheduler.countMenu(m: GameMachine, d: MenuDesc): Int {
+internal suspend fun GameScheduler.countMenu(m: GameMachine, d: MenuDesc): Int {
     val ds = m.ds
     if (ds.u16(MouseDriver.PRESENT) == 0) return countKeys(m, d)
     m.cursor.push(true)
@@ -211,7 +211,7 @@ suspend fun GameScheduler.countMenu(m: GameMachine, d: MenuDesc): Int {
  * else bit 4 -> '-' (3), `A2 ^= A3` when `A5` is 0. Without a pick, `03AA`: '+', Enter, 0x10, Space -> OK (0); 0
  * nothing; else `5593` (Esc -> FF).
  */
-suspend fun GameScheduler.countKeys(m: GameMachine, d: MenuDesc): Int {
+internal suspend fun GameScheduler.countKeys(m: GameMachine, d: MenuDesc): Int {
     val ds = m.ds
     while (true) {
         var r = MENU_NONE
