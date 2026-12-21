@@ -9,17 +9,11 @@ import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.text.TextLayout
 import pl.pelotasplus.centurion.timing.GameScheduler
 
-/** Career dwords: enemy soldiers slain, legionnaires killed, enemy ships sunk, own ships sunk; then tribute, bets, plunder. */
-private const val SLAIN = 0xC082
-private const val KILLED = 0xC086
-private const val SHIPS_SUNK = 0xC08A
-private const val SHIPS_LOST = 0xC08E
+/** Career dwords not shared with other overlays: bets, plunder (`ov4:DF74`). */
 private const val BETS = 0xC096
 private const val PLUNDER = 0xC09A
 
-/** Career words after [BATTLES_WON]: fleet battles, fleet battles won, [GAMES_HELD], races, races won, then [ALLIANCES]. */
-private const val FLEET_BATTLES = 0xC0FC
-private const val FLEET_WON = 0xC0FE
+/** Career words after [GAMES_HELD]: races, races won (`ov4:DF74`). */
 private const val RACES = 0xC102
 private const val RACES_WON = 0xC104
 
@@ -49,20 +43,20 @@ fun careerText(ds: DsImage): String = buildString {
     }
     val won = ds.cwd(BATTLES_WON)
     s(0x8D2B); n(won); s(0x8D30); n(ds.cwd(BATTLES_FOUGHT) - won)
-    s(0x8D43); n(ds.dword(KILLED)); s(0x8D57); n(ds.dword(SLAIN)); s(0x8D76)
-    val fleet = ds.u16(FLEET_BATTLES)
+    s(0x8D43); n(ds.dword(CAREER_ROMAN_LOST)); s(0x8D57); n(ds.dword(CAREER_ENEMY_LOST)); s(0x8D76)
+    val fleet = ds.u16(CAREER_FLEET_BATTLES)
     if (fleet != 0) {
-        val fleetWon = ds.u16(FLEET_WON)
+        val fleetWon = ds.u16(CAREER_FLEET_WON)
         s(0x8D94)
-        if (fleetWon != 0) { s(0x8D99); n(ds.cwd(FLEET_WON)); s(0x8D9E) }
+        if (fleetWon != 0) { s(0x8D99); n(ds.cwd(CAREER_FLEET_WON)); s(0x8D9E) }
         s(0x8DB2)
         when {
             // E125..E12D: FE - FC + 1 == 0 (16-bit); E134..E13B: FC == FE.
             (fleetWon - fleet + 1) and 0xFFFF == 0 -> s(0x8DB8)
             fleet == fleetWon -> { s(0x8DC9); s(0x8DCC) }
-            else -> { n(ds.cwd(FLEET_BATTLES) - ds.cwd(FLEET_WON)); s(0x8DCC) }
+            else -> { n(ds.cwd(CAREER_FLEET_BATTLES) - ds.cwd(CAREER_FLEET_WON)); s(0x8DCC) }
         }
-        s(0x8DDB); n(ds.dword(SHIPS_LOST)); s(0x8DE7); n(ds.dword(SHIPS_SUNK)); s(0x8E05)
+        s(0x8DDB); n(ds.dword(CAREER_SHIPS_LOST)); s(0x8DE7); n(ds.dword(CAREER_SHIPS_SUNK)); s(0x8E05)
     }
     if (ds.u16(GAMES_HELD) != 0) {
         s(0x8E1F); n(ds.cwd(GAMES_HELD)); s(0x8E2E)

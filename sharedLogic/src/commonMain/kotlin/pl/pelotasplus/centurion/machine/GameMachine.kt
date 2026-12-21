@@ -87,6 +87,25 @@ class GameMachine(
     }
 
     fun start(script: suspend GameScheduler.() -> Unit) = scheduler.start(script)
+
+    /** `017f:5D29`: deduplicates against `DS:3EEE` ([CURRENT_SONG_DS]) before calling `music.play`. */
+    fun playSong(song: Int) {
+        val s = song and 0xFF
+        if (ds.u8(CURRENT_SONG_DS) == s) return
+        ds.w8(CURRENT_SONG_DS, s)
+        music.play(s)
+    }
+
+    /** `017f:5D20`: resets `DS:3EEE` ([CURRENT_SONG_DS]) to `0xFF` and calls `music.stop`. */
+    fun stopSong() {
+        ds.w8(CURRENT_SONG_DS, 0xFF)
+        music.stop()
+    }
+
+    companion object {
+        /** Current song byte in DS (`017f:5D20`, `5D29`; initialised `0xFF` in `OVL0.OVL`). */
+        const val CURRENT_SONG_DS = 0x3EEE
+    }
 }
 
 suspend fun GameScheduler.nextTick() = waitTicks(1)

@@ -294,6 +294,36 @@ class LegionRulesTest {
         assertEquals(35000, s.manpower(NARBONENSIS))
     }
 
+    /** Q-NAVAL-03 (`017f:3B77`): boarding a 0-ship fleet stores menPerShip = 0 without dividing by zero. */
+    @Test
+    fun Q_NAVAL_03_boardZeroShipFleetNoCrash() {
+        legion(0, 0, 4200, 250, loc = NARBONENSIS)
+        s.setLegionFleet(0, 0xFF)
+        s.setFleetLegion(0, 0xFF)
+        s.setMenPerShip(0, 99)
+        listOf(0, 0, 0).forEachIndexed { i, n -> s.setShips(0, i, n) }
+        province(NARBONENSIS, 500)
+        ds.w16(GameState.PROVINCES + 32 * NARBONENSIS + 0x0A, 6000)
+        val fit = s.fitLegion(0, 0)
+        assertEquals(Fit(0, 0, 4450), fit)
+
+        s.boardFleet(0, 0, NARBONENSIS, fit)
+        assertEquals(0, s.infantry(0))
+        assertEquals(0, s.cavalry(0))
+        assertEquals(0, s.menPerShip(0))
+        assertEquals(4950, s.manpower(NARBONENSIS))
+        assertEquals(0xFF, s.fleetLegion(0))
+        assertEquals(0xFF, s.legionFleet(0))
+        assertEquals(NARBONENSIS, s.legionLoc(0))
+        assertEquals(0, s.legionStatus(0))
+
+        // Control: 1/0/0 ships, 300 inf, 50 cav -> (4*50 + 300) / 1 = 500 & 0xFF = 244 (u8 truncation).
+        legion(1, 0, 300, 50, loc = NARBONENSIS)
+        listOf(1, 0, 0).forEachIndexed { i, n -> s.setShips(1, i, n) }
+        s.boardFleet(1, 1, NARBONENSIS, Fit(300, 50, 0))
+        assertEquals(244, s.menPerShip(1))
+    }
+
     /** `7330`: `04FA(p, d, 256)` / `050F(p, |d|, 0)`. */
     @Test
     fun prestigeCaps() {

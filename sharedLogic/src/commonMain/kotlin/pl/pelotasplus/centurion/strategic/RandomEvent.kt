@@ -90,7 +90,8 @@ fun GameState.disease(rng: Rng): String? {
 /**
  * `205E..2107`, THE STORM: fleets 0..2 alive (`+08` ≠ FF) at a location below 0x22; each kind with ships loses
  * [stormLoss]; `+09` ≠ FF → the legion is fitted (`3A32`) to what is left, `+0A` = (4·cav + inf, u16) / left
- * (u16 `div`, byte store; left 0 divides by zero as `boardFleet`). Returns the ships lost (u16).
+ * (u16 `div`, byte store; left 0 would divide by zero at `20F2`, Q-NAVAL-03 `deterministic-default` stores `0`).
+ * Returns the ships lost (u16).
  */
 fun GameState.storm(pct: Int): Int {
     var lost = 0
@@ -110,7 +111,9 @@ fun GameState.storm(pct: Int): Int {
         val fit = fitLegion(k, f)
         setCavalry(k, fit.cavalry)
         setInfantry(k, fit.infantry)
-        setMenPerShip(f, ((((fit.cavalry shl 2) + fit.infantry) and 0xFFFF) / left) and 0xFF)
+        // When left == 0, store 0 instead of dividing by zero (Q-NAVAL-03).
+        val menPerShip = if (left == 0) 0 else ((((fit.cavalry shl 2) + fit.infantry) and 0xFFFF) / left) and 0xFF
+        setMenPerShip(f, menPerShip)
     }
     return lost
 }

@@ -19,6 +19,31 @@ class Gfx(val ds: DsImage, val display: Display, val tables: PaletteTables) {
 
     fun font(): Font = FontLoader.load(ds, FONT_DS)
 
+    /** Copies the 10-byte font descriptor at [descriptorAddr] into `DS:9B56` ([FONT_DS]) (`ov5:BEF7`, `B3DB`, `BCDF`, `BD2C`, `B655`). */
+    fun selectFont(descriptorAddr: Int) {
+        ds.bytes.copyInto(ds.bytes, FONT_DS, descriptorAddr, descriptorAddr + 10)
+    }
+
+    /** `017f:67B6..67E3`: saves full screen to back when `DS:4F96 == 1 || DS:9B26 == 2`, else copies back to screen. */
+    fun saveBackOnVga() {
+        if (ds.u16(0x4F96) == 1 || ds.u16(0x9B26) == 2) saveToBack(0, 0, 319, 199)
+        else copyBack(0, 0, 319, 199)
+    }
+
+    /** `017f:8AF2`: clears `[x .. x + w]` from `y + yOffsets[0]` to `+ DS:9B5C` in `DS:9AFA`, then draws [n] left-aligned. */
+    fun numberLeftBox(n: Long, x: Int, y: Int, w: Int) {
+        val top = y + font().yOffsets[0]
+        fill(x, top, x + w, top + ds.u8(0x9B5C))
+        numberLeft(n, x, y)
+    }
+
+    /** `017f:8B2C`: clears `[x - w .. x]` from `y + yOffsets[0]` to `+ DS:9B5C` in `DS:9AFA`, then draws [n] right-aligned. */
+    fun numberRightBox(n: Long, x: Int, y: Int, w: Int) {
+        val top = y + font().yOffsets[0]
+        fill(x - w, top, x, top + ds.u8(0x9B5C))
+        numberRight(n, x, y)
+    }
+
     /**
      * 017f:7E74, corners inclusive, colour DS:9AFA (high byte 0x40 = XOR). With DS:9B24 != 0 corners are
      * ordered and clipped to DS:C0DA..C0E0; with 0 the original runs unchecked 16-bit counts, the port draws

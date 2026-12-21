@@ -125,6 +125,16 @@ internal const val EVENTS_DONE = 0x0EDC
 internal const val EVENT_TABLE = 0x0F02
 internal const val EVENT_TEXTS = 0x0F48
 
+/** Career counters (u32): enemy soldiers slain (`ov2:E583`), legionnaires killed (`ov2:E575`), enemy ships sunk (`ov5:B440`, `DEA4`), own ships sunk (`ov5:B42C`, `DDC4`). */
+internal const val CAREER_ENEMY_LOST = 0xC082
+internal const val CAREER_ROMAN_LOST = 0xC086
+internal const val CAREER_SHIPS_SUNK = 0xC08A
+internal const val CAREER_SHIPS_LOST = 0xC08E
+
+/** Career fleet battle counters (u16): fought (`ov5:B155`) and won (`ov5:B618`). */
+internal const val CAREER_FLEET_BATTLES = 0xC0FC
+internal const val CAREER_FLEET_WON = 0xC0FE
+
 /** Career counters: games sponsored (u16), talents in tribute (u32). */
 internal const val GAMES_HELD = 0xC100
 internal const val TRIBUTE_TOTAL = 0xC092

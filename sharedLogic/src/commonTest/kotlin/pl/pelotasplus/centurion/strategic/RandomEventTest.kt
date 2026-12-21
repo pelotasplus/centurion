@@ -226,6 +226,43 @@ class RandomEventTest {
         assertEquals(50, s.menPerShip(0))
     }
 
+    /** Q-NAVAL-03 (`017f:20F2`): storm leaving 0 ships on a fleet carrying a legion stores menPerShip = 0 without dividing by zero. */
+    @Test
+    fun Q_NAVAL_03_stormZeroShipsLeftNoCrash() {
+        // (a) Fleet already has 0/0/0 ships + Legion 0 (100 inf, 10 cav), storm(15).
+        fleet(0, 30, 0, 0, 0, legion = 0)
+        s.setMenPerShip(0, 77)
+        legion(0, 30, 100)
+        s.setCavalry(0, 10)
+        assertEquals(0, s.storm(15))
+        assertEquals(0, s.infantry(0))
+        assertEquals(0, s.cavalry(0))
+        assertEquals(0, s.menPerShip(0))
+        assertTrue(s.fleetActive(0))
+        assertEquals(0, s.fleetLegion(0))
+        assertTrue(s.legionActive(0))
+        assertEquals(30, s.legionLoc(0))
+
+        // (b) Fleet with 2/0/0 ships + Legion 0, storm(100) -> stormLoss(2, 100) == 2, left = 0.
+        fleet(0, 30, 2, 0, 0, legion = 0)
+        s.setMenPerShip(0, 88)
+        legion(0, 30, 100)
+        s.setCavalry(0, 10)
+        s.setManpower(0, 1234)
+        assertEquals(2, s.storm(100))
+        assertEquals(listOf(0, 0, 0), (0 until 3).map { s.ships(0, it) })
+        assertEquals(0, s.infantry(0))
+        assertEquals(0, s.cavalry(0))
+        assertEquals(0, s.menPerShip(0))
+        assertTrue(s.fleetActive(0))
+        assertEquals(0, s.fleetStatus(0))
+        assertEquals(0, s.fleetLegion(0))
+        assertTrue(s.legionActive(0))
+        assertEquals(0, s.legionType(0))
+        assertEquals(30, s.legionLoc(0))
+        assertEquals(1234, s.manpower(0))
+    }
+
     /** Q-FLEET-01: pct ≤ 19 (`1F34..1F40`), so a storm never empties a kind. */
     @Test
     fun Q_FLEET_01_stormNeverSinks() {

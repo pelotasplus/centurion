@@ -1,7 +1,6 @@
 package pl.pelotasplus.centurion.strategic
 
 import pl.pelotasplus.centurion.machine.GameMachine
-import pl.pelotasplus.centurion.render.numberLeft
 import pl.pelotasplus.centurion.render.numberRight
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.cstr
@@ -230,11 +229,7 @@ suspend fun GameScheduler.pickFleet(m: GameMachine, loc: Int): Int {
  * `017f:8AF2(n, x, y, w)`: fill (x, y + yoff(' ')) - (x + w, that + H) in `DS:9AFA`, then [n] left-aligned at
  * (x, y) (`8A9E`). Callers set `9AFA` / `9B69`.
  */
-fun numberBox(m: GameMachine, n: Int, x: Int, y: Int, w: Int) {
-    val top = y + m.gfx.font().yOffsets[0]
-    m.gfx.fill(x, top, x + w, top + m.fontH())
-    m.gfx.numberLeft(n.toLong(), x, y)
-}
+fun numberBox(m: GameMachine, n: Int, x: Int, y: Int, w: Int) = m.gfx.numberLeftBox(n.toLong(), x, y, w)
 
 /** `017f:44E5`: `9AFA = [6346]`, `9B69 = 0`, the treasury in (0xD3, 0xA7), width 0x37. */
 fun showTalents(m: GameMachine) {

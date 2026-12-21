@@ -1,6 +1,8 @@
 package pl.pelotasplus.centurion.battle
 
 import pl.pelotasplus.centurion.state.DsImage
+import pl.pelotasplus.centurion.strategic.CAREER_ENEMY_LOST as DS_CAREER_ENEMY_LOST
+import pl.pelotasplus.centurion.strategic.CAREER_ROMAN_LOST as DS_CAREER_ROMAN_LOST
 
 // Overlay 2 (ov2) read-only data tables in OVL0 DGROUP (verified against centurion-listing.txt).
 
@@ -132,11 +134,11 @@ internal const val END_COUNTER = 0xAA4C
 /** Per-side consecutive idle tick counters (u8×2; `ov2:E02D` `[bx-55B2h]`, `E141`). */
 internal const val IDLE_TICKS = 0xAA4E
 
-/** Career enemy battle casualties (u32; `ov2:E583`). */
-internal const val CAREER_ENEMY_LOST = 0xC082
+/** Career enemy battle casualties (u32; `ov2:E583`), shared in `strategic/DsUtil.kt`. */
+internal const val CAREER_ENEMY_LOST = DS_CAREER_ENEMY_LOST
 
-/** Career Roman battle casualties (u32; `ov2:E575`). */
-internal const val CAREER_ROMAN_LOST = 0xC086
+/** Career Roman battle casualties (u32; `ov2:E575`), shared in `strategic/DsUtil.kt`. */
+internal const val CAREER_ROMAN_LOST = DS_CAREER_ROMAN_LOST
 
 /** Inexperienced-against-elephants flags per side (u16×2: `C28E` Rome, `C290` enemy; `ov2:E00F`, `E01E`, `B1CC`). */
 internal const val BATTLE_INEXP = 0xC28E

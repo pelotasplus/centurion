@@ -197,13 +197,15 @@ fun GameState.fitLegion(k: Int, f: Int): Fit {
 
 /**
  * `3B39..3BA0` (after the `3B32` prompt): legion takes [fit], fleet `+0A` = (4·cav + inf) / Σships (u16 div, byte),
- * province [loc] manpower = `04FA(manpower, cut, max)`. Σships 0 divides by 0 (`3B77`); the port divides too (JVM
- * `ArithmeticException`, Q-NAVAL-03 pending).
+ * province [loc] manpower = `04FA(manpower, cut, max)`. Σships 0 would divide by 0 (`3B77`); Q-NAVAL-03
+ * `deterministic-default` stores `0`.
  */
 fun GameState.boardFleet(k: Int, f: Int, loc: Int, fit: Fit) {
     setCavalry(k, fit.cavalry)
     setInfantry(k, fit.infantry)
     val total = (0 until SHIP_KINDS).sumOf { ships(f, it) } and 0xFFFF
-    setMenPerShip(f, ((((fit.cavalry shl 2) + fit.infantry) and 0xFFFF) / total) and 0xFF)
+    // When total == 0, store 0 instead of dividing by zero (Q-NAVAL-03).
+    val menPerShip = if (total == 0) 0 else ((((fit.cavalry shl 2) + fit.infantry) and 0xFFFF) / total) and 0xFF
+    setMenPerShip(f, menPerShip)
     setManpower(loc, addCapped(manpower(loc), fit.cut, maxManpower(loc)))
 }
