@@ -14,6 +14,9 @@ private const val ARMY_TEXT = 0x3D7A
 private const val ARMY_LAND = 0x3D8C
 private const val ARMY_SEA = 0x3D8E
 
+/** "<n> Legionnaires must be left behind.\nBoard the Legion?" after `3AE4`'s itoa. */
+private const val BOARD_PROMPT = 0x1F28
+
 /** `5F82`'s 4 revolt text pointers `4ECC..4ED2` (legion name, `3FD5`, province, `3FE2`). */
 private const val REVOLT_TEXT = 0x4ECC
 
@@ -31,10 +34,12 @@ suspend fun GameScheduler.localLegionMove(m: GameMachine, loc: Int, hooks: Strat
  * `017f:382A..3A2F`, move legion [k] from `own = +0C`. Marks (`8E62`, sprite #3 `DS:C10C`): every neighbour < 0x1B
  * at its anchor; from land, each neighbour's first Roman fleet (`1114..1138`) there with `+08` ≠ FF and `+09` = FF
  * is its boarding fleet, marked at anchor − (3, 4). Then `1CCE` and `35DB` / `359B` until Esc (`38FB`) or a click:
- * own location ends (`3913`); each neighbour index matching the click runs boarding (Task 9) and, for land
- * (`397E`), the move body `3987..3A19`: `+0E` = 1 (Q-MOVE-01), `5D20`, `4B3F` lost -> `[bp-4]` = own; else not
- * Rome's -> `5F82`, entered -> `7330(loc > 5 ? 5 : loc == 2 ? 30 : 15)`; Rome's -> entered. Sea without boarding
- * keeps waiting. Exit `494A([bp-4])`, `1D8A`.
+ * own location ends (`3913`); each neighbour index matching the click with a boarding fleet runs `3AE4`, and
+ * boarded (`3957..397B`) sets fleet `+09` = k, legion `+11` = f, `+0E` = 1, `+0C` = the sea, done with `[bp-4]`
+ * still FF. For land (`397E`) the move body `3987..3A19`: `+0E` = 1 (Q-MOVE-01), `5D20`, `4B3F` lost -> `[bp-4]` =
+ * own (a legion aboard stays aboard); else not Rome's -> `5F82`, entered -> `7330(loc > 5 ? 5 : loc == 2 ? 30 :
+ * 15)`; Rome's -> entered; entered from a sea leaves the fleet (`39F6..3A11`: fleet `+09` and `+11` = FF). A sea
+ * not boarded keeps waiting. Exit `494A([bp-4])`, `1D8A`.
  */
 suspend fun GameScheduler.moveLegion(m: GameMachine, k: Int, hooks: StrategicHooks) {
     val ds = m.ds
@@ -68,7 +73,14 @@ suspend fun GameScheduler.moveLegion(m: GameMachine, k: Int, hooks: StrategicHoo
         if (loc == own) done = true
         for (i in 0 until 8) {
             if (near[i] != loc) continue
-            // 393D..397B: boarding the fleet at boarding[i] (3AE4) is Task 9.
+            val f = boarding[i]
+            if (f != NONE && boardPrompt(m, f, k, own)) {
+                s.setFleetLegion(f, k)
+                s.setLegionFleet(k, f)
+                s.setLegionStatus(k, 1)
+                s.setLegionLoc(k, loc)
+                done = true
+            }
             if (loc >= GameState.PROVINCE_COUNT) continue
             s.setLegionStatus(k, 1)
             m.music.stop()
@@ -97,6 +109,24 @@ suspend fun GameScheduler.moveLegion(m: GameMachine, k: Int, hooks: StrategicHoo
     }
     redrawMap(m, target)
     m.cursor.pop()
+}
+
+/**
+ * `017f:3AE4(own, k, f)`: `3A32` fits legion [k] into fleet [f]; men cut -> `AC60` = `9FDC(cut)` + `DS:1F28`
+ * ("<n> Legionnaires must be left behind.\nBoard the Legion?"), `5C20`; No -> false, nothing written. Then
+ * `3B39..3BA0` ([boardFleet], the cut to [loc]'s manpower); true.
+ */
+suspend fun GameScheduler.boardPrompt(m: GameMachine, f: Int, k: Int, loc: Int): Boolean {
+    val ds = m.ds
+    val s = GameState(ds)
+    val fit = s.fitLegion(k, f)
+    if (fit.cut != 0) {
+        val text = fit.cut.toShort().toString() + ds.cstr(BOARD_PROMPT)
+        ds.strcpy(MESSAGE, text)
+        if (!yesNo(m, text)) return false
+    }
+    s.boardFleet(k, f, loc, fit)
+    return true
 }
 
 /** `8E62(C10C, anchor(loc) − (dx, dy))`. */

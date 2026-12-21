@@ -9,7 +9,6 @@ import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.armyBox
 import pl.pelotasplus.centurion.strategic.anchor
-import pl.pelotasplus.centurion.strategic.localLegionMove
 import pl.pelotasplus.centurion.strategic.locationAt
 import pl.pelotasplus.centurion.strategic.neighbours
 import pl.pelotasplus.centurion.strategic.MenuDesc
@@ -278,10 +277,6 @@ class LegionFlowTest {
 
     private fun GameMachine.rank(r: Int) = ds.w8(0x5971, r)
 
-    /** Pixels of the inclusive rect. */
-    private fun GameMachine.rect(x1: Int, y1: Int, x2: Int, y2: Int) =
-        (y1..y2).flatMap { y -> (x1..x2).map { x -> display.screen.get(x, y) } }
-
     /** `8AF2` rects of `44E5` (0xD3, 0xA7, w 0x37) and `4510` (0xE1, 0x80, w 0x18), yoff(' ') 1, H 8. */
     private fun GameMachine.talentsRect() = rect(0xD3, 0xA8, 0x10A, 0xB0)
     private fun GameMachine.manpowerRect() = rect(0xE1, 0x81, 0xF9, 0x89)
@@ -446,15 +441,6 @@ class LegionFlowTest {
         c.assertContinueToPanel(0)
     }
 
-    /** [GameHooks] whose `08EF` chain counts its returns: [ended] stays 0 while `382A` waits. */
-    private class Chain : GameHooks() {
-        var ended = 0
-        override suspend fun GameScheduler.localLegions(m: GameMachine, loc: Int) {
-            localLegionMove(m, loc, this@Chain)
-            ended++
-        }
-    }
-
     /** 0.CSV, legion 0 (Pontus) status 0, [poke], the map redrawn; MAIN's loop with [hooks]. */
     private fun pontusMap(noMouse: Boolean = false, hooks: GameHooks = GameHooks(), poke: (GameMachine) -> Unit = {}) =
         mapLoop(noMouse, hooks) { run ->
@@ -463,18 +449,6 @@ class LegionFlowTest {
             poke(run.m)
             redrawMap(run.m, 0xFF)
         }
-
-    /** A point of [loc] off its anchor, so a warp to the anchor is visible. */
-    private fun GameMachine.offAnchor(loc: Int): Pair<Int, Int> {
-        val (x, y) = anchor(ds, loc)
-        return listOf(3 to 2, -3 to 2, 3 to -2, -3 to -2, 2 to 0, 0 to 2).map { (dx, dy) -> x + dx to y + dy }
-            .first { (px, py) -> locationAt(px, py) == loc }
-    }
-
-    private fun GameMachine.pointer() = ds.u16(0xB6) to ds.u16(0xB8)
-
-    /** Pixels within 10 of [loc]'s anchor (the mark, sprite #3 hotspot (2,9), lies inside). */
-    private fun GameMachine.around(loc: Int) = anchor(ds, loc).let { (x, y) -> rect(x - 10, y - 10, x + 10, y + 10) }
 
     /**
      * 0.CSV, Pontus panel, 'l', 'm' -> `382A(0)`; click `anchor(9)` (Asia, status 1, no army): `3987..3A19` `+0E` = 1,
@@ -606,8 +580,6 @@ class LegionFlowTest {
         m.char('m')
         return m
     }
-
-    private fun GameMachine.clickAnchor(loc: Int) = anchor(ds, loc).let { (x, y) -> click(x, y) }
 
     private fun GameMachine.armyActive0() = ds.u16(0xC112 + 8)
 

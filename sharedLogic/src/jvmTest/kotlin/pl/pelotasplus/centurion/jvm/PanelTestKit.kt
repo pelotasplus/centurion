@@ -9,6 +9,10 @@ import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.StrategicHooks
+import pl.pelotasplus.centurion.strategic.anchor
+import pl.pelotasplus.centurion.strategic.localLegionMove
+import pl.pelotasplus.centurion.strategic.locationAt
+import pl.pelotasplus.centurion.strategic.yesNo
 import pl.pelotasplus.centurion.strategic.messageBox
 import pl.pelotasplus.centurion.strategic.strategicLoop
 import pl.pelotasplus.centurion.text.TextLayout
@@ -45,6 +49,15 @@ internal open class ScriptedHooks(
     override suspend fun GameScheduler.parley(m: GameMachine, p: Int, legion: Int): Int {
         calls += "parley($p,$legion)"
         return talk(p, legion)
+    }
+}
+
+/** [ScriptedHooks] whose `08EF` chain counts its returns: [ended] stays 0 while `382A` waits. */
+internal class Chain(calls: MutableList<String> = mutableListOf()) : ScriptedHooks(calls) {
+    var ended = 0
+    override suspend fun GameScheduler.localLegions(m: GameMachine, loc: Int) {
+        localLegionMove(m, loc, this@Chain)
+        ended++
     }
 }
 
@@ -142,3 +155,39 @@ internal fun GameMachine.assertBox(text: String) {
         assertEquals(copy.display.screen.get(x, y), display.screen.get(x, y), "box \"$text\" at $x,$y")
     }
 }
+
+/**
+ * The `5C20` box for [text] is on screen: `DS:3E5A` is its layout and its rect equals, pixel for pixel, the same box
+ * drawn by [yesNo] on a copy of this machine after one tick.
+ */
+internal fun GameMachine.assertYesNoBox(text: String) {
+    val r = TextLayout.rect(gfx.font(), text, 0x9F, 0x63, 1, 0x4A)
+    val box = listOf(r[0] - 7, r[1] - 7, r[2] + 7, r[3] + 7)
+    assertEquals(box, List(4) { ds.u16(0x3E5A + 2 * it) }, "yes/no rect")
+    val copy = GameMachine(DsImage(ds.bytes.copyOf()), assets, strategic = strategic)
+    display.screen.pixels.copyInto(copy.display.screen.pixels)
+    copy.start { yesNo(copy, text) }
+    copy.tick()
+    for (y in box[1]..box[3]) for (x in box[0]..box[2]) {
+        assertEquals(copy.display.screen.get(x, y), display.screen.get(x, y), "yes/no \"$text\" at $x,$y")
+    }
+}
+
+/** Pixels of the inclusive rect. */
+internal fun GameMachine.rect(x1: Int, y1: Int, x2: Int, y2: Int) =
+    (y1..y2).flatMap { y -> (x1..x2).map { x -> display.screen.get(x, y) } }
+
+/** A point of [loc] off its anchor, so a warp to the anchor is visible. */
+internal fun GameMachine.offAnchor(loc: Int): Pair<Int, Int> {
+    val (x, y) = anchor(ds, loc)
+    return listOf(3 to 2, -3 to 2, 3 to -2, -3 to -2, 2 to 0, 0 to 2).map { (dx, dy) -> x + dx to y + dy }
+        .first { (px, py) -> locationAt(px, py) == loc }
+}
+
+/** The game pointer `B6/B8`. */
+internal fun GameMachine.pointer() = ds.u16(0xB6) to ds.u16(0xB8)
+
+/** Pixels within 10 of [loc]'s anchor (the mark, sprite #3 hotspot (2,9), lies inside). */
+internal fun GameMachine.around(loc: Int) = anchor(ds, loc).let { (x, y) -> rect(x - 10, y - 10, x + 10, y + 10) }
+
+internal fun GameMachine.clickAnchor(loc: Int, button: Int = 1) = anchor(ds, loc).let { (x, y) -> click(x, y, button) }
