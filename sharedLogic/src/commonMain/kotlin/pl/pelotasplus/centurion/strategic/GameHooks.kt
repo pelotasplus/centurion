@@ -11,6 +11,10 @@ open class GameHooks : StrategicHooks {
 
     override suspend fun GameScheduler.legionList(m: GameMachine) = showLegionList(m)
 
+    override suspend fun GameScheduler.fleetList(m: GameMachine) = showFleetList(m)
+
+    override suspend fun GameScheduler.fleet(m: GameMachine, loc: Int, slot: Int) = fleetClick(m, loc, this@GameHooks)
+
     override suspend fun GameScheduler.provinceList(m: GameMachine) = showProvinceList(m)
 
     override suspend fun GameScheduler.localLegions(m: GameMachine, loc: Int) = localLegionMove(m, loc, this@GameHooks)

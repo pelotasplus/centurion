@@ -10,7 +10,6 @@ import pl.pelotasplus.centurion.timing.GameScheduler
 
 /** Header lines, "  Select Legion  " / fleet title, "None". */
 private const val LEGION_HEADER = 0x1EFA
-private const val FLEET_HEADER = 0x1314
 private const val SELECT_LEGION = 0x1F5E
 private const val SELECT_FLEET = 0x1390
 private const val NO_LEGION = 0x139E

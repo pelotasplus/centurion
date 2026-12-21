@@ -1,21 +1,34 @@
 package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.render.textRight
+import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.cstr
+import pl.pelotasplus.centurion.strategic.GameHooks
+import pl.pelotasplus.centurion.strategic.MenuDesc
+import pl.pelotasplus.centurion.strategic.RecordingHooks
+import pl.pelotasplus.centurion.strategic.StrategicHooks
 import pl.pelotasplus.centurion.strategic.anchor
 import pl.pelotasplus.centurion.strategic.disbandLegion
+import pl.pelotasplus.centurion.strategic.localFleetList
 import pl.pelotasplus.centurion.strategic.neighbours
+import pl.pelotasplus.centurion.strategic.pickFleet
 import pl.pelotasplus.centurion.strategic.redrawMap
+import pl.pelotasplus.centurion.strategic.waitInput
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Boarding `3AE4` and landing (`382A` `393D..397B`, `39F6..3A11`) through MAIN's right-click chain `08EF` (Task 9). */
+/**
+ * Boarding `3AE4` and landing (`382A` `393D..397B`, `39F6..3A11`) through MAIN's right-click chain `08EF` (Task 9);
+ * the fleet list `2FD6`, the picker `2C6F` / `2DB2` and the fleet click `08C9` (Task 10).
+ */
 class FleetFlowTest {
     private fun GameMachine.state() = GameState(ds)
 
@@ -149,5 +162,199 @@ class FleetFlowTest {
         assertContentEquals(saved, SaveChunks.gather(m.ds))
         m.esc()
         assertEquals(1, hooks.ended)
+    }
+
+    /** A copy of this machine (DS bytes, screen pixels, assets) to draw expected pixels on. */
+    private fun GameMachine.copy() = GameMachine(DsImage(ds.bytes.copyOf()), assets, strategic = strategic).also {
+        display.screen.pixels.copyInto(it.display.screen.pixels)
+    }
+
+    /** 0.CSV, [poke], the map redrawn; MAIN's loop with [hooks]. */
+    private fun csvMap(hooks: StrategicHooks = GameHooks(), poke: (GameMachine) -> Unit = {}) =
+        mapLoop(hooks = hooks) { run ->
+            run.loadSave("0.CSV")
+            poke(run.m)
+            redrawMap(run.m, 0xFF)
+        }?.m
+
+    /**
+     * 0.CSV (one fleet alive: fleet 0, ships 4/3/4, no legion, Ready), key 'f' -> `2FD6`: h = (1+3)·8 + 3 + 12 = 47,
+     * top = (200−47)/2 = 76, bottom 123; rows from y = 3 + 76 + 5 + 16 + 8 = 108. Expected pixels are primitives with
+     * literal inputs on a copy of the pre-'f' screen. A click restores the box (back -> screen).
+     */
+    @Test
+    fun fleetListOne() {
+        val m = csvMap() ?: return
+        val s = m.state()
+        assertEquals(listOf(4, 3, 4, 0xFF, 0), listOf(s.ships(0, 0), s.ships(0, 1), s.ships(0, 2), s.fleetLegion(0), s.fleetStatus(0)))
+        assertEquals(listOf(false, false), listOf(s.fleetActive(1), s.fleetActive(2)))
+        assertEquals("Complete Fleet List -- ", m.ds.cstr(0x13A3))
+        m.moveTo(160, 10)
+        repeat(3) { m.tick() }
+        val ptr = m.pointer()
+        val before = m.display.screen.pixels.copyOf()
+        val want = m.copy()
+        m.char('f')
+        assertEquals(1, m.ds.u8(0xA6A1))
+        assertEquals(ptr, m.pointer())
+        with(want.gfx) {
+            want.ds.w16(0x9B69, 0)
+            bevel(2, 76, 317, 123, want.ds.u16(0x6346))
+            want.ds.w16(0x9B69, 0x0F)
+            textCentred("Complete Fleet List -- Click to continue", 0xA0, 81)
+            want.ds.w16(0x9B69, 0)
+            text(want.ds.cstr(0x1314), 0x50, 98)
+            text("Fleet I", 0x19, 108)
+            textRight("4", 0x68, 108)
+            textRight("3", 0xA2, 108)
+            textRight("4", 0xD8, 108)
+            textCentred("None", 0x100, 108)
+            textCentred("Ready", 0x127, 108)
+        }
+        assertEquals(want.rect(2, 76, 317, 123), m.rect(2, 76, 317, 123))
+        m.click(ptr.first, ptr.second)
+        assertEquals(ptr, m.pointer())
+        assertContentEquals(before, m.display.screen.pixels)
+    }
+
+    /** New game: no Roman fleet, `A6A1` 0 -> `2FF2` straight to `30DC`: no box, no wait. */
+    @Test
+    fun fleetListEmpty() {
+        val m = mapLoop()?.m ?: return
+        val before = m.display.screen.pixels.copyOf()
+        val ptr = m.pointer()
+        m.char('f')
+        assertEquals(0, m.ds.u8(0xA6A1))
+        assertEquals(ptr, m.pointer())
+        assertContentEquals(before, m.display.screen.pixels)
+        m.char('f')
+        assertContentEquals(before, m.display.screen.pixels)
+    }
+
+    /**
+     * Left click on Mare (33), fleet 0 alone and Ready: `2C6F` returns 0 with no list, `3F23` (`1B90` 0), `2F5A`:
+     * `1B52 = (8+6)·2 + 3 = 31` (`1B52` poked 0 first).
+     */
+    @Test
+    fun fleetClickSingle() {
+        val m = csvMap { it.ds.w16(0x1B52, 0) } ?: return
+        m.clickAnchor(33)
+        assertEquals(31, m.ds.u16(0x1B52))
+        assertEquals(0, m.ds.u16(0x1B90))
+        assertEquals(1, m.ds.u8(0xA69C))
+    }
+
+    /**
+     * Fleet 0 status 1: `2C6F` draws the list (title 0: `1B52 = 2·10 + 5 + 7 = 32`), box `1348`; a click -> FF,
+     * `3F23` clears `1B90`, no `2F5A` (`1B52` stays 32, not 31).
+     */
+    @Test
+    fun fleetActed() {
+        val m = csvMap { it.state().setFleetStatus(0, 1) } ?: return
+        m.clickAnchor(33)
+        assertEquals("Fleet has already\nacted this turn", m.ds.cstr(0x1348))
+        m.assertBox("Fleet has already\nacted this turn")
+        assertEquals(0xFFFF, m.ds.u16(0x1B90))
+        assertEquals(32, m.ds.u16(0x1B52))
+        m.click(160, 100)
+        assertEquals(0, m.ds.u16(0x1B90))
+        assertEquals(32, m.ds.u16(0x1B52))
+    }
+
+    /** docs/quirks.md Q-FLEET-04: navy 3 at Mare (33) after fleet 0 -> `0892..08B5` slot 3 -> `08C7` name box, no `fleet`. */
+    @Test
+    fun Q_FLEET_04_navyHidesFleet() {
+        val hooks = RecordingHooks()
+        val m = csvMap(hooks) {
+            val s = it.state()
+            s.setFleetLoc(3, 33)
+            s.setFleetStatus(3, 0)
+        } ?: return
+        m.clickAnchor(33)
+        m.assertBox(m.ds.cstr(0xAC60))
+        assertTrue(m.ds.cstr(0xAC60).startsWith(m.ds.cstr(m.ds.u16(0x1100 + 2 * 3))), m.ds.cstr(0xAC60))
+        m.click(160, 100)
+        assertEquals(emptyList(), hooks.calls)
+    }
+
+    private class Pick(val m: GameMachine, val result: () -> Int?)
+
+    /** New handoff, 0.CSV, fleet 1 alive at 33 with ships 1/0/0, [poke], then `2C6F(33)`; null while it waits. */
+    private fun pickAt33(poke: (GameState) -> Unit): Pick? {
+        var result: Int? = null
+        val r = mapHandoff { run ->
+            run.loadSave("0.CSV")
+            val s = run.m.state()
+            s.setShips(1, 0, 1)
+            s.setFleetLoc(1, 33)
+            s.setFleetStatus(1, 0)
+            s.setFleetLegion(1, 0xFF)
+            poke(s)
+            result = pickFleet(run.m, 33)
+            waitInput(run.m)
+        } ?: return null
+        return Pick(r.m) { result }
+    }
+
+    /**
+     * Two fleets at 33, both Ready: `A69C` 2, list title `1390` (`1B84 = 3·10 + 15 + 7 = 52`), `55EA(1B7E)`, '2' ->
+     * `A69E[1]` = 1. Fleet 1 acted: '2' -> box `1348`, the menu runs again (sentinel 3), '1' -> 0.
+     */
+    @Test
+    fun fleetPickTwo() {
+        val p = pickAt33 {} ?: return
+        val m = p.m
+        assertNull(p.result())
+        assertEquals(2, m.ds.u8(0xA69C))
+        assertEquals(52, m.ds.u16(0x1B84))
+        assertEquals(0xFFFF, MenuDesc(m.ds, 0x1B7E).active)
+        m.char('2')
+        assertEquals(1, p.result())
+        assertEquals(0, MenuDesc(m.ds, 0x1B7E).active)
+        assertEquals(0xFFFF, m.ds.u16(0x1B90))
+
+        val q = pickAt33 { it.setFleetStatus(1, 1) } ?: return
+        val n = q.m
+        assertEquals(1, n.ds.u8(0xA69C))
+        n.char('2')
+        assertNull(q.result())
+        n.assertBox("Fleet has already\nacted this turn")
+        n.click(160, 100)
+        assertNull(q.result())
+        assertEquals(0xFFFF, MenuDesc(n.ds, 0x1B7E).active)
+        n.char('1')
+        assertEquals(0, q.result())
+    }
+
+    /** Two fleets at 33, both acted: `A69C` 0 -> title 0 (`1B84` 42, not 52), no menu, n > 1 -> box `136A`, then FF. */
+    @Test
+    fun fleetsAllActed() {
+        val p = pickAt33 { it.setFleetStatus(0, 1); it.setFleetStatus(1, 1) } ?: return
+        val m = p.m
+        assertNull(p.result())
+        assertEquals(0, m.ds.u8(0xA69C))
+        assertEquals(42, m.ds.u16(0x1B84))
+        assertEquals(0, MenuDesc(m.ds, 0x1B7E).active)
+        m.assertBox(m.ds.cstr(0x136A))
+        m.click(160, 100)
+        assertEquals(0xFF, p.result())
+    }
+
+    /** `2DB2(33, 1390)` with `1B90` set: no list, no strip, only the title in colour 0x0F centred at (0xA0, 5). */
+    @Test
+    fun localFleetListTitleOnly() {
+        var want: GameMachine? = null
+        val r = mapHandoff { run ->
+            run.loadSave("0.CSV")
+            run.m.ds.w16(0x1B90, 0xFFFF)
+            want = run.m.copy()
+            localFleetList(run.m, 33, 0x1390)
+            waitInput(run.m)
+        } ?: return
+        val w = want!!
+        w.ds.w16(0x9B69, 0x0F)
+        w.gfx.textCentred(w.ds.cstr(0x1390), 0xA0, 5)
+        assertEquals(0xFFFF, r.m.ds.u16(0x1B90))
+        assertContentEquals(w.display.screen.pixels, r.m.display.screen.pixels)
     }
 }

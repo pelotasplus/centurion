@@ -47,6 +47,9 @@ internal const val LIST_SHOWN = 0x1B90
 internal const val LIST_RECT = 0x1B4C
 internal const val PICK_MENU = 0x1B7E
 
+/** Fleet list header line (`2DB2`, `2F5A`, `2FD6`). */
+internal const val FLEET_HEADER = 0x1314
+
 /** 8 neighbour bytes per location, 0xFF = none. */
 internal const val NEIGHBOURS = 0x50EC
 
