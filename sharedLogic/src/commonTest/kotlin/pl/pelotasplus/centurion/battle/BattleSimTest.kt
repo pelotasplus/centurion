@@ -3,9 +3,12 @@ package pl.pelotasplus.centurion.battle
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.Rng
+import pl.pelotasplus.centurion.strategic.BATTLES_WON
 import pl.pelotasplus.centurion.strategic.BATTLE_COMMANDER
 import pl.pelotasplus.centurion.strategic.BATTLE_ENEMY
 import pl.pelotasplus.centurion.strategic.LEVELS
+import pl.pelotasplus.centurion.strategic.NEIGHBOURS
+import pl.pelotasplus.centurion.strategic.NONE
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -877,5 +880,309 @@ class BattleSimTest {
         assertEquals(10, ds.unitY(3))
         assertEquals((1 shl 6) or 4, ds.unitOrder(3, 0))
         assertEquals(IDLE, ds.unitNext(3))
+    }
+
+    @Test
+    fun writebackVictoryUpdatesLegionManpowerAweAndCareer() {
+        val ds = baseDs(unitCount = 7)
+        val state = GameState(ds)
+        val province = 11
+        val legion = 2
+
+        // Set up legion 2: 800 inf, 200 cav, courage = 95 (> 0x5E -> capped at 99 = 0x63), type = 0, loc = 11, commander = 3
+        state.setInfantry(legion, 800)
+        state.setCavalry(legion, 200)
+        state.setLegionCourage(legion, 95)
+        state.setLegionType(legion, 0)
+        state.setLegionLoc(legion, province)
+        state.setCommander(legion, 3)
+        ds.w8(BATTLE_COMMANDER, 3)
+        state.setCommanderState(3, 2) // commander died during battle -> needsCommanderReplacement == true
+
+        // Enemy record (C29A == province): 500 inf, 100 cav, 20 elephants, active = 0xFFFF
+        ds.w16(BATTLE_ENEMY + 0, province)
+        ds.w16(BATTLE_ENEMY + 2, 100) // cav
+        ds.w16(BATTLE_ENEMY + 4, 500) // inf
+        ds.w16(BATTLE_ENEMY + 6, 0xFFFF) // active
+        ds.w8(BATTLE_ENEMY + 8, 20) // elephants
+
+        // Province 11 maxManpower = 150 (smaller than enemySurvivors 200 -> clamped to 150)
+        ds.w16(GameState.PROVINCES + 32 * province + 0x0A, 150)
+        ds.w16(GameState.PROVINCES + 32 * province + 0x08, 10)
+
+        // Neighbours of province 11: land 0 (awe = -10 -> +15), land 1 (awe = 85 -> 100), sea 27 (skipped), 0xFF (skipped)
+        for (k in 0 until 8) ds.w8(NEIGHBOURS + 8 * province + k, 0xFF)
+        ds.w8(NEIGHBOURS + 8 * province + 0, 0)
+        ds.w8(NEIGHBOURS + 8 * province + 1, 1)
+        ds.w8(NEIGHBOURS + 8 * province + 2, 27)
+        ds.w8(GameState.PROVINCES + 32 * 0 + 0x11, (-10) and 0xFF)
+        ds.w8(GameState.PROVINCES + 32 * 1 + 0x11, 85)
+        ds.w8(GameState.PROVINCES + 32 * 2 + 0x11, 10) // non-neighbour untouched
+
+        // Pre-seed career u32 counters near 16-bit carry boundary to test 32-bit adc
+        ds.w16(CAREER_ROMAN_LOST, 0xFF00)
+        ds.w16(CAREER_ROMAN_LOST + 2, 0x0001)
+        ds.w16(CAREER_ENEMY_LOST, 0xFF80)
+        ds.w16(CAREER_ENEMY_LOST + 2, 0x0002)
+        ds.w16(BATTLES_WON, 4)
+
+        // Units:
+        // 1: Roman INF standing (600 men) -> makes win = true
+        // 2: Roman CAV panicked (120 men) -> still counts toward Roman survivors!
+        // 3: Roman GEN dead (0 men)
+        // 4: Enemy INF panicked (160 men)
+        // 5: Enemy CAV gone (40 men) -> still counts toward enemy survivors!
+        // 6: Enemy ELE panicked (15 elephants) -> Q-LAND-05: omitted from enemySurvivors, included in enemyCasualties & C2A2!
+        setupUnit(ds, id = 1, men = 600, x = 10, y = 10, type = INF, side = 0, facing = 3, state = STATE_ORDERS)
+        setupUnit(ds, id = 2, men = 120, x = 12, y = 10, type = CAV, side = 0, facing = 3, state = STATE_PANICKED)
+        setupUnit(ds, id = 3, men = 0, x = 14, y = 10, type = GEN, side = 0, facing = 3, state = STATE_GONE)
+        setupUnit(ds, id = 4, men = 160, x = 20, y = 10, type = INF, side = 1, facing = 1, state = STATE_PANICKED)
+        setupUnit(ds, id = 5, men = 40, x = 22, y = 10, type = CAV, side = 1, facing = 1, state = STATE_GONE)
+        setupUnit(ds, id = 6, men = 15, x = 24, y = 10, type = ELE, side = 1, facing = 1, state = STATE_PANICKED)
+
+        val sim = BattleSim(ds)
+        val res = sim.writeback(province, legion, 0xFF)
+
+        assertEquals(
+            BattleResult(
+                win = true,
+                romanCasualties = 280, // (800 + 200) - (600 + 120)
+                enemyCasualties = 405, // (500 + 100 + 20) - (160 + 40 + 15)
+                romanSurvivors = 720,
+                enemySurvivors = 200, // ei + ec (elephants omitted, Q-LAND-05)
+                enemyElephantsLeft = 15,
+            ),
+            res,
+        )
+        assertEquals(0, ds.u16(BATTLE_ENEMY + 6), "C2A0 cleared on victory")
+        assertEquals(40, ds.u16(BATTLE_ENEMY + 2))
+        assertEquals(160, ds.u16(BATTLE_ENEMY + 4))
+        assertEquals(15, ds.u8(BATTLE_ENEMY + 8))
+        assertEquals(600, state.infantry(legion))
+        assertEquals(120, state.cavalry(legion))
+        assertEquals(99, state.legionCourage(legion), "courage > 0x5E capped at 0x63 (99)")
+        assertEquals(150, state.manpower(province), "province manpower clamped to maxManpower")
+        assertEquals(15, state.awe(0), "signed -10 + 25 = 15")
+        assertEquals(100, state.awe(1), "85 + 25 capped at 100")
+        assertEquals(10, state.awe(2), "non-neighbour awe unchanged")
+        assertEquals(5, ds.u16(BATTLES_WON))
+
+        // 32-bit carry check: 0x0001FF00 + 280 (0x118) = 0x00020018; 0x0002FF80 + 405 (0x195) = 0x00030115
+        assertEquals(0x0018, ds.u16(CAREER_ROMAN_LOST))
+        assertEquals(0x0002, ds.u16(CAREER_ROMAN_LOST + 2))
+        assertEquals(0x0115, ds.u16(CAREER_ENEMY_LOST))
+        assertEquals(0x0003, ds.u16(CAREER_ENEMY_LOST + 2))
+        assertTrue(sim.needsCommanderReplacement(legion))
+
+        // Also check normal courage +5 (not capped) and unclamped manpower (< maxManpower)
+        state.setLegionCourage(legion, 94) // 0x5E: <= 0x5E -> +5 = 99
+        ds.w16(GameState.PROVINCES + 32 * province + 0x0A, 500)
+        ds.w16(BATTLE_ENEMY + 2, 100)
+        ds.w16(BATTLE_ENEMY + 4, 500)
+        ds.w8(BATTLE_ENEMY + 8, 20)
+        sim.writeback(province, legion, 0xFF)
+        assertEquals(99, state.legionCourage(legion))
+        assertEquals(200, state.manpower(province), "manpower = eLeft (200) when <= maxManpower (500)")
+
+        state.setLegionCourage(legion, 70)
+        sim.writeback(province, legion, 0xFF)
+        assertEquals(75, state.legionCourage(legion))
+    }
+
+    @Test
+    fun writebackDefeatDisbandsEmptyLegionOrLowersCourage() {
+        // Case A: All Roman cohorts wiped (ri = rc = 0), living Roman general does NOT grant win -> disbands legion
+        val ds1 = baseDs(unitCount = 5)
+        val st1 = GameState(ds1)
+        val prov = 5
+        val leg = 1
+        st1.setInfantry(leg, 400)
+        st1.setCavalry(leg, 100)
+        st1.setLegionCourage(leg, 60)
+        st1.setLegionType(leg, 0)
+        st1.setLegionLoc(leg, prov)
+        st1.setCommander(leg, 2)
+        ds1.w8(BATTLE_COMMANDER, 2)
+        st1.setCommanderState(2, 0) // alive commander should be freed to state 1 by disbandLegion
+        ds1.w16(BATTLE_ENEMY + 0, prov)
+        ds1.w16(BATTLE_ENEMY + 2, 50)
+        ds1.w16(BATTLE_ENEMY + 4, 300)
+        ds1.w16(BATTLE_ENEMY + 6, 0xFFFF)
+        ds1.w8(BATTLE_ENEMY + 8, 10)
+        ds1.w16(BATTLES_WON, 7)
+
+        setupUnit(ds1, id = 1, men = 0, x = 10, y = 10, type = INF, side = 0, facing = 3, state = STATE_GONE)
+        setupUnit(ds1, id = 2, men = 5, x = 12, y = 10, type = GEN, side = 0, facing = 3, state = STATE_ORDERS)
+        setupUnit(ds1, id = 3, men = 220, x = 20, y = 10, type = INF, side = 1, facing = 1, state = STATE_ORDERS)
+        setupUnit(ds1, id = 4, men = 8, x = 24, y = 10, type = ELE, side = 1, facing = 1, state = STATE_ORDERS)
+
+        val sim1 = BattleSim(ds1)
+        val r1 = sim1.writeback(prov, leg, 0xFF)
+        assertFalse(r1.win, "living general alone cannot win")
+        assertEquals(500, r1.romanCasualties)
+        assertEquals(0, r1.romanSurvivors)
+        assertEquals(132, r1.enemyCasualties) // (300 + 50 + 10) - (220 + 0 + 8)
+        assertEquals(220, r1.enemySurvivors)
+        assertEquals(8, r1.enemyElephantsLeft)
+        assertEquals(NONE, st1.legionType(leg), "empty legion disbanded")
+        assertEquals(NONE, st1.legionLoc(leg))
+        assertEquals(1, st1.commanderState(2), "surviving commander freed on disband")
+        assertFalse(sim1.needsCommanderReplacement(leg))
+        assertEquals(7, ds1.u16(BATTLES_WON), "C0FA unchanged on defeat")
+        assertEquals(0xFFFF, ds1.u16(BATTLE_ENEMY + 6), "C2A0 unchanged on defeat")
+        assertEquals(220, st1.nativeInfantry(prov))
+        assertEquals(0, st1.nativeCavalry(prov))
+        assertEquals(8, st1.elephants(prov))
+
+        // Case A2: Fallen commander (state 2) stays state 2 on disband, and needsCommanderReplacement is false because legion is disbanded
+        val ds1b = baseDs(unitCount = 3)
+        val st1b = GameState(ds1b)
+        st1b.setInfantry(leg, 100)
+        st1b.setLegionType(leg, 0)
+        st1b.setLegionLoc(leg, prov)
+        st1b.setCommander(leg, 4)
+        ds1b.w8(BATTLE_COMMANDER, 4)
+        st1b.setCommanderState(4, 2)
+        ds1b.w16(BATTLE_ENEMY + 0, prov)
+        ds1b.w16(BATTLE_ENEMY + 4, 200)
+        setupUnit(ds1b, id = 1, men = 0, x = 10, y = 10, type = INF, side = 0, facing = 3, state = STATE_GONE)
+        setupUnit(ds1b, id = 2, men = 150, x = 20, y = 10, type = INF, side = 1, facing = 1, state = STATE_ORDERS)
+        val sim1b = BattleSim(ds1b)
+        sim1b.writeback(prov, leg, 0xFF)
+        assertEquals(NONE, st1b.legionType(leg))
+        assertEquals(2, st1b.commanderState(4), "fallen commander keeps state 2 on disband")
+        assertFalse(sim1b.needsCommanderReplacement(leg), "disbanded legion does not replace commander")
+
+        // Case B: Roman survivors fled (state 3/4, ri > 0) -> defeat, NOT disbanded, courage -5 floored at 0
+        val ds2 = baseDs(unitCount = 5)
+        val st2 = GameState(ds2)
+        st2.setInfantry(leg, 300)
+        st2.setCavalry(leg, 0)
+        st2.setLegionCourage(leg, 3) // 3 - 5 floored at 0
+        st2.setLegionType(leg, 0)
+        st2.setLegionLoc(leg, prov)
+        st2.setCommander(leg, 5)
+        ds2.w8(BATTLE_COMMANDER, 5)
+        st2.setCommanderState(5, 2) // fallen commander with surviving legion -> needsCommanderReplacement == true
+        ds2.w16(BATTLE_ENEMY + 0, prov)
+        ds2.w16(BATTLE_ENEMY + 2, 60)
+        ds2.w16(BATTLE_ENEMY + 4, 400)
+        ds2.w8(BATTLE_ENEMY + 8, 5)
+
+        setupUnit(ds2, id = 1, men = 120, x = 10, y = 10, type = INF, side = 0, facing = 3, state = STATE_GONE)
+        setupUnit(ds2, id = 2, men = 310, x = 20, y = 10, type = INF, side = 1, facing = 1, state = STATE_ORDERS)
+        setupUnit(ds2, id = 3, men = 45, x = 22, y = 10, type = CAV, side = 1, facing = 1, state = STATE_ORDERS)
+        setupUnit(ds2, id = 4, men = 4, x = 24, y = 10, type = ELE, side = 1, facing = 1, state = STATE_ORDERS)
+
+        val sim2 = BattleSim(ds2)
+        val r2 = sim2.writeback(prov, leg, 0xFF)
+        assertFalse(r2.win)
+        assertEquals(0, st2.legionType(leg), "surviving legion not disbanded")
+        assertEquals(120, st2.infantry(leg))
+        assertEquals(0, st2.legionCourage(leg), "courage 3 - 5 floored at 0")
+        assertEquals(310, st2.nativeInfantry(prov))
+        assertEquals(45, st2.nativeCavalry(prov))
+        assertEquals(4, st2.elephants(prov))
+        assertTrue(sim2.needsCommanderReplacement(leg))
+
+        // Courage 20 - 5 = 15
+        st2.setLegionCourage(leg, 20)
+        sim2.writeback(prov, leg, 0xFF)
+        assertEquals(15, st2.legionCourage(leg))
+    }
+
+    @Test
+    fun Q_LAND_05_c29aProvinceWriteback() {
+        val province = 9
+        val legion = 0
+        val enemySlot = 0
+
+        // 1. Foreign army (enemy = 0) whose nation C29A == province:
+        //    On DEFEAT writes survivors to province native forces instead of ARMIES[0]!
+        val dsDefeat = baseDs(unitCount = 4)
+        val stDefeat = GameState(dsDefeat)
+        stDefeat.setInfantry(legion, 500)
+        stDefeat.setLegionType(legion, 0)
+        stDefeat.setLegionCourage(legion, 50)
+        stDefeat.setArmyNation(enemySlot, province)
+        stDefeat.setArmyInfantry(enemySlot, 999)
+        stDefeat.setArmyCavalry(enemySlot, 888)
+        stDefeat.setArmyElephants(enemySlot, 77)
+        stDefeat.setArmyActive(enemySlot, 0xFFFF)
+
+        dsDefeat.w16(BATTLE_ENEMY + 0, province) // C29A == province
+        dsDefeat.w16(BATTLE_ENEMY + 2, 100)
+        dsDefeat.w16(BATTLE_ENEMY + 4, 400)
+        dsDefeat.w16(BATTLE_ENEMY + 6, 0xFFFF)
+        dsDefeat.w8(BATTLE_ENEMY + 8, 12)
+
+        setupUnit(dsDefeat, id = 1, men = 100, x = 10, y = 10, type = INF, side = 0, facing = 3, state = STATE_PANICKED)
+        setupUnit(dsDefeat, id = 2, men = 320, x = 20, y = 10, type = INF, side = 1, facing = 1, state = STATE_ORDERS)
+        setupUnit(dsDefeat, id = 3, men = 9, x = 22, y = 10, type = ELE, side = 1, facing = 1, state = STATE_ORDERS)
+
+        BattleSim(dsDefeat).writeback(province, legion, enemySlot)
+        assertEquals(320, stDefeat.nativeInfantry(province), "Q-LAND-05: writes to province when C29A == province")
+        assertEquals(0, stDefeat.nativeCavalry(province))
+        assertEquals(9, stDefeat.elephants(province))
+        assertEquals(999, stDefeat.armyInfantry(enemySlot), "ARMIES[0] untouched when C29A == province")
+        assertEquals(888, stDefeat.armyCavalry(enemySlot))
+        assertEquals(77, stDefeat.armyElephants(enemySlot))
+
+        // 2. Foreign army (enemy = 0) whose nation C29A == province on WIN:
+        //    Updates province manpower and leaves ARMIES[0] untouched!
+        val dsWinSame = baseDs(unitCount = 3)
+        val stWinSame = GameState(dsWinSame)
+        stWinSame.setInfantry(legion, 500)
+        stWinSame.setLegionType(legion, 0)
+        stWinSame.setLegionCourage(legion, 50)
+        dsWinSame.w16(GameState.PROVINCES + 32 * province + 0x0A, 1000)
+        stWinSame.setManpower(province, 10)
+        stWinSame.setArmyActive(enemySlot, 0xFFFF)
+        dsWinSame.w16(BATTLE_ENEMY + 0, province)
+        dsWinSame.w16(BATTLE_ENEMY + 4, 400)
+        dsWinSame.w16(BATTLE_ENEMY + 6, 0xFFFF)
+        setupUnit(dsWinSame, id = 1, men = 450, x = 10, y = 10, type = INF, side = 0, facing = 3, state = STATE_ORDERS)
+        setupUnit(dsWinSame, id = 2, men = 180, x = 20, y = 10, type = INF, side = 1, facing = 1, state = STATE_PANICKED)
+
+        BattleSim(dsWinSame).writeback(province, legion, enemySlot)
+        assertEquals(180, stWinSame.manpower(province), "Q-LAND-05: updates province manpower when C29A == province")
+        assertTrue(stWinSame.armyActive(enemySlot), "ARMIES[0] untouched when C29A == province")
+
+        // 3. Foreign army (enemy = 0) whose nation C29A != province:
+        //    Copies C29A..C2A5 (12 bytes) back to ARMIES[0] and leaves province native/manpower untouched!
+        val dsForeign = baseDs(unitCount = 4)
+        val stForeign = GameState(dsForeign)
+        stForeign.setInfantry(legion, 500)
+        stForeign.setLegionType(legion, 0)
+        stForeign.setLegionCourage(legion, 50)
+        stForeign.setManpower(province, 333)
+        stForeign.setNativeInfantry(province, 444)
+        stForeign.setArmyActive(enemySlot, 0xFFFF)
+
+        val foreignNation = 1 // Carthago != Asia (9)
+        dsForeign.w16(BATTLE_ENEMY + 0, foreignNation)
+        dsForeign.w16(BATTLE_ENEMY + 2, 100)
+        dsForeign.w16(BATTLE_ENEMY + 4, 400)
+        dsForeign.w16(BATTLE_ENEMY + 6, 0xFFFF)
+        dsForeign.w8(BATTLE_ENEMY + 8, 15)
+        dsForeign.w8(BATTLE_ENEMY + 9, 80) // discipline
+        dsForeign.w8(BATTLE_ENEMY + 10, 70) // courage
+        dsForeign.w8(BATTLE_ENEMY + 11, 0x42) // trailing byte in 12B record
+
+        setupUnit(dsForeign, id = 1, men = 450, x = 10, y = 10, type = INF, side = 0, facing = 3, state = STATE_ORDERS)
+        setupUnit(dsForeign, id = 2, men = 120, x = 20, y = 10, type = INF, side = 1, facing = 1, state = STATE_PANICKED)
+        setupUnit(dsForeign, id = 3, men = 7, x = 22, y = 10, type = ELE, side = 1, facing = 1, state = STATE_GONE)
+
+        BattleSim(dsForeign).writeback(province, legion, enemySlot)
+        assertEquals(foreignNation, stForeign.armyNation(enemySlot))
+        assertEquals(0, stForeign.armyCavalry(enemySlot))
+        assertEquals(120, stForeign.armyInfantry(enemySlot))
+        assertFalse(stForeign.armyActive(enemySlot), "victory clears C2A0 and copies it to ARMIES[0]")
+        assertEquals(7, stForeign.armyElephants(enemySlot))
+        assertEquals(80, stForeign.armyDiscipline(enemySlot))
+        assertEquals(70, stForeign.armyCourage(enemySlot))
+        assertEquals(0x42, dsForeign.u8(GameState.ARMIES + 14 * enemySlot + 2 + 11))
+        assertEquals(333, stForeign.manpower(province), "province manpower untouched for foreign nation")
+        assertEquals(444, stForeign.nativeInfantry(province), "province native infantry untouched")
     }
 }

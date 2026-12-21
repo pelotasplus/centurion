@@ -4,10 +4,32 @@ import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.Rng
 import pl.pelotasplus.centurion.strategic.BATTLES_FOUGHT
+import pl.pelotasplus.centurion.strategic.BATTLES_WON
 import pl.pelotasplus.centurion.strategic.BATTLE_COMMANDER
 import pl.pelotasplus.centurion.strategic.BATTLE_ENEMY
 import pl.pelotasplus.centurion.strategic.LEVELS
+import pl.pelotasplus.centurion.strategic.NEIGHBOURS
+import pl.pelotasplus.centurion.strategic.NONE
+import pl.pelotasplus.centurion.strategic.addCapped
+import pl.pelotasplus.centurion.strategic.disbandLegion
+import pl.pelotasplus.centurion.strategic.subFloored
 import kotlin.math.abs
+
+/**
+ * Post-battle summary computed by `BattleSim.writeback` (`ov2:E21A`) and displayed on the
+ * battle report screen (`ov2:E4B0..E574`).
+ *
+ * Per `Q-LAND-05`, [enemySurvivors] is `ei + ec` (omitting elephants) while [enemyCasualties]
+ * includes elephants (`e0 - ei - ec - ee`).
+ */
+data class BattleResult(
+    val win: Boolean,
+    val romanCasualties: Int,
+    val enemyCasualties: Int,
+    val romanSurvivors: Int,
+    val enemySurvivors: Int,
+    val enemyElephantsLeft: Int,
+)
 
 /**
  * Pure command-bar mutations (`ov2:D21E`, `D299`, `D69A`/`D5A3`, `D5EE`, `D6E4`, `D7E8`, `D77C`),
@@ -1129,4 +1151,120 @@ class BattleSim(val ds: DsImage, var tick: Int = 0) {
         finishTickIdleAndAggressive()
         return false
     }
+
+    // ------------------------------------------------------------------ post-battle writeback
+
+    private fun addU32(addr: Int, delta: Int) {
+        val cur = ds.u16(addr).toLong() or (ds.u16(addr + 2).toLong() shl 16)
+        val total = cur + (delta and 0xFFFF).toLong()
+        ds.w16(addr, (total and 0xFFFF).toInt())
+        ds.w16(addr + 2, ((total ushr 16) and 0xFFFF).toInt())
+    }
+
+    /**
+     * `ov2:E21A..E3EC` + `E46D` + `E575..E58A` + `E1B9..E1F3`: writes battle survivors, casualties,
+     * legion courage/disband, province manpower, neighbour awe, `BATTLES_WON`, 32-bit career
+     * casualties, and enemy record back into DS.
+     *
+     * Faithful to `Q-LAND-05`: checks `DS:C29A == province` (instead of `enemy == 0xFF`) and
+     * omits surviving elephants from `enemySurvivors` / province manpower while including them
+     * in `enemyCasualties` and `DS:C2A2`.
+     */
+    fun writeback(province: Int, legion: Int, enemy: Int): BattleResult {
+        var win = false
+        var rc = 0
+        var ri = 0
+        var ec = 0
+        var ee = 0
+        var ei = 0
+        val count = ds.battleUnitCount()
+        for (i in 1 until count) {
+            val p = ds.unitAddr(i)
+            val men = ds.u16(p + U_MEN)
+            if (men == 0) continue
+            val t = ds.u8(p + U_TYPE)
+            val s = ds.u8(p + U_SIDE)
+            if (s == 0) {
+                val st = ds.u8(p + U_STATE)
+                if (st != STATE_PANICKED && st != STATE_GONE && t != GEN) {
+                    win = true
+                }
+                when (t) {
+                    CAV -> rc = (rc + men) and 0xFFFF
+                    INF -> ri = (ri + men) and 0xFFFF
+                }
+            }
+            if (s == 1) {
+                when (t) {
+                    CAV -> ec = (ec + men) and 0xFFFF
+                    ELE -> ee = (ee + men) and 0xFFFF
+                    INF -> ei = (ei + men) and 0xFFFF
+                }
+            }
+        }
+
+        val leg = GameState.LEGIONS + 20 * legion
+        val rLost = (ds.u16(leg + 0x06) + ds.u16(leg + 0x08) - ri - rc) and 0xFFFF
+        val rLeft = (ri + rc) and 0xFFFF
+        ds.w16(leg + 0x08, rc)
+        ds.w16(leg + 0x06, ri)
+
+        val eLost = (ds.u8(BATTLE_ENEMY + 8) - ei - ee - ec + ds.u16(BATTLE_ENEMY + 4) + ds.u16(BATTLE_ENEMY + 2)) and 0xFFFF
+        val eLeft = (ei + ec) and 0xFFFF
+        ds.w16(BATTLE_ENEMY + 2, ec)
+        ds.w8(BATTLE_ENEMY + 8, ee)
+        ds.w16(BATTLE_ENEMY + 4, ei)
+
+        val provId = province and 0xFFFF
+        if (win) {
+            ds.w16(BATTLE_ENEMY + 6, 0)
+            val c = ds.u8(leg + 0x0B)
+            ds.w8(leg + 0x0B, if (c > 0x5E) 0x63 else c + 5)
+            if (ds.u16(BATTLE_ENEMY) == provId) {
+                val prov = GameState.PROVINCES + 32 * province
+                ds.w16(prov + 0x08, eLeft)
+                if (ds.u16(prov + 0x0A) < eLeft) {
+                    ds.w16(prov + 0x08, ds.u16(prov + 0x0A))
+                }
+            }
+            for (k in 0 until 8) {
+                val nb = ds.u8(NEIGHBOURS + 8 * province + k)
+                if (nb < GameState.PROVINCE_COUNT) {
+                    val aweAddr = GameState.PROVINCES + 32 * nb + 0x11
+                    ds.w8(aweAddr, addCapped(ds.s8(aweAddr), 25, 100))
+                }
+            }
+            ds.w16(BATTLES_WON, ds.u16(BATTLES_WON) + 1)
+        } else if (rc == 0 && ri == 0) {
+            GameState(ds).disbandLegion(legion)
+        } else {
+            ds.w8(leg + 0x0B, subFloored(ds.u8(leg + 0x0B), 5, 0))
+        }
+
+        addU32(CAREER_ROMAN_LOST, rLost)
+        addU32(CAREER_ENEMY_LOST, eLost)
+
+        if (ds.u16(BATTLE_ENEMY) != provId) {
+            val army = GameState.ARMIES + 14 * enemy + 2
+            for (k in 0 until 12) ds.w8(army + k, ds.u8(BATTLE_ENEMY + k))
+        } else if (!win) {
+            val prov = GameState.PROVINCES + 32 * province
+            ds.w16(prov + 0x06, ds.u16(BATTLE_ENEMY + 2))
+            ds.w8(prov + 0x10, ds.u8(BATTLE_ENEMY + 8))
+            ds.w16(prov + 0x04, ds.u16(BATTLE_ENEMY + 4))
+        }
+
+        return BattleResult(
+            win = win,
+            romanCasualties = rLost,
+            enemyCasualties = eLost,
+            romanSurvivors = rLeft,
+            enemySurvivors = eLeft,
+            enemyElephantsLeft = ee,
+        )
+    }
+
+    /** `ov2:E58E..E5A5`: true when the Roman battle commander fell (state `2`) and [legion] was not disbanded. */
+    fun needsCommanderReplacement(legion: Int): Boolean =
+        GameState(ds).let { it.commanderState(ds.u8(BATTLE_COMMANDER)) == 2 && it.legionType(legion) != NONE }
 }
