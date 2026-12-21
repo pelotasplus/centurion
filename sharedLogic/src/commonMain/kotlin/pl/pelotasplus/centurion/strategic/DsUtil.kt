@@ -110,6 +110,39 @@ internal const val ROME_FLEETS = 3
 internal val NAVIES = 3..5
 internal const val SHIP_KINDS = 3
 
+/** Games demand: show chance (u8), % chance a governor demands games (s8), the asking province (u8), Rome's demand flag (u16), the governor's demand flag (u16). */
+internal const val SHOW_ODDS = 0x0ED4
+internal const val DEMAND_CHANCE = 0x0ED5
+internal const val DEMAND_PROVINCE = 0x0ED6
+internal const val SHOW_DEMAND = 0x0ED8
+internal const val DEMAND = 0x0EDA
+
+/** Random events: done flags (u16 ×19), table (3 bytes each), text pointers. */
+internal const val EVENTS_DONE = 0x0EDC
+internal const val EVENT_TABLE = 0x0F02
+internal const val EVENT_TEXTS = 0x0F48
+
+/** Career counters: games sponsored (u16), talents in tribute (u32). */
+internal const val GAMES_HELD = 0xC100
+internal const val TRIBUTE_TOTAL = 0xC092
+
+/** Rank names (pointers), prestige thresholds (u8 ×8), legions allowed by rank (u8: 1 2 3 4 6 8 10 12 12). */
+internal const val RANK_NAMES = 0x5972
+internal const val RANK_THRESHOLDS = 0x594E
+internal const val LEGION_LIMIT = 0x595E
+internal const val MAX_PRESTIGE = 0x100
+
+/** "Sic Transit Gloria Mundi…" box text. */
+internal const val FALLEN = 0x017F
+
+/** Invasion chance (u8) and the sea march weights (`[3D55 + location]`). */
+internal const val INVASION_ODDS = 0x3D9C
+internal const val SEA_WEIGHTS = 0x3D55
+
+/** Foreign navies by slot: ship kind (u16 ×3: 1, 2, 1) and ship cap (u16 ×3: 50, 100, 30). */
+internal const val NAVY_KINDS = 0x3D90
+internal const val NAVY_SHIPS = 0x3D96
+
 /** All 8 bytes at `50EC + 8·loc`, 0xFF included. */
 internal fun neighbours(ds: DsImage, loc: Int): List<Int> = List(8) { ds.u8(NEIGHBOURS + 8 * loc + it) }
 

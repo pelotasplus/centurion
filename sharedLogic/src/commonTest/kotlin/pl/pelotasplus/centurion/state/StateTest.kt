@@ -1,8 +1,7 @@
 package pl.pelotasplus.centurion.state
 
 import pl.pelotasplus.centurion.archive.ArchiveFormatException
-import pl.pelotasplus.centurion.strategic.neighbours
-import pl.pelotasplus.centurion.strategic.strcpy
+import pl.pelotasplus.centurion.strategic.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -257,6 +256,76 @@ class StateTest {
         s.prestige = 300
         assertEquals(0x012C, ds.u16(0x594A))
         assertEquals(300, s.prestige)
+    }
+
+    /** End Turn province fields (chani `province_record`): `+00..+06` u16, `+0C`, `+0F`, `+10`, `+14`, `+15`, `+17`, `+1D`, `+1E` u8. */
+    @Test
+    fun endTurnProvinceFieldsRoundTrip() {
+        val ds = DsImage(ByteArray(0x10000))
+        val s = GameState(ds)
+        val b = GameState.PROVINCES + 32 * 26
+        ds.w16(b + 0x00, 0x0102); assertEquals(0x0102, s.infantryMax(26))
+        ds.w16(b + 0x02, 0x0304); assertEquals(0x0304, s.cavalryMax(26))
+        s.setNativeInfantry(26, 0x0506); assertEquals(0x0506, ds.u16(b + 0x04)); assertEquals(0x0506, s.nativeInfantry(26))
+        s.setNativeCavalry(26, 0x0708); assertEquals(0x0708, ds.u16(b + 0x06)); assertEquals(0x0708, s.nativeCavalry(26))
+        s.setFullTax(26, 0xB1); assertEquals(0xB1, ds.u8(b + 0x0C)); assertEquals(0xB1, s.fullTax(26))
+        assertEquals(0, ds.u8(b + 0x0D))
+        ds.w8(b + 0x0F, 0xB2); assertEquals(0xB2, s.discipline(26))
+        ds.w8(b + 0x10, 0xB3); assertEquals(0xB3, s.elephants(26))
+        s.setLoyalty(26, -5); assertEquals(0xFB, ds.u8(b + 0x14)); assertEquals(-5, s.loyalty(26))
+        s.setLastTax(26, 0xB4); assertEquals(0xB4, ds.u8(b + 0x15)); assertEquals(0xB4, s.lastTax(26))
+        assertEquals(0, ds.u8(b + 0x16))
+        ds.w8(b + 0x17, 0xB5); assertEquals(0xB5, s.tolerated(26))
+        ds.w8(b + 0x1D, 0xB6); assertEquals(0xB6, s.turnsInStatus(26))
+        ds.w8(0x526C + 26 * 32 + 0x1E, 0xB7); ds.w8(b + 0x1F, 0x63); assertEquals(0xB7, s.weight(26))
+    }
+
+    /** Army fields at `DS:C112 + 14a` (chani `army_record`; `4EC1` writes them). */
+    @Test
+    fun endTurnArmyFieldsRoundTrip() {
+        val ds = DsImage(ByteArray(0x10000))
+        val s = GameState(ds)
+        val b = GameState.ARMIES + 14 * 3
+        ds.w8(b + 0x00, 1); ds.w8(b + 0x01, 9); assertEquals(1, s.armyWanders(3))
+        s.setArmyWanders(3, 0); assertEquals(0, ds.u8(b)); assertEquals(9, ds.u8(b + 1))
+        s.setArmyLoc(3, 0xC1); assertEquals(0xC1, ds.u8(b + 0x01)); assertEquals(0xC1, s.armyLoc(3)); assertEquals(0, ds.u8(b + 0x02))
+        s.setArmyNation(3, 0x0102); assertEquals(0x0102, ds.u16(b + 0x02)); assertEquals(0x0102, s.armyNation(3))
+        s.setArmyCavalry(3, 0x0304); assertEquals(0x0304, ds.u16(b + 0x04)); assertEquals(0x0304, s.armyCavalry(3))
+        s.setArmyInfantry(3, 0x0506); assertEquals(0x0506, ds.u16(b + 0x06)); assertEquals(0x0506, s.armyInfantry(3))
+        s.setArmyActive(3, 0xFFFF); assertEquals(0xFFFF, ds.u16(GameState.ARMIES + 42 + 8)); assertEquals(true, s.armyActive(3))
+        s.setArmyElephants(3, 0xC2); assertEquals(0xC2, ds.u8(b + 0x0A)); assertEquals(0xC2, s.armyElephants(3))
+        s.setArmyDiscipline(3, 0xC3); assertEquals(0xC3, ds.u8(b + 0x0B)); assertEquals(0xC3, s.armyDiscipline(3))
+        s.setArmyCourage(3, 0xC4); assertEquals(0xC4, ds.u8(b + 0x0C)); assertEquals(0xC4, s.armyCourage(3))
+        assertEquals(0, ds.u8(b + 0x0D))
+        assertEquals(14, GameState.ARMY_COUNT)
+        assertEquals(12, GameState.GARRISON)
+    }
+
+    /** `634C` u16 turn, `5971` u8 rank. */
+    @Test
+    fun turnAndRankWrite() {
+        val ds = DsImage(ByteArray(0x10000))
+        val s = GameState(ds)
+        s.turn = 0x1234
+        assertEquals(0x1234, ds.u16(0x634C))
+        assertEquals(0x1234, s.turn)
+        s.rank = 8
+        assertEquals(8, ds.u8(0x5971))
+        assertEquals(0, ds.u8(0x5972))
+        assertEquals(8, s.rank)
+    }
+
+    /** End Turn DS addresses (listing / chani `DS:` tables), one home in DsUtil. */
+    @Test
+    fun endTurnConstants() {
+        assertEquals(
+            listOf(0x0ED4, 0x0ED5, 0x0ED6, 0x0ED8, 0x0EDA, 0x0EDC, 0x0F02, 0x0F48, 0xC100, 0xC092),
+            listOf(SHOW_ODDS, DEMAND_CHANCE, DEMAND_PROVINCE, SHOW_DEMAND, DEMAND, EVENTS_DONE, EVENT_TABLE, EVENT_TEXTS, GAMES_HELD, TRIBUTE_TOTAL),
+        )
+        assertEquals(
+            listOf(0x5972, 0x594E, 0x595E, 0x100, 0x017F, 0x3D9C, 0x3D55, 0x3D90, 0x3D96),
+            listOf(RANK_NAMES, RANK_THRESHOLDS, LEGION_LIMIT, MAX_PRESTIGE, FALLEN, INVASION_ODDS, SEA_WEIGHTS, NAVY_KINDS, NAVY_SHIPS),
+        )
     }
 
     /** `50EC + 8·loc`, all 8 bytes, `0xFF` kept. */

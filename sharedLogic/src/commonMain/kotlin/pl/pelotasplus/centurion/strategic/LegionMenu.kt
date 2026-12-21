@@ -14,9 +14,6 @@ private const val LOCAL_TITLE = 0x1D58
 private const val ALL_RAISED = 0x1C9C
 private const val RANK_CAP = 0x1CBA
 
-/** Legions allowed by rank (u8): 1 2 3 4 6 8 10 12 12. */
-private const val LEGION_LIMIT = 0x595E
-
 /** `017f:4710`: push(false), `35DB`, `5614(1C0A, 1)`, `3CB0(C080, 1D58)`, pop. */
 private suspend fun GameScheduler.menuHead(m: GameMachine) {
     m.cursor.push(false)

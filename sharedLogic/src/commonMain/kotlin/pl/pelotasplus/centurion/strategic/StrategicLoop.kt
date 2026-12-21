@@ -11,7 +11,6 @@ import pl.pelotasplus.centurion.timing.GameScheduler
 enum class MapOutcome { Quit, Fallen, Victory }
 
 private const val REALLY_QUIT = 0x0172
-private const val FALLEN = 0x017F
 
 /** MAIN `017f:07D0..07E9`: `DS:9AFA = DI` (0), clear in colour 0, `494A(0)`, `1CCE` show pointer. */
 suspend fun GameScheduler.showMap(m: GameMachine) {

@@ -15,7 +15,6 @@ private const val ASSIGNED = 0x1F89
 
 private const val MIN_RECRUITS = 100
 private const val MAX_COUNTER = 50
-private const val MAX_PRESTIGE = 0x100
 private const val MAX_ROOM = 10000
 
 private fun s16(v: Int) = v.toShort().toInt()

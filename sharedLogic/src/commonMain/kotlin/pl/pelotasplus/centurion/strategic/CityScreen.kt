@@ -11,7 +11,6 @@ private const val ROME = 0x5A42
 
 /** `3512`: "Rank: ", rank names, "\nTalents: ". */
 private const val RANK = 0x1692
-private const val RANK_NAMES = 0x5972
 private const val TALENTS = 0x1699
 
 /** `6F0C`: "The people are ", mood words, "Status: ", status names, "\nTribute: ", "\nManpower: ", "\nCourage: ", courage words. */
