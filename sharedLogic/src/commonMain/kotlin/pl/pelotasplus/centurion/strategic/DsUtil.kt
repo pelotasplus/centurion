@@ -75,6 +75,10 @@ internal const val SHORT_NAMES = 0x1C2E
 /** Men per ship by kind (u8). */
 internal const val SHIP_MEN = 0x8EDE
 
+/** "What type of ships?" (`2458`, `2A32`, mode 1) and the ships bought this visit by kind (u16, `26D0`). */
+internal const val SHIP_MENU = 0x11DC
+internal const val SHIPS_BOUGHT = 0x12D4
+
 /** Fleets allowed by rank (u8): 0 0 1 1 2 2 3 3 3. */
 internal const val FLEET_LIMIT = 0x5968
 

@@ -515,4 +515,48 @@ class FleetFlowTest {
         m.clickAnchor(32)
         assertEquals(listOf(32, 32, 1), listOf(s.legionLoc(0), s.fleetLoc(0), s.fleetStatus(0)))
     }
+
+    private fun GameMachine.rank(r: Int) = ds.w8(0x5971, r)
+
+    private fun GameMachine.shipLabels() = listOf(0x116A, 0x1176, 0x1182).map { ds.cstr(ds.u16(it)) }
+
+    /**
+     * Map-new (no Roman fleet), rank 2 (`5968[2]` 1 > 0 alive), treasury 1000: Italia, 'b' -> `2458(0)` opens slot 0 at
+     * sea 32 (`2A32(0)` labels "… 0 ships"); 'c' -> `2615`: Σ 0, so `2642..2644` leaves the slot dead.
+     */
+    @Test
+    fun buildNewFleet() {
+        val m = mapLoop { run ->
+            run.m.rank(2)
+            GameState(run.m.ds).treasury = 1000
+        }?.m ?: return
+        val s = m.state()
+        assertEquals("Quinqueremes:\n 999 ships", m.ds.cstr(m.ds.u16(0x1176)))
+        m.click(145, 117)
+        m.char('b')
+        assertEquals(listOf("Triremes:\n 0 ships", "Quinqueremes:\n 0 ships", "Galleons:\n 0 ships"), m.shipLabels())
+        m.char('c')
+        assertEquals(0, (0 until 3).sumOf { s.ships(0, it) })
+        assertEquals(listOf(false, false, false), List(3) { s.fleetActive(it) })
+        assertEquals(1000, s.treasury)
+    }
+
+    /**
+     * Map-new, rank 2 (gate 2 passes), the Carthaginian fleet (slot 3) poked alive onto 32, Italia's shipyard: `2687`
+     * -> `59D4(128C)`; the ship menu never opens.
+     */
+    @Test
+    fun enemyFleetBlocks() {
+        val m = mapLoop { run ->
+            run.m.rank(2)
+            val s = GameState(run.m.ds)
+            s.setFleetLoc(3, 32)
+            s.setFleetStatus(3, 0)
+        }?.m ?: return
+        m.click(145, 117)
+        m.char('b')
+        assertEquals("The enemy fleet\nprevents any shipbuilding", m.ds.cstr(0x128C))
+        m.assertBox(m.ds.cstr(0x128C))
+        assertEquals("Triremes:\n              ", m.shipLabels()[0])
+    }
 }

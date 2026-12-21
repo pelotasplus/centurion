@@ -449,15 +449,12 @@ class PanelGoldenTest {
     }
 
     /**
-     * slice17 21-nomouse-msg: 'b' lights Build Fleet (3); the hook shows `59D4(1218)` (`2458` is 3c). Space closes it;
-     * 'c' -> `494A(0)`, which ends with `5D29(1)` (`4A13..4A16`), pointer at `anchor(0)`.
+     * slice17 21-nomouse-msg: 'b' lights Build Fleet (3); `2458` refuses with `59D4(1218)`: rank 0, gate 2
+     * (`5968[0]` 0). Space closes it; 'c' -> `494A(0)`, which ends with `5D29(1)` (`4A13..4A16`), pointer at `anchor(0)`.
      */
     @Test
     fun nomouseMsg() {
-        val hooks = object : GameHooks() {
-            override suspend fun GameScheduler.buildFleet(m: GameMachine, loc: Int) = messageBox(m, m.ds.cstr(0x1218))
-        }
-        val r = noMouseItaliaPanel(hooks) ?: return
+        val r = noMouseItaliaPanel() ?: return
         val m = r.m
         m.char('b')
         assertEquals("You cannot command any\nfleets at this rank", m.ds.cstr(0x1218))
