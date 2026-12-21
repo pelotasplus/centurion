@@ -1,6 +1,7 @@
 package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.state.GameState
+import pl.pelotasplus.centurion.state.cstr
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -10,7 +11,7 @@ import kotlin.test.assertTrue
 class TurnReplayTest {
     private val revolts: (String) -> Boolean = { it.startsWith("revolt") }
 
-    /** Step 12's demands and events (Task 8) are left out of the trace. */
+    /** Without step 12's demands and events (full36, fullSingles check those). */
     private val armies: (String) -> Boolean = { it != "show" && it != "governor" && !it.startsWith("event ") }
 
     /** The `tNNN-battleK` dumps turn.py chains for [dir] turn [t]. */
@@ -46,7 +47,10 @@ class TurnReplayTest {
         }
     }
 
-    /** slice22/revolt: the battle box (`1B4..1BE`), then the "Fails!" box (`1C6..1CA`), each before its click. */
+    /**
+     * slice22/revolt: the battle box (`1B4..1BE`), then the "Fails!" box (`1C6..1CA`), then step 12's governor box
+     * (after.bin: EDA FFFF, ED6 4 = Gaul), each before its click.
+     */
     @Test
     fun revoltBoxText() {
         val seen = mutableListOf<Int>()
@@ -54,10 +58,16 @@ class TurnReplayTest {
             when (i) {
                 0 -> assertBox("A Rebellion in Cilicia!!\nI Alp meets the rebel army\non the field of battle.")
                 1 -> assertBox("The Revolt in\nCilicia Fails!")
+                2 -> assertBox(
+                    "The governor of Gaul\nrequests that games be held to\nentertain the populace.  Rome's\n" +
+                        "honor is at stake, and you must\ncomply.",
+                )
             }
             seen += i
         }) ?: return
-        assertEquals(listOf(0, 1), seen.take(2))
+        capture("slice22/revolt/t037-after.bin")?.let { assertEquals(listOf(0xFFFF, 4), listOf(it.u16(0x0EDA), it.u8(0x0ED6))) }
+        assertEquals(3, r.clicks)
+        assertEquals(listOf(0, 1, 2), seen)
         assertEquals(emptyList(), r.problems)
         assertEquals(1, r.battles)
     }
@@ -163,5 +173,81 @@ class TurnReplayTest {
             duels += r.duels
         }
         assertEquals(19, duels)
+    }
+
+    /** `turns.jsonl`'s "clicks" for [dir] turn [t]: the boxes the live End Turn waited on. */
+    private fun liveClicks(dir: String, t: Int): Int {
+        val line = File(TestData.reDirOrSkip()!!, "captures/$dir/turns.jsonl").readLines().first { "\"turn\": $t," in it }
+        return Regex("\"clicks\": (\\d+)").find(line)!!.groupValues[1].toInt()
+    }
+
+    /** The 36 live turns through step 12: the whole turn state, every message and the clicks as `turns.jsonl`. */
+    @Test
+    fun full36() {
+        var events = 0
+        for ((dir, t) in TurnTraces.LIVE) {
+            val r = replayTurn(dir, t, Compare.Full) ?: return
+            assertEquals(0, battleDirs(dir, t) + dumps(dir, t, "duel"), "$dir t$t")
+            assertEquals(emptyList(), r.problems, "$dir t$t")
+            assertEquals(liveClicks(dir, t), r.clicks, "$dir t$t clicks")
+            events += r.trace.count { it.startsWith("event ") || it == "show" }
+        }
+        assertEquals(15, events) // appendix A: 8 shows, 7 events
+    }
+
+    /**
+     * The appendix's single vectors but slice21/storm (Task 9): 40 dirs, 41 turns, `Full` and every message; clicks as
+     * `turns.jsonl` where no battle/duel dump exists.
+     */
+    @Test
+    fun fullSingles() {
+        val singles = TurnTraces.keys.filter { it !in TurnTraces.LIVE && it.first != "slice21/storm" }
+        assertEquals(41, singles.size)
+        assertEquals(40, singles.map { it.first }.distinct().size)
+        for ((dir, t) in singles) {
+            val r = replayTurn(dir, t, Compare.Full) ?: return
+            assertEquals(emptyList(), r.problems, "$dir t$t")
+            if (battleDirs(dir, t) + dumps(dir, t, "duel") == 0) assertEquals(liveClicks(dir, t), r.clicks, "$dir t$t clicks")
+        }
+    }
+
+    /** Q-TURN-04 (slice34/rank8): event 2 reads `5974[2·rank]` at rank 8, `DS:5984` → the legend line; built in `AC60`. */
+    @Test
+    fun Q_TURN_04_rank8Text() {
+        val text = "You discover Nero's fiddle in a junk shop\nand donate it to a museum.  The publicity\n" +
+            "will help you reach    Upon reaching manhood, the twins founded Rome on the banks\n."
+        val seen = mutableListOf<Int>()
+        val r = replayTurn("slice34/rank8", 37, Compare.Full, onWait = { i ->
+            if (i == 0) {
+                assertBox(text)
+                assertEquals(text, ds.cstr(0xAC60))
+                assertEquals(8, ds.u8(0x5971))
+            }
+            seen += i
+        }) ?: return
+        assertEquals(listOf(0), seen)
+        assertEquals(emptyList(), r.problems)
+        assertEquals(listOf("event 2"), r.trace)
+    }
+
+    /** Q-TURN-09 (slice36/lost): Sicilia (21) lost, the governor's box still shows on t37 and t38; no event drawn. */
+    @Test
+    fun Q_TURN_09_governorKept() {
+        val text = "The governor of Sicilia\nrequests that games be held to\nentertain the populace.  Rome's\n" +
+            "honor is at stake, and you must\ncomply."
+        for (t in listOf(37, 38)) {
+            val seen = mutableListOf<Int>()
+            val r = replayTurn("slice36/lost", t, Compare.Full, onWait = { i ->
+                if (i == 0) assertBox(text)
+                seen += i
+            }) ?: return
+            capture("slice36/lost/t%03d-before.bin".format(t))?.let {
+                assertEquals(0, it.u8(GameState.PROVINCES + 32 * 21 + 0x19))
+                assertEquals(21, it.u8(0x0ED6))
+            }
+            assertEquals(listOf(0), seen, "t$t")
+            assertEquals(emptyList(), r.problems, "t$t")
+            assertEquals(listOf("governor"), r.trace, "t$t")
+        }
     }
 }

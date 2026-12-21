@@ -501,6 +501,10 @@ class ForeignArmiesTest {
         assertEquals(6, s.turn)
         assertTrue("army 0 meets fleet 2 at sea 30: outcome 0" in turn.trace)
         assertTrue("army 1 takes province $p" in turn.trace)
+        // Step 12 ran (`21E0..2201`: ED4/ED5 0 → 5) and, seeded, drew no demand (odds 0) and no event (rand(100) ≥ 20).
+        assertEquals(listOf(5, 5), listOf(SHOW_ODDS, DEMAND_CHANCE).map { ds.u8(it) })
+        assertEquals(listOf(0, 0), listOf(SHOW_DEMAND, DEMAND).map { ds.u16(it) })
+        assertTrue(turn.trace.none { it == "show" || it == "governor" || it.startsWith("event ") })
     }
 
     /** `5224`: a refused duel (0) with fleet 2, the last iteration, leaves B0C2's DX: 1 with a mouse (slice45), 0 without (slice49). */

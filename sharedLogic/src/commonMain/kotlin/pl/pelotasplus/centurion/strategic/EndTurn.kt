@@ -4,6 +4,7 @@ import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.cstr
+import pl.pelotasplus.centurion.state.ptrStr
 import pl.pelotasplus.centurion.timing.GameScheduler
 
 /**
@@ -28,6 +29,15 @@ private const val NOWHERE_TO_RETREAT = 0x3DCE
 
 /** `4C27`: the turn the foreign armies start (`cmp [634Ch],5; jnb`). */
 private const val ARMIES_FROM = 5
+
+/** `1EC0`: an event in 20 of 100; `1ED3`: 19 events; the storms, Nero's fiddle, the disease; "." (`1F7B`). */
+private const val EVENT_ODDS = 20
+private const val EVENT_COUNT = 19
+private const val STORM_AT_SEA = 0
+private const val STORM_AT_ANCHOR = 1
+private const val NERO = 2
+private const val DISEASE = 3
+private const val FULL_STOP = 0x0ED1
 
 /** `4F27`'s DX after a takeover (Q-TURN-07). */
 private const val TAKEOVER_DX = 0xFFFF
@@ -307,9 +317,37 @@ class EndTurn(val m: GameMachine, val hooks: StrategicHooks) {
         }
     }
 
-    /** `1E98`, step 12 (Task 8). */
-    @Suppress("UNUSED_PARAMETER")
-    internal suspend fun GameScheduler.randomEvent(income: Int) {}
+    /**
+     * `1E98`, step 12: [demands] and its box; a demand standing (`ED8`/`EDA`) or `rand(100) ≥ 20` → no event. Else
+     * n = rand(19) until repeatable (`0F02[3n]` 1) or not yet happened (`EDC[n]` 0); `EDC[n]` = FFFF. Its text in
+     * `AC60`: 0/1 the storm (Task 9: silent until then); 2 Nero's fiddle + `5974[2·rank]`, the next rank's name
+     * (Q-TURN-04: rank 8 reads past the table) + "."; 3 [disease] (null → silent, nothing paid); else `ptr 0F48[n]`.
+     * Then [applyEvent] and the box.
+     */
+    internal suspend fun GameScheduler.randomEvent(income: Int) {
+        val ds = m.ds
+        s.demands(m.rng)?.let {
+            messageBox(m, it)
+            trace += if (ds.u16(SHOW_DEMAND) != 0) "show" else "governor"
+        }
+        if (ds.u16(SHOW_DEMAND) != 0 || ds.u16(DEMAND) != 0 || m.rng.next(100) >= EVENT_ODDS) return
+        var n: Int
+        do {
+            n = m.rng.next(EVENT_COUNT)
+            val rep = ds.u8(EVENT_TABLE + 3 * n)
+        } while (rep != 1 && (rep != 0 || ds.u16(EVENTS_DONE + 2 * n) != 0))
+        ds.w16(EVENTS_DONE + 2 * n, 0xFFFF)
+        val text = when (n) {
+            STORM_AT_SEA, STORM_AT_ANCHOR -> return
+            NERO -> (ds.cstr(ds.u16(EVENT_TEXTS + 2 * n)) + ds.ptrStr(RANK_NAMES, s.rank + 1) + ds.cstr(FULL_STOP))
+                .also { ds.strcpy(MESSAGE, it) }
+            DISEASE -> s.disease(m.rng) ?: return
+            else -> ds.cstr(ds.u16(EVENT_TEXTS + 2 * n)).also { ds.strcpy(MESSAGE, it) }
+        }
+        s.applyEvent(n, income)
+        messageBox(m, text)
+        trace += "event $n"
+    }
 
     /** strcpy / strcat of the strings the words `[from, end)` point at, into `AC60` (`9E32`, `9DF2`). */
     private fun concat(from: Int, end: Int): String {
