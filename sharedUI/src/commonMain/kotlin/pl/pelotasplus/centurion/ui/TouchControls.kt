@@ -22,6 +22,7 @@ fun overlayActions(context: InputContext, touch: Boolean): List<String> = if (!t
     InputContext.Attract -> listOf(SKIP)
     InputContext.CopyProtection -> listOf(TYPE_ANSWER, OK)
     InputContext.StrategicMap -> listOf(RIGHT_CLICK, MENU)
+    InputContext.SaveDescription -> emptyList()
 }
 
 /** [onTypeAnswer] focuses the text field (shows the soft keyboard); "Right click" arms [touchPress]'s next tap. */

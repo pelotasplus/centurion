@@ -1,8 +1,12 @@
 package pl.pelotasplus.centurion.strategic
 
+import pl.pelotasplus.centurion.boot.readLine
+import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.state.SaveReadResult
 import pl.pelotasplus.centurion.state.SaveStorage
+import pl.pelotasplus.centurion.state.cstr
+import pl.pelotasplus.centurion.timing.GameScheduler
 
 /**
  * `017f:7996` + `017f:7A54` (with Q-SAVE-02 / Q-SAVE-03 fixes):
@@ -32,4 +36,82 @@ internal fun scanSlots(m: GameMachine): Int {
         r.bytes.copyInto(ds.bytes, SLOT_DESCS + SLOT_DESC_STRIDE * slot, 4, 4 + SAVE_DESC_LEN)
     }
     return slots.size
+}
+
+/**
+ * Shared prefix of `017f:7784` (`778C..781B`) and `017f:78F0` (`78F8..7987`):
+ * scans slots, draws `SLOT_MENU` onto the back buffer with [titleAddr], clips slot descriptions to
+ * `DS:SLOT_CLIP` (`5C42`), restores `DS:CLIP_RECT` from `DS:SCREEN_CLIP` (`680F`), copies to screen,
+ * and runs the slot menu.
+ */
+internal suspend fun GameScheduler.drawSlotMenu(m: GameMachine, titleAddr: Int): Int {
+    val ds = m.ds
+    val gfx = m.gfx
+    scanSlots(m)
+    m.cursor.push(false)
+    gfx.saveToBack(0, 0, 319, 199)
+    gfx.targetBack()
+    ds.w16(SLOT_MENU + 0x0C, titleAddr)
+    val d = MenuDesc(ds, SLOT_MENU)
+    gfx.drawMenu(d, 2, m.assets)
+    ds.bytes.copyInto(ds.bytes, CLIP_RECT, SLOT_CLIP, SLOT_CLIP + 8)
+    ds.w16(TEXT_COLOUR, 0)
+    for (k in 0 until SaveStorage.SLOTS) {
+        gfx.text(ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * k), 0x41, 0x3F + 10 * k)
+    }
+    ds.bytes.copyInto(ds.bytes, CLIP_RECT, SCREEN_CLIP, SCREEN_CLIP + 8)
+    gfx.targetScreen()
+    gfx.copyBack(0, 0, 319, 199)
+    return runMenu(m, d, 0)
+}
+
+/**
+ * `017f:7784` (`778C..7851`): save slot picker, erasing `SAVE_TITLE` in `DS:PROMPT_ERASE` before
+ * entering description (`7852`) unless Esc was pressed.
+ */
+internal suspend fun GameScheduler.saveSlotMenu(m: GameMachine): Int {
+    val ds = m.ds
+    val gfx = m.gfx
+    val slot = drawSlotMenu(m, SAVE_TITLE)
+    m.cursor.hide()
+    ds.w16(TEXT_COLOUR, ds.u16(PROMPT_ERASE))
+    gfx.textCentred(ds.cstr(SAVE_TITLE), 0xA0, 0x2E)
+    val chosen = if (slot != MENU_ESC) enterDescription(m, slot) else MENU_ESC
+    m.cursor.pop()
+    return chosen
+}
+
+/**
+ * `017f:7852` (`7852..78ED`): zeroes `DS:SAVE_DESC` (`A8F0..A91F`), pre-fills from `SLOT_DESCS[slot]`,
+ * draws `SAVE_DESC_TITLE`, runs `36ED` (`readLine`) live into `SAVE_DESC` under [InputContext.SaveDescription],
+ * stores `"Untitled"` on empty Enter without redrawing (Q-SAVE-05), and leaves Escape edits in `SAVE_DESC`.
+ */
+internal suspend fun GameScheduler.enterDescription(m: GameMachine, slot: Int): Int {
+    val ds = m.ds
+    val gfx = m.gfx
+    ds.bytes.fill(0, SAVE_DESC, SAVE_DESC + SAVE_DESC_LEN)
+    val existing = ds.cstr(SLOT_DESCS + SLOT_DESC_STRIDE * slot).take(SAVE_DESC_LEN)
+    existing.forEachIndexed { i, c -> ds.w8(SAVE_DESC + i, c.code) }
+    ds.w16(TEXT_COLOUR, 0x0F)
+    gfx.textCentred(ds.cstr(SAVE_DESC_TITLE), 0xA0, 0x2E)
+    ds.w16(FILL_COLOUR, ds.u16(PANEL_COLOUR))
+    ds.w16(TEXT_COLOUR, 0)
+    val buf = StringBuilder(existing)
+    val prev = m.context
+    m.context = InputContext.SaveDescription
+    val ok = try {
+        readLine(m, buf, 0x41, 0x3F + 10 * slot, SAVE_DESC_LEN, 0xD5, dsAddr = SAVE_DESC)
+    } finally {
+        m.context = prev
+    }
+    if (ok == 0) return MENU_ESC
+    if (ds.u8(SAVE_DESC) == 0) ds.strcpy(SAVE_DESC, ds.cstr(UNTITLED))
+    return slot
+}
+
+/** `017f:78F0` (`78F8..7995`): load slot picker. */
+internal suspend fun GameScheduler.loadSlotMenu(m: GameMachine): Int {
+    val slot = drawSlotMenu(m, LOAD_TITLE)
+    m.cursor.pop()
+    return slot
 }

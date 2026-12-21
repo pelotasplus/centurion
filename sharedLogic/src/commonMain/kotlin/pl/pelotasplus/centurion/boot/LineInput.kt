@@ -18,9 +18,18 @@ suspend fun GameScheduler.waitKey(m: GameMachine): Int {
 /**
  * `017f:36ED`: one-line field with a 'M'-wide cursor bar (colour 15) over the field colour saved from DS:9AFA.
  * Returns 0 on Escape, -1 on Enter. Non-printables are stored but not drawn. The original never NUL-terminates
- * a full 20-byte buffer (measure then reads the caller's stack); the port stops at [maxChars].
+ * a full buffer (measure then reads past the end); the port stops at [maxChars]. When [dsAddr] is non-null,
+ * bytes are mirrored live to `DS:[dsAddr]` (`37A2` append, `37F4` backspace) without writing past `dsAddr + maxChars - 1`.
  */
-suspend fun GameScheduler.readLine(m: GameMachine, buf: StringBuilder, x: Int, y: Int, maxChars: Int, maxWidth: Int): Int {
+suspend fun GameScheduler.readLine(
+    m: GameMachine,
+    buf: StringBuilder,
+    x: Int,
+    y: Int,
+    maxChars: Int,
+    maxWidth: Int,
+    dsAddr: Int? = null,
+): Int {
     val ds = m.ds
     val g = m.gfx
     val font = g.font()
@@ -31,6 +40,7 @@ suspend fun GameScheduler.readLine(m: GameMachine, buf: StringBuilder, x: Int, y
     fun bar(c: Int, l: Int, r: Int) { ds.w16(COLOR, c); g.fill(l, y, r, y2) }
 
     m.lineBuffer = buf
+    m.lineMaxChars = maxChars
     try {
         g.text(buf.toString(), x, y)
         var cx = end()
@@ -42,12 +52,16 @@ suspend fun GameScheduler.readLine(m: GameMachine, buf: StringBuilder, x: Int, y
                 0x08 -> {
                     val old = end()
                     buf.setLength(maxOf(buf.length - 1, 0))
+                    if (dsAddr != null) ds.w8(dsAddr + buf.length, 0)
                     cx = end()
                     bar(saved, cx, mW + old)
                 }
                 else -> {
                     bar(saved, cx, mW + cx)
-                    if (buf.length < maxChars && ((maxWidth - mW + x - 1) and 0xFFFF) > (cx and 0xFFFF)) buf.append(ch.toChar())
+                    if (buf.length < maxChars && ((maxWidth - mW + x - 1) and 0xFFFF) > (cx and 0xFFFF)) {
+                        buf.append(ch.toChar())
+                        if (dsAddr != null) ds.w8(dsAddr + buf.length - 1, ch)
+                    }
                     g.text(buf.toString(), x, y)
                     cx = end()
                 }
@@ -56,5 +70,6 @@ suspend fun GameScheduler.readLine(m: GameMachine, buf: StringBuilder, x: Int, y
         }
     } finally {
         m.lineBuffer = null
+        m.lineMaxChars = 0
     }
 }

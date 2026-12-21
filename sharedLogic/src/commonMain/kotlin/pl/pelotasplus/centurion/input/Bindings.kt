@@ -45,5 +45,11 @@ object Bindings {
             Binding("ships: click + / - (held repeats)", "count"),
             Binding("ships, no mouse: Up / Down; Enter, Space, +", "count; buy"),
         )
+        InputContext.SaveDescription -> listOf(
+            Binding("A-Z, 0-9, Space", "type description"),
+            Binding("Backspace", "delete"),
+            Binding("Enter", "save (empty -> Untitled)"),
+            Binding("Esc", "cancel"),
+        )
     }
 }

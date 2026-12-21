@@ -192,6 +192,51 @@ class QuestionScreenTest {
     }
 
     @Test
+    fun lineMaxCharsIs20DuringQuestionAndZeroAfter() {
+        val r = run()
+        assertEquals(20, r.m.lineMaxChars)
+        r.post(GameAction.Confirm)
+        assertEquals(0, r.m.lineMaxChars)
+
+        val rEsc = run()
+        assertEquals(20, rEsc.m.lineMaxChars)
+        rEsc.post(GameAction.Cancel)
+        assertEquals(0, rEsc.m.lineMaxChars)
+    }
+
+    @Test
+    fun readLineWithDsAddrSyncsLiveAndStopsAtMaxChars() {
+        val m = machine()
+        val ds = m.ds
+        ds.bytes.copyInto(ds.bytes, 0x9B56, SyntheticBoot.FONT0_DS, SyntheticBoot.FONT0_DS + 10)
+        val dsAddr = 0xA8F0
+        ds.w8(dsAddr + 4, 0x55)
+
+        val buf = StringBuilder()
+        var got: Int? = null
+        m.start { got = readLine(m, buf, 97, 112, maxChars = 4, maxWidth = 120, dsAddr = dsAddr) }
+        assertEquals(4, m.lineMaxChars)
+
+        for (ch in 'a'..'e') {
+            m.post(GameAction.Char(ch.code))
+            m.tick()
+        }
+        assertEquals("abcd", buf.toString())
+        assertEquals(listOf('a', 'b', 'c', 'd').map { it.code }, List(4) { ds.u8(dsAddr + it) })
+        assertEquals(0x55, ds.u8(dsAddr + 4))
+
+        m.post(GameAction.Backspace); m.tick()
+        assertEquals("abc", buf.toString())
+        assertEquals(listOf('a'.code, 'b'.code, 'c'.code, 0), List(4) { ds.u8(dsAddr + it) })
+        assertEquals(0x55, ds.u8(dsAddr + 4))
+
+        m.post(GameAction.Confirm); m.tick()
+        assertEquals(-1, got)
+        assertEquals(0, m.lineMaxChars)
+        assertNull(m.lineInput)
+    }
+
+    @Test
     fun waitKeyIdlesPerTickAndSkipsExtendedAnd13() {
         val m = machine()
         var got: Int? = null

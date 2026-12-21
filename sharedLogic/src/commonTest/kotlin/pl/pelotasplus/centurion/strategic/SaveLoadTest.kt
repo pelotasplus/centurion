@@ -1,6 +1,8 @@
 package pl.pelotasplus.centurion.strategic
 
 import pl.pelotasplus.centurion.boot.SyntheticBoot
+import pl.pelotasplus.centurion.input.GameAction
+import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.MainStartup
@@ -13,6 +15,8 @@ import pl.pelotasplus.centurion.state.SaveWriteResult
 import pl.pelotasplus.centurion.state.cstr
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.test.fail
 
 class SaveLoadTest {
@@ -170,6 +174,188 @@ class SaveLoadTest {
         assertEquals(1, scanSlots(m))
         assertEquals(full48, m.ds.cstr(SLOT_DESCS))
         assertEquals(0, m.ds.u8(SLOT_DESCS + SAVE_DESC_LEN))
+    }
+
+    @Test
+    fun slotMenuClippedAndRestored() {
+        val storage = MemorySaveStorage(mapOf(0 to makeSave(desc = "M".repeat(SAVE_DESC_LEN))))
+        val m = saveLoadMachine(saves = storage)
+        var picked: Int? = null
+        m.start { picked = loadSlotMenu(m) }
+
+        // 48 'M's (width 4, extra 1 -> 240 px from x=65 -> x=305) must clip at SLOT_CLIP x2=284.
+        assertEquals(0, m.display.screen.get(280, 0x3F), "text drawn inside clip up to x=284")
+        for (y in 0x3F..0x46) {
+            for (x in 285..289) {
+                val px = m.display.screen.get(x, y)
+                assertTrue(px == 7 || px == 8, "($x,$y) expected panel/bevel (7 or 8), got $px")
+            }
+        }
+        // 680F clip restore: DS:C0DA..C0E0 must be restored to SCREEN_CLIP (0, 0, 319, 199).
+        assertEquals(listOf(0, 0, 319, 199), List(4) { m.ds.s16(CLIP_RECT + 2 * it) })
+
+        m.post(GameAction.Cancel); m.tick()
+        assertEquals(MENU_ESC, picked)
+    }
+
+    @Test
+    fun saveSlotMenuTitleEraseAndContext() {
+        val storage = MemorySaveStorage(mapOf(0 to makeSave(desc = "Old")))
+        val m = saveLoadMachine(saves = storage)
+        m.context = InputContext.StrategicMap
+        var picked: Int? = null
+        m.start { picked = saveSlotMenu(m) }
+
+        m.post(GameAction.Char('1'.code)); m.tick()
+        assertEquals(InputContext.SaveDescription, m.context)
+        assertEquals("Old", m.lineInput)
+        assertEquals(SAVE_DESC_LEN, m.lineMaxChars)
+        // Index 4 'c' of "Select a Save Position" (x=125..128) overlaps index 5 blank ' ' of "Enter a Game Description".
+        for (y in 0x2E..0x33) {
+            for (x in 125..128) {
+                assertEquals(7, m.display.screen.get(x, y), "old title not erased at ($x,$y)")
+            }
+        }
+        assertEquals(0x0F, m.display.screen.get(100, 0x2E), "'E' of Enter a Game Description")
+
+        m.post(GameAction.Confirm); m.tick()
+        assertEquals(0, picked)
+        assertEquals(InputContext.StrategicMap, m.context)
+        assertNull(m.lineInput)
+        assertEquals(0, m.lineMaxChars)
+        assertEquals("Old", m.ds.cstr(SAVE_DESC))
+    }
+
+    @Test
+    fun Q_SAVE_05_enterDescriptionEdges() {
+        // 1. Empty slot 3 + Enter -> returns 3, "Untitled".
+        run {
+            val m = saveLoadMachine()
+            var picked: Int? = null
+            m.start { picked = enterDescription(m, 3) }
+            m.post(GameAction.Confirm); m.tick()
+            assertEquals(3, picked)
+            assertEquals("Untitled", m.ds.cstr(SAVE_DESC))
+        }
+
+        // 2. Pre-filled "Old" + 3x Backspace + Enter -> "Untitled".
+        run {
+            val m = saveLoadMachine()
+            m.ds.strcpy(SLOT_DESCS + SLOT_DESC_STRIDE * 1, "Old")
+            var picked: Int? = null
+            m.start { picked = enterDescription(m, 1) }
+            repeat(3) { m.post(GameAction.Backspace); m.tick() }
+            m.post(GameAction.Confirm); m.tick()
+            assertEquals(1, picked)
+            assertEquals("Untitled", m.ds.cstr(SAVE_DESC))
+        }
+
+        // 3. Pre-filled "Old" + '2' + Enter -> "Old2".
+        run {
+            val m = saveLoadMachine()
+            m.ds.strcpy(SLOT_DESCS + SLOT_DESC_STRIDE * 2, "Old")
+            var picked: Int? = null
+            m.start { picked = enterDescription(m, 2) }
+            m.post(GameAction.Char('2'.code)); m.tick()
+            m.post(GameAction.Confirm); m.tick()
+            assertEquals(2, picked)
+            assertEquals("Old2", m.ds.cstr(SAVE_DESC))
+        }
+
+        // 4. Empty slot + "abc" + Esc -> MENU_ESC, edits remain in DS:A8F0.
+        run {
+            val m = saveLoadMachine()
+            var picked: Int? = null
+            m.start { picked = enterDescription(m, 4) }
+            for (c in "abc") { m.post(GameAction.Char(c.code)); m.tick() }
+            m.post(GameAction.Cancel); m.tick()
+            assertEquals(MENU_ESC, picked)
+            assertEquals("abc", m.ds.cstr(SAVE_DESC))
+        }
+
+        // 5. Narrow synthetic font (width 1, extra 1, mW = 7 -> limit = 205 px): 50 'i's -> stops at 48, DS:A920 == 0.
+        run {
+            val ds = saveLoadDs().apply {
+                repeat(96) { w8(0x2000 + it, 1) }
+                w8(0x2000 + 'M'.code - 32, 7)
+                w8(SAVE_DESC + SAVE_DESC_LEN, 0)
+            }
+            val m = saveLoadMachine(ds = ds)
+            var picked: Int? = null
+            m.start { picked = enterDescription(m, 0) }
+            repeat(50) { m.post(GameAction.Char('i'.code)); m.tick() }
+            m.post(GameAction.Confirm); m.tick()
+            assertEquals(0, picked)
+            for (i in 0 until SAVE_DESC_LEN) {
+                assertEquals('i'.code, ds.u8(SAVE_DESC + i), "byte $i")
+            }
+            assertEquals(0, ds.u8(SAVE_DESC + SAVE_DESC_LEN), "DS:A920 stays 0")
+        }
+
+        // 6. Wide synthetic font (width 7, extra 1, mW = 7 -> limit = 205 px): 30 'M's -> stops at 26.
+        run {
+            val ds = saveLoadDs().apply {
+                repeat(96) { w8(0x2000 + it, 7) }
+            }
+            val m = saveLoadMachine(ds = ds)
+            var picked: Int? = null
+            m.start { picked = enterDescription(m, 0) }
+            repeat(30) { m.post(GameAction.Char('M'.code)); m.tick() }
+            m.post(GameAction.Confirm); m.tick()
+            assertEquals(0, picked)
+            assertEquals("M".repeat(26), ds.cstr(SAVE_DESC))
+            assertEquals(0, ds.u8(SAVE_DESC + 26))
+        }
+    }
+
+    @Test
+    fun loadSlotMenuReturnsPickOrEsc() {
+        run {
+            val m = saveLoadMachine()
+            var picked: Int? = null
+            m.start { picked = loadSlotMenu(m) }
+            assertEquals(LOAD_TITLE, m.ds.u16(SLOT_MENU + 0x0C))
+            m.post(GameAction.Char('3'.code)); m.tick()
+            assertEquals(2, picked)
+        }
+        run {
+            val m = saveLoadMachine()
+            var picked: Int? = null
+            m.start { picked = loadSlotMenu(m) }
+            assertEquals(LOAD_TITLE, m.ds.u16(SLOT_MENU + 0x0C))
+            m.post(GameAction.Cancel); m.tick()
+            assertEquals(MENU_ESC, picked)
+        }
+    }
+
+    @Test
+    fun noMouseSlotMenu() {
+        // Down tap moves lit item from 0 to 1, Enter returns 1.
+        run {
+            val m = saveLoadMachine(ds = saveLoadDs(noMouse = true))
+            var picked: Int? = null
+            m.start { picked = loadSlotMenu(m) }
+            repeat(10) { m.tick() }
+            assertEquals(8, m.display.screen.get(38, 66), "item 0 initially lit")
+            assertEquals(7, m.display.screen.get(38, 76), "item 1 initially unlit")
+
+            m.post(GameAction.Direction(4, true))
+            m.post(GameAction.Direction(4, false))
+            m.tick(); m.tick()
+            assertEquals(7, m.display.screen.get(38, 66), "item 0 unlit after Down tap")
+            assertEquals(8, m.display.screen.get(38, 76), "item 1 lit after Down tap")
+
+            m.post(GameAction.Confirm); m.tick()
+            assertEquals(1, picked)
+        }
+        // Esc returns MENU_ESC.
+        run {
+            val m = saveLoadMachine(ds = saveLoadDs(noMouse = true))
+            var picked: Int? = null
+            m.start { picked = loadSlotMenu(m) }
+            m.post(GameAction.Cancel); m.tick()
+            assertEquals(MENU_ESC, picked)
+        }
     }
 
     companion object {
