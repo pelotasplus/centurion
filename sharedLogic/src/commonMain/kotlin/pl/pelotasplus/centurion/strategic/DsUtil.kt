@@ -139,6 +139,12 @@ internal const val FALLEN = 0x017F
 internal const val INVASION_ODDS = 0x3D9C
 internal const val SEA_WEIGHTS = 0x3D55
 
+/** Invasion weights by era (u8 7×5), rebel odds by provinces held / 5 (u8 ×6), invaders' start and nation (u8 ×7). */
+internal const val INVASION_WEIGHTS = 0x3D2E
+internal const val REBEL_ODDS = 0x3D52
+internal const val INVADER_STARTS = 0x3D58
+internal const val INVADER_NATIONS = 0x3D60
+
 /** Foreign navies by slot: ship kind (u16 ×3: 1, 2, 1) and ship cap (u16 ×3: 50, 100, 30). */
 internal const val NAVY_KINDS = 0x3D90
 internal const val NAVY_SHIPS = 0x3D96
