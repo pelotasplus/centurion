@@ -25,6 +25,7 @@ class ActionInjector(private val keyboard: PcKeyboard, private val mouse: MouseD
                 if (a.pressed) keyboard.press(it, 0, 0) else keyboard.release(it, 0)
             }
             is GameAction.PointerMove -> mouse.hostMove(a.x, a.y)
+            is GameAction.PointerDelta -> mouse.hostDelta(a.dx, a.dy)
             is GameAction.PointerButton -> if (a.button in 1..3) {
                 mouse.hostButton(a.button - 1, a.pressed)
                 if (a.pressed && context == InputContext.Attract) apply(GameAction.Skip)

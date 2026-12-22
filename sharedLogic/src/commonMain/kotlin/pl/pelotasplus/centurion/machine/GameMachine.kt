@@ -21,7 +21,8 @@ import pl.pelotasplus.centurion.timing.GameScheduler
 
 /**
  * Composition root. Input reaches the DS-backed PC models only in [tick], in this order: the last
- * posted `PointerMove`, then one queued key/button action, then `timer.tick`, then the scheduler.
+ * posted `PointerMove`, then the sum of the `PointerDelta`s posted after it, then one queued key/button
+ * action, then `timer.tick`, then the scheduler.
  * A press and release are separate actions, so a tap is never dropped. A replay is `(tick, GameAction)` pairs.
  */
 class GameMachine(
@@ -45,6 +46,18 @@ class GameMachine(
     private val injector = ActionInjector(keyboard, mouse).apply { context = InputContext.CopyProtection }
     private val events = ArrayDeque<GameAction>()
     private var move: GameAction.PointerMove? = null
+    private var deltaX = 0
+    private var deltaY = 0
+
+    /**
+     * True only during the live race loop (Q-RACE-06). While false, a posted `PointerDelta` is ignored;
+     * switching it off drops the pending one, so a late delta cannot move the pointer in a menu.
+     */
+    var relativePointer: Boolean = false
+        internal set(value) {
+            field = value
+            if (!value) clearPendingPointerDelta()
+        }
 
     var context: InputContext
         get() = injector.context!!
@@ -74,12 +87,32 @@ class GameMachine(
     val inputIdle: Boolean get() = events.isEmpty() && keyboard.pending() == 0
 
     fun post(a: GameAction) {
-        if (a is GameAction.PointerMove) move = a else events.addLast(a)
+        when (a) {
+            is GameAction.PointerMove -> {
+                move = a
+                clearPendingPointerDelta()
+            }
+            is GameAction.PointerDelta -> if (relativePointer) {
+                deltaX += a.dx
+                deltaY += a.dy
+            }
+            else -> events.addLast(a)
+        }
+    }
+
+    /** Drops movement posted but not yet applied, for pause and focus loss. */
+    fun clearPendingPointerDelta() {
+        deltaX = 0
+        deltaY = 0
     }
 
     fun tick() {
         move?.let(injector::apply)
         move = null
+        if (deltaX != 0 || deltaY != 0) {
+            injector.apply(GameAction.PointerDelta(deltaX, deltaY))
+            clearPendingPointerDelta()
+        }
         events.removeFirstOrNull()?.let(injector::apply)
         timer.tick()
         ticks++
@@ -88,7 +121,12 @@ class GameMachine(
 
     fun start(script: suspend GameScheduler.() -> Unit) = scheduler.start(script)
 
-    /** `017f:5D29`: deduplicates against `DS:3EEE` ([CURRENT_SONG_DS]) before calling `music.play`. */
+    /**
+     * `017f:5D29`: deduplicates against `DS:3EEE` ([CURRENT_SONG_DS]) before calling `music.play`.
+     *
+     * `DS:3EEE` must start as `0xFF`, as in `OVL0.OVL`. A synthetic `DsImage` is zeroed, so tests must
+     * set it, or `playSong(0)` is taken for the song already playing and skipped.
+     */
     fun playSong(song: Int) {
         val s = song and 0xFF
         if (ds.u8(CURRENT_SONG_DS) == s) return

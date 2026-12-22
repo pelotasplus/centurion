@@ -26,6 +26,9 @@ sealed interface GameAction {
     /** Game pixels. */
     data class PointerMove(val x: Int, val y: Int) : GameAction
 
+    /** Movement in game pixels from the current position (Q-RACE-06); `GameMachine` ignores it unless `relativePointer`. */
+    data class PointerDelta(val dx: Int, val dy: Int) : GameAction
+
     /** 1 left, 2 right, 3 middle; others ignored. */
     data class PointerButton(val button: Int, val pressed: Boolean) : GameAction
 }

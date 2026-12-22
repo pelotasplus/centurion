@@ -17,6 +17,9 @@ class MouseDriver(private val ds: DsImage) {
         this.y = clamp(y, MIN_Y, MAX_Y)
     }
 
+    /** Moves from the current position, including one set by [setPosition]; clamped as [hostMove]. */
+    fun hostDelta(dx: Int, dy: Int) = hostMove(x + dx, y + dy)
+
     /** 0 left, 1 right, 2 middle; others ignored. */
     fun hostButton(button: Int, down: Boolean) {
         if (button !in 0..2) return
