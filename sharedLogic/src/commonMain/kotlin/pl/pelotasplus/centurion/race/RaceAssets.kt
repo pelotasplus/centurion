@@ -9,7 +9,7 @@ import pl.pelotasplus.centurion.state.DsImage
 private const val SHEET_BASE = 0xD000
 
 /** Sprite descriptor size (`mul 0Eh`, `ov4:BCB4`). */
-private const val SPRITE_SIZE = 14
+internal const val SPRITE_SIZE = 14
 
 /** Gallery and parade pictures: `GALLERY1.CBM` (320×130), `RACEEST.CBM` (320×70), `RACE2` (25 sprites). */
 class GalleryAssets(val gallery1: Picture, val raceEst: Picture, val race2: List<Picture>)

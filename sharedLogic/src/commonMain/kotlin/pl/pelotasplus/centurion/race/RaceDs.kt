@@ -201,7 +201,9 @@ internal const val RACE_YESNO_BET = 0x87BA
  */
 internal const val RACE_MSG_PTRS = 0x880A
 internal const val MSG_NO_TALENTS = 0
+internal const val MSG_PLACES = 1
 internal const val MSG_QUIT_PREP = 5
+internal const val MSG_FAILED = 6
 internal const val MSG_OPPONENT = 7
 internal const val MSG_BRIBED = 10
 internal const val MSG_PHYSICIAN = 11
