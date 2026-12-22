@@ -45,6 +45,11 @@ class NavalAssets(
         HullBounds(it.width, it.height, it.hotX, it.hotY)
     }
 
+    /** Oar sprite bounds (`NAVL/OARS1` & `NAVL/OARS2`), used by `ov5:D97C` (`shipAndOarsRect`) in wreck turns. */
+    val oarBounds: List<List<HullBounds>> = oars.map { sheet ->
+        sheet.map { HullBounds(it.width, it.height, it.hotX, it.hotY) }
+    }
+
     companion object {
         const val GALLEYS_SIZE = 64_000
         const val ARROW_BOMBS_START = 32

@@ -5,13 +5,120 @@ import pl.pelotasplus.centurion.machine.PcTimer
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.Rng
+import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.strategic.CAREER_ENEMY_LOST
+import pl.pelotasplus.centurion.strategic.CAREER_FLEET_WON
 import pl.pelotasplus.centurion.strategic.CAREER_ROMAN_LOST
 import pl.pelotasplus.centurion.strategic.CAREER_SHIPS_LOST
 import pl.pelotasplus.centurion.strategic.CAREER_SHIPS_SUNK
+import pl.pelotasplus.centurion.strategic.EMPTY_TEXT
+import pl.pelotasplus.centurion.strategic.FLEET_NAMES
 import pl.pelotasplus.centurion.strategic.HELD
+import pl.pelotasplus.centurion.strategic.MESSAGE
 import pl.pelotasplus.centurion.strategic.NONE
+import pl.pelotasplus.centurion.strategic.PLACE_NAMES
 import pl.pelotasplus.centurion.strategic.SHIP_KINDS
+import pl.pelotasplus.centurion.strategic.disbandLegion
+import pl.pelotasplus.centurion.strategic.strcpy
+
+/** Inclusive 16-bit signed screen rectangle `(x1, y1, x2, y2)` used by wreck-turn and sinking geometry. */
+data class NavalRect(val x1: Int, val y1: Int, val x2: Int, val y2: Int)
+
+/** Diagnostic event emitted by `ov5:CD96` (`ram`) whenever a ramming impact resolves. */
+data class NavalRamEvent(
+    val rammer: Int,
+    val oar: Int,
+    val angle: Int,
+    val rand16: Int,
+    val dmg: Int,
+    val hull0Before: Int,
+    val hull1Before: Int,
+    val hull0After: Int,
+    val hull1After: Int,
+    val crew0Before: Int,
+    val crew1Before: Int,
+    val crew0After: Int,
+    val crew1After: Int,
+    val bits: Int,
+)
+
+/** Live boarding state initialized by `ov5:BB86..BBD9`. */
+data class BoardingState(
+    val bits: Int,
+    val midX: Int,
+    val midY: Int,
+    var count: Int = 20,
+)
+
+/** Result of one boarding animation/combat step (`ov5:BC06..BCA8`). */
+data class BoardingStepResult(
+    val smokeFrame: Int,
+    val over: Boolean,
+)
+
+/** Result of answering the `"tides of battle"` prompt (`ov5:B3F0..B40B`). */
+data class TidesResult(
+    val end: Boolean,
+    val edgeBits: Int,
+)
+
+/** Wreck-turn animation state (`ov5:D3F2..D60B`). */
+sealed interface WreckTurnState {
+    /** `bits == 3` (`ov5:D40F..D426`): renderer clears sea `(0, 0)-(319, 0xB9)` and returns immediately. */
+    data object BothSunk : WreckTurnState
+
+    /** Single-ship wreck turn (`bits == 1` or `2`): rotates [wreck] toward heading `4` while nudging [surv]. */
+    data class Turning(
+        val wreck: Int,
+        val surv: Int,
+        val wreckRect: NavalRect,
+        var survRect: NavalRect,
+        val step: Int,
+        val smokeX: Int,
+        val smokeY: Int,
+        var done: Boolean = false,
+    ) : WreckTurnState
+}
+
+/** Result of one wreck-turn animation step (`ov5:D507..D5CE`). */
+data class WreckTurnStepResult(
+    val smokeFrame: Int,
+    val done: Boolean,
+)
+
+/** Draw/erase coordinates returned by `ov5:D89B` (`stepShark`). */
+data class SharkDrawInfo(
+    val oldX: Int,
+    val newX: Int,
+    val y: Int,
+    val frameDrawn: Int,
+)
+
+/** Sinking animation state (`ov5:D60C..D893`, faithful `Q-NAVAL-06`). */
+data class SinkingState(
+    val bits: Int,
+    val romeRect: NavalRect,
+    val enemyRect: NavalRect,
+    val sinksRome: Boolean,
+    val sinksEnemy: Boolean,
+    val romeFrameCount: Int,
+    val enemyFrameCount: Int,
+    var frame: Int = 0,
+    var romeDone: Boolean = false,
+    var enemyDone: Boolean = false,
+) {
+    val done: Boolean get() = romeDone && enemyDone
+}
+
+/** Result of one sinking animation step (`ov5:D7A5..D85F`). */
+data class SinkingStepResult(
+    val frame: Int,
+    val drawRomeFrame: Int?,
+    val drawEnemyFrame: Int?,
+    val shark0: SharkDrawInfo?,
+    val shark1: SharkDrawInfo?,
+    val done: Boolean,
+)
 
 /** Outcome of one sea-duel combat pass (`ov5:B248..B375`). */
 data class NavalPassResult(
@@ -42,6 +149,8 @@ class NavalSim(
     val ai: Int,
     val onPlaySong: (Int) -> Unit = {},
     val onStopSong: () -> Unit = {},
+    val oarBounds: List<List<HullBounds>> = emptyList(),
+    val onRam: ((NavalRamEvent) -> Unit)? = null,
 ) {
     init {
         require(arrowBounds.size == CollideTable.HEADINGS) {
@@ -50,6 +159,10 @@ class NavalSim(
     }
 
     private val gs = GameState(ds)
+
+    /** Active boarding state set by [initBoarding], stepped by [boardingStep]. */
+    var boardingState: BoardingState? = null
+        private set
 
     // --------------------------------------------------------- Resident helpers
 
@@ -590,6 +703,10 @@ class NavalSim(
         if (angle <= 2 || angle >= 14) {
             dmg = dmg ushr 1
         }
+        val beforeHull0 = ds.navalHull(0)
+        val beforeHull1 = ds.navalHull(1)
+        val beforeCrew0 = ds.navalCrew(0)
+        val beforeCrew1 = ds.navalCrew(1)
         ds.setNavalHull(v, (ds.navalHull(v) - dmg) and 0xFF)
         ds.setNavalCrew(v, subFloor(ds.navalCrew(v), rng.next(dmg), 0))
         var bits = ds.u8(NAVAL_BOARD_BITS + r)
@@ -598,6 +715,24 @@ class NavalSim(
             ds.setNavalCrew(r, subFloor(ds.navalCrew(r), rng.next(dmg), 0))
             bits = bits or ds.u8(NAVAL_BOARD_BITS + v)
         }
+        onRam?.invoke(
+            NavalRamEvent(
+                rammer = r,
+                oar = ds.navalOar(r),
+                angle = angle,
+                rand16 = n,
+                dmg = dmg,
+                hull0Before = beforeHull0,
+                hull1Before = beforeHull1,
+                hull0After = ds.navalHull(0),
+                hull1After = ds.navalHull(1),
+                crew0Before = beforeCrew0,
+                crew1Before = beforeCrew1,
+                crew0After = ds.navalCrew(0),
+                crew1After = ds.navalCrew(1),
+                bits = bits,
+            ),
+        )
         return bits
     }
 
@@ -1090,5 +1225,533 @@ class NavalSim(
         }
         gs.setArmyInfantry(army, inf)
         addU32(CAREER_ENEMY_LOST, (men + lostEle + lostCav) and 0xFFFF)
+    }
+
+    // --------------------------------------------------------- Boarding (ov5:BB7E..BD86)
+
+    /** Exact x86 16-bit `cwd; sub ax, dx; sar ax, 1` (signed division by 2 truncated toward zero). */
+    private fun truncDiv2(v: Int): Int {
+        val s = v.toShort().toInt()
+        val dx = if (s < 0) -1 else 0
+        return ((s - dx).toShort().toInt() shr 1).toShort().toInt()
+    }
+
+    /** `ov5:BD41..BD86`: rolls boarding kills for [side] with unsigned byte [rate]. */
+    private fun boardingKills(side: Int, rate: Int): Int {
+        val uRate = rate and 0xFF
+        val crew = ds.navalCrew(side)
+        var kills = 0
+        repeat(crew) {
+            if (rng.next(100) < uRate && rng.next(100) < 25) {
+                kills++
+            }
+        }
+        return kills
+    }
+
+    /**
+     * `ov5:BB86..BBD9`: initializes boarding combat (`count = 20`, `HUDMSG = 0`, `+10` rate bonuses,
+     * `OAR_FRAME[0..1] = 6`, `ROLLT = 0x48`, and truncated-toward-zero smoke midpoint).
+     */
+    fun initBoarding(bits: Int): BoardingState {
+        ds.w8(NAVAL_HUDMSG, 0)
+        if ((bits and 2) != 0) {
+            ds.setNavalRate(0, (ds.u8(NAVAL_RATE) + 10) and 0xFF)
+        }
+        if ((bits and 1) != 0) {
+            ds.setNavalRate(1, (ds.u8(NAVAL_RATE + 1) + 10) and 0xFF)
+        }
+        ds.setNavalOarFrame(0, 6)
+        ds.setNavalOarFrame(1, 6)
+        ds.w16(NAVAL_ROLLT, 0x48)
+        val midX = truncDiv2((ds.navalShipX(1) + ds.navalShipX(0)).toShort().toInt())
+        val midY = truncDiv2((ds.navalShipY(1) + ds.navalShipY(0)).toShort().toInt())
+        return BoardingState(bits = bits, midX = midX, midY = midY, count = 20).also {
+            boardingState = it
+        }
+    }
+
+    /** `ov5:BBDC..BBF0`: true when boarding has finished (`(crew[0] == 0 || crew[1] == 0) && count == 0`). */
+    fun isBoardingOver(): Boolean {
+        val st = boardingState ?: return true
+        return (ds.navalCrew(0) == 0 || ds.navalCrew(1) == 0) && st.count == 0
+    }
+
+    /** `ov5:BCA9..BCD9`: zeroes hull(s) with zero crew and updates `DS:96D2` outcome pointer. */
+    private fun finishBoardingHullsAndOutcomePtr() {
+        if (ds.navalCrew(0) == 0) {
+            ds.setNavalHull(0, 0)
+            ds.w16(NAVAL_BOARD_TEXTS + 14, ds.u16(NAVAL_BOARD_TEXTS + 6))
+        }
+        if (ds.navalCrew(1) == 0) {
+            ds.setNavalHull(1, 0)
+            val ptr = if (ds.navalHull(0) == 0) {
+                ds.u16(NAVAL_BOARD_TEXTS + 8)
+            } else {
+                ds.u16(NAVAL_BOARD_TEXTS + 4)
+            }
+            ds.w16(NAVAL_BOARD_TEXTS + 14, ptr)
+        }
+    }
+
+    /**
+     * `ov5:BC06..BCA8` (+ `BCA9..BCD9` hull zeroing on finish): executes one boarding step after
+     * the caller's `elapsed(2) > 8` / `mark(2)` gate.
+     */
+    fun boardingStep(): BoardingStepResult {
+        val st = requireNotNull(boardingState) { "Call initBoarding() before boardingStep()" }
+        if (st.count > 0) {
+            st.count--
+        }
+        if (timer.elapsed(8) > ds.u16(NAVAL_ROLLT)) {
+            timer.mark(8)
+            ds.w16(NAVAL_ROLLT, rng.next(0x6C))
+            val byEnemy = boardingKills(side = 0, rate = ds.u8(NAVAL_RATE))
+            val byRome = boardingKills(side = 1, rate = ds.u8(NAVAL_RATE + 1))
+            ds.setNavalCrew(1, subFloor(ds.navalCrew(1), byEnemy, 0))
+            ds.setNavalCrew(0, subFloor(ds.navalCrew(0), byRome, 0))
+        }
+        // ov5:BC77..BC81 drawShip(1), drawShip(0) -> stepBurning(1), stepBurning(0)
+        stepBurning(1)
+        stepBurning(0)
+        val smokeFrame = rng.next(3)
+        clampHulls()
+        val over = isBoardingOver()
+        if (over) {
+            finishBoardingHullsAndOutcomePtr()
+        }
+        return BoardingStepResult(smokeFrame = smokeFrame, over = over)
+    }
+
+    /**
+     * `ov5:BCA9..BD38`: selects attacker intro (`DS:96C4`/`96C6` -> `96CE`) and outcome (`96C8`/`96CA`/`96CC`
+     * -> `96D2`), concatenates `[96CE] + [96D0] + [96D2]` into `DS:AC60` ([MESSAGE]), and returns the string.
+     */
+    fun buildBoardingResultText(bits: Int): String {
+        finishBoardingHullsAndOutcomePtr()
+        val introPtr = if ((bits and 2) != 0) ds.u16(NAVAL_BOARD_TEXTS) else ds.u16(NAVAL_BOARD_TEXTS + 2)
+        ds.w16(NAVAL_BOARD_TEXTS + 10, introPtr)
+        val text = ds.cstr(ds.u16(NAVAL_BOARD_TEXTS + 10)) +
+            ds.cstr(ds.u16(NAVAL_BOARD_TEXTS + 12)) +
+            ds.cstr(ds.u16(NAVAL_BOARD_TEXTS + 14))
+        ds.strcpy(MESSAGE, text)
+        return text
+    }
+
+    // --------------------------------------------------------- Tides (ov5:B3B4..B40B)
+
+    /**
+     * `ov5:B3F0..B40B`: applies the Yes/No answer to the `"tides of battle"` prompt.
+     * - `reengage == true`: clears `edgeBits`, runs `resetRound(ds)` (`ov5:BE0F`) and `ov5:BEAE` DS side-effects.
+     * - `reengage == false`: sets `end = true` while preserving [edgeBits] (`edge == 12` skips `B493`, `Q-NAVAL-08`).
+     */
+    fun applyTidesChoice(reengage: Boolean, edgeBits: Int): TidesResult {
+        if (!reengage) {
+            return TidesResult(end = true, edgeBits = edgeBits)
+        }
+        resetRound(ds)
+        timer.markAll()
+        clampHulls()
+        updateCounts()
+        stepBurning(1)
+        stepBurning(0)
+        return TidesResult(end = false, edgeBits = 0)
+    }
+
+    // --------------------------------------------------------- Flagship return (ov5:B422..B479)
+
+    /**
+     * `ov5:B422..B479`: classifies sunk flagships (`bits`: bit 0 Rome, bit 1 enemy), increments
+     * `CAREER_SHIPS_LOST` / `CAREER_SHIPS_SUNK` or returns surviving flagships to their fleets,
+     * clears `HUDMSG = 0`, calls [clampHulls], and returns `bits`.
+     */
+    fun finishDuelShips(): Int {
+        var bits = 0
+        if (ds.navalHull(1) == 0) {
+            bits = 1
+            addU32(CAREER_SHIPS_LOST, 1)
+        }
+        if (ds.navalHull(0) == 0) {
+            bits = bits or 2
+            addU32(CAREER_SHIPS_SUNK, 1)
+        }
+        if ((bits and 1) == 0) {
+            val k1 = ds.navalKind(1)
+            gs.setShips(player, k1, (gs.ships(player, k1) + 1) and 0xFFFF)
+        }
+        if ((bits and 2) == 0) {
+            val k0 = ds.navalKind(0)
+            gs.setShips(ai, k0, (gs.ships(ai, k0) + 1) and 0xFFFF)
+        }
+        ds.w8(NAVAL_HUDMSG, 0)
+        clampHulls()
+        return bits
+    }
+
+    // --------------------------------------------------------- Wreck turns (ov5:D3F2..D60B)
+
+    /** `ov5:D919..D979`: wreck bounding box from `DS:9932[kind]` translated by ship pos with `y2 <= 0xB9`. */
+    fun wreckRect(side: Int): NavalRect {
+        val base = NAVAL_WRECK_RECTS + 8 * ds.navalKind(side)
+        val x = ds.navalShipX(side)
+        val y = ds.navalShipY(side)
+        val x1 = (ds.s16(base) + x).toShort().toInt()
+        val y1 = (ds.s16(base + 2) + y).toShort().toInt()
+        val x2 = (ds.s16(base + 4) + x).toShort().toInt()
+        val rawY2 = (ds.s16(base + 6) + y).toShort().toInt()
+        val y2 = if (rawY2 > 0xB9) 0xB9 else rawY2
+        return NavalRect(x1, y1, x2, y2)
+    }
+
+    private fun spriteRect(b: HullBounds, x: Int, y: Int): NavalRect {
+        val x0 = (x - b.hotspotX).toShort().toInt()
+        val y0 = (y - b.hotspotY).toShort().toInt()
+        return NavalRect(
+            x1 = x0,
+            y1 = y0,
+            x2 = (x0 + b.width).toShort().toInt(),
+            y2 = (y0 + b.height).toShort().toInt(),
+        )
+    }
+
+    /** `ov5:D97C..DA4C`: union of hull sprite rect and resting oar sprite rect (frame 6) for [side]. */
+    fun shipAndOarsRect(side: Int): NavalRect {
+        val h = ds.navalHeading(side)
+        val x = ds.navalShipX(side)
+        val y = ds.navalShipY(side)
+        val hull = spriteRect(hullBounds[ds.navalKind(side)][h], x, y)
+        if (oarBounds.size < 2) return hull
+        val base = ds.s8(NAVAL_OAR_BASE_BY_HEADING + h)
+        val oar = if (h < 8) {
+            oarBounds[0][base + 6]
+        } else {
+            oarBounds[1][base + 6 - 56]
+        }
+        val oarRect = spriteRect(oar, x, y)
+        return NavalRect(
+            x1 = minOf(hull.x1, oarRect.x1),
+            y1 = minOf(hull.y1, oarRect.y1),
+            x2 = maxOf(hull.x2, oarRect.x2),
+            y2 = maxOf(hull.y2, oarRect.y2),
+        )
+    }
+
+    private fun rectsMeet(a: NavalRect, b: NavalRect): Boolean =
+        rectMeet(a.x1, a.y1, a.x2, a.y2, b.x1, b.y1, b.x2, b.y2)
+
+    /**
+     * `ov5:D3F2..D4FE`: prepares wreck-turn animation.
+     * Returns `null` when `bits == 0`, [WreckTurnState.BothSunk] when `bits == 3`, or
+     * [WreckTurnState.Turning] when a single ship sank (`bits == 1` or `2`).
+     */
+    fun initWreckTurn(bits: Int): WreckTurnState? {
+        if (bits == 0) return null
+        if (bits == 3) return WreckTurnState.BothSunk
+        val wreck = if ((bits and 1) != 0) 1 else 0
+        val surv = wreck xor 1
+        val wr = wreckRect(wreck)
+        ds.setNavalOarFrame(surv, 6)
+        ds.setNavalOarFrame(wreck, 3)
+        val sr = shipAndOarsRect(surv)
+        val h = ds.s8(NAVAL_HEADING + wreck)
+        val step = if (h in 5..11) -1 else 1
+        var smokeX = ds.navalShipX(wreck)
+        var smokeY = ds.navalShipY(wreck)
+        if (rectsMeet(sr, wr)) {
+            smokeX = truncDiv2((smokeX + ds.navalShipX(surv)).toShort().toInt())
+            smokeY = truncDiv2((smokeY + ds.navalShipY(surv)).toShort().toInt())
+        }
+        return WreckTurnState.Turning(
+            wreck = wreck,
+            surv = surv,
+            wreckRect = wr,
+            survRect = sr,
+            step = step,
+            smokeX = smokeX,
+            smokeY = smokeY,
+        )
+    }
+
+    /** `ov5:D507..D5CE`: runs one frame of the single-ship wreck-turn loop. */
+    fun stepWreckTurn(state: WreckTurnState.Turning): WreckTurnStepResult {
+        timer.mark0()
+        val over = rectsMeet(state.survRect, state.wreckRect)
+        if (over) {
+            val hs = ds.navalHeading(state.surv)
+            ds.setNavalShipX(state.surv, (ds.navalShipX(state.surv) + ds.s8(NAVAL_NUDGE_X + hs)).toShort().toInt())
+            ds.setNavalShipY(state.surv, (ds.navalShipY(state.surv) + ds.s8(NAVAL_NUDGE_Y + hs)).toShort().toInt())
+            var f = ds.s8(NAVAL_OAR_FRAME + state.surv) - 1
+            if (f < 0) f = 6
+            if (f == 5) f = 3
+            ds.setNavalOarFrame(state.surv, f)
+            state.survRect = shipAndOarsRect(state.surv)
+        }
+        if (ds.navalHeading(state.wreck) == 4) {
+            if (!over) {
+                state.done = true
+            }
+        } else {
+            ds.setNavalHeading(state.wreck, (ds.navalHeading(state.wreck) + state.step) and 0x0F)
+        }
+        // ov5:D5A6..D5AF drawShip(surv), drawShip(wreck)
+        stepBurning(state.surv)
+        stepBurning(state.wreck)
+        val smokeFrame = rng.next(3)
+        return WreckTurnStepResult(smokeFrame = smokeFrame, done = state.done)
+    }
+
+    /** `ov5:D5DE..D604`: finalizes wreck turn (`OAR_FRAME[wreck] = 6` and final `drawShip(surv)`). */
+    fun finishWreckTurn(state: WreckTurnState.Turning) {
+        ds.setNavalOarFrame(state.wreck, 6)
+        stepBurning(state.surv)
+    }
+
+    // --------------------------------------------------------- Sinking & sharks (ov5:D60C..D916)
+
+    /**
+     * `ov5:D60C..D735` (`Q-NAVAL-06`): initializes sinking state and shark coordinates/frames.
+     * Faithfully reproduces `ov5:D6DD..D6E3`: when `bits == 3 && kind[0] == kind[1]`, enemy still sinks
+     * using the shared sprite sheet but writing `DS:AACA/AACE/AAC7` is SKIPPED.
+     */
+    fun initSinking(bits: Int): SinkingState {
+        val empty = NavalRect(0, 0, 0, 0)
+        if (bits == 0) {
+            return SinkingState(
+                bits = 0,
+                romeRect = empty,
+                enemyRect = empty,
+                sinksRome = false,
+                sinksEnemy = false,
+                romeFrameCount = 0,
+                enemyFrameCount = 0,
+                romeDone = true,
+                enemyDone = true,
+            )
+        }
+        val romeRect = wreckRect(1)
+        val enemyRect = wreckRect(0)
+        var sinksRome = false
+        var sinksEnemy = false
+        var romeFrames = 0
+        var enemyFrames = 0
+
+        if ((bits and 1) != 0) {
+            sinksRome = true
+            romeFrames = ds.u16(NAVAL_SINK_FRAMES + 2 * ds.navalKind(1))
+            ds.w16(SHARK_X, romeRect.x1)
+            val y = (romeRect.y2 + 4).toShort().toInt()
+            ds.w16(SHARK_Y, if (y < 0xB9) y else (romeRect.y1 - 2).toShort().toInt())
+            ds.w8(SHARK_FRAME, 0)
+        }
+        if ((bits and 2) != 0) {
+            sinksEnemy = true
+            enemyFrames = ds.u16(NAVAL_SINK_FRAMES + 2 * ds.navalKind(0))
+            // Q-NAVAL-06 (ov5:D6CE..D6E3): when Rome also sank with the same ship kind, skip enemy shark init.
+            if (!(sinksRome && ds.navalKind(0) == ds.navalKind(1))) {
+                ds.w16(SHARK_X + 2, enemyRect.x1)
+                val y = (enemyRect.y2 + 4).toShort().toInt()
+                ds.w16(SHARK_Y + 2, if (y < 0xB9) y else (enemyRect.y1 - 2).toShort().toInt())
+                ds.w8(SHARK_FRAME + 1, 1)
+            }
+        }
+        return SinkingState(
+            bits = bits,
+            romeRect = romeRect,
+            enemyRect = enemyRect,
+            sinksRome = sinksRome,
+            sinksEnemy = sinksEnemy,
+            romeFrameCount = romeFrames,
+            enemyFrameCount = enemyFrames,
+        )
+    }
+
+    /**
+     * `ov5:D89B..D916`: advances shark [side] (`0` = Rome's shark `AAC6/AAC8/AACC`, `1` = enemy's shark
+     * `AAC7/AACA/AACE`). At frame `5`, calls `rng.next(10)`: if non-zero resets frame to `2`, if zero
+     * leaves frame at `5` (`ov5:D8FC jz 0D911h`); at frame `8` wraps to `0`.
+     */
+    fun stepShark(side: Int): SharkDrawInfo {
+        val oldX = ds.s16(SHARK_X + 2 * side)
+        val y = ds.s16(SHARK_Y + 2 * side)
+        val frameDrawn = ds.u8(SHARK_FRAME + side)
+        val newX = (oldX + 1).toShort().toInt()
+        ds.w16(SHARK_X + 2 * side, newX)
+        val nextFrame = (frameDrawn + 1) and 0xFF
+        ds.w8(SHARK_FRAME + side, nextFrame)
+        if (nextFrame == 5) {
+            if (rng.next(10) != 0) {
+                ds.w8(SHARK_FRAME + side, 2)
+            }
+        } else if (nextFrame == 8) {
+            ds.w8(SHARK_FRAME + side, 0)
+        }
+        return SharkDrawInfo(oldX = oldX, newX = newX, y = y, frameDrawn = frameDrawn)
+    }
+
+    /** `ov5:D7A5..D85F`: advances one sinking & shark animation step. */
+    fun stepSinking(state: SinkingState): SinkingStepResult {
+        timer.mark0()
+        val curFrame = state.frame
+        var drawRome: Int? = null
+        var drawEnemy: Int? = null
+        var shark0: SharkDrawInfo? = null
+        var shark1: SharkDrawInfo? = null
+
+        if (state.sinksRome) {
+            if (!inRect(
+                    state.enemyRect.x1, state.enemyRect.y1, state.enemyRect.x2, state.enemyRect.y2,
+                    ds.s16(SHARK_X), ds.s16(SHARK_Y),
+                )
+            ) {
+                shark0 = stepShark(0)
+            }
+            if (curFrame < state.romeFrameCount) {
+                drawRome = curFrame
+            } else {
+                state.romeDone = true
+            }
+        } else {
+            state.romeDone = true
+        }
+
+        if (state.sinksEnemy) {
+            if (!inRect(
+                    state.romeRect.x1, state.romeRect.y1, state.romeRect.x2, state.romeRect.y2,
+                    ds.s16(SHARK_X + 2), ds.s16(SHARK_Y + 2),
+                )
+            ) {
+                shark1 = stepShark(1)
+            }
+            if (curFrame < state.enemyFrameCount) {
+                drawEnemy = curFrame
+            } else {
+                state.enemyDone = true
+            }
+        } else {
+            state.enemyDone = true
+        }
+
+        state.frame = curFrame + 1
+        return SinkingStepResult(
+            frame = curFrame,
+            drawRomeFrame = drawRome,
+            drawEnemyFrame = drawEnemy,
+            shark0 = shark0,
+            shark1 = shark1,
+            done = state.done,
+        )
+    }
+
+    // --------------------------------------------------------- Outcome writeback & result text (ov5:B493..B695)
+
+    /** `ov5:B493..B49D` (`Q-NAVAL-08`): zeroes enemy hull iff `edgeBits == 8` (never on `edgeBits == 12`). */
+    fun applyEnemyFlight(edgeBits: Int) {
+        if (edgeBits == 8) {
+            ds.setNavalHull(0, 0)
+        }
+    }
+
+    /** `ov5:B49E..B4AA`: true iff either flagship hull is zero, entering the `B4AC` do..while fleet-roll loop. */
+    fun shouldRunPostDuelFleetRolls(): Boolean = ds.navalHull(1) == 0 || ds.navalHull(0) == 0
+
+    /**
+     * `ov5:B55B..B695` (pure text assembly, without mutating `CAREER_FLEET_WON`): populates `DS:934A..9359`
+     * template pointers, builds the result message into `DS:AC60` ([MESSAGE]), and returns the string.
+     */
+    fun buildResultText(duelBits: Int, edgeBits: Int, outcome: Int): String {
+        ds.w16(NAVAL_RESULT_PTRS + 0, ds.u16(FLEET_NAMES + 2 * player))
+        ds.w16(NAVAL_RESULT_PTRS + 4, ds.u16(FLEET_NAMES + 2 * ai))
+        ds.w16(NAVAL_RESULT_PTRS + 8, ds.u16(PLACE_NAMES + 2 * gs.fleetLoc(ai)))
+
+        var flagPtr = when (duelBits) {
+            0 -> EMPTY_TEXT
+            1 -> NAVAL_RESULT_FLAG_ROME_SUNK
+            2 -> NAVAL_RESULT_FLAG_ENEMY_SUNK
+            3 -> NAVAL_RESULT_FLAG_BOTH_SUNK
+            else -> ds.u16(NAVAL_RESULT_PTRS + 12)
+        }
+        if (edgeBits == 8) {
+            flagPtr = NAVAL_RESULT_FLAG_ENEMY_FLED
+        }
+        ds.w16(NAVAL_RESULT_PTRS + 12, flagPtr)
+
+        val fleetPtr = when (outcome) {
+            1 -> if (edgeBits == 8) {
+                NAVAL_RESULT_FLEET_LOST_ENEMY_FLED
+            } else if ((duelBits and 1) != 0) {
+                NAVAL_RESULT_FLEET_LOST_FLAG_SUNK
+            } else {
+                NAVAL_RESULT_FLEET_LOST_FLAG_OK
+            }
+            2 -> if (edgeBits == 8) {
+                NAVAL_RESULT_FLEET_WON_ENEMY_FLED
+            } else if ((duelBits and 1) != 0) {
+                NAVAL_RESULT_FLEET_WON_FLAG_SUNK
+            } else {
+                NAVAL_RESULT_FLEET_WON_FLAG_OK
+            }
+            3 -> NAVAL_RESULT_FLEET_BOTH_LOST
+            4 -> NAVAL_RESULT_FLEET_RETREAT
+            else -> ds.u16(NAVAL_RESULT_PTRS + 14)
+        }
+        ds.w16(NAVAL_RESULT_PTRS + 14, fleetPtr)
+
+        val sb = StringBuilder()
+        for (i in 0 until 8) {
+            sb.append(ds.cstr(ds.u16(NAVAL_RESULT_PTRS + 2 * i)))
+        }
+        val text = sb.toString()
+        ds.strcpy(MESSAGE, text)
+        return text
+    }
+
+    /**
+     * `ov5:B493..B59C` & `ov5:B618`: writes back empty-fleet statuses, disbands a riding Roman legion
+     * (`017f:4816`), clears any riding enemy army (`ov5:B542..B554`), increments `CAREER_FLEET_WON` iff
+     * `outcome == 2` (NOT `3`), and (when `!shortCircuitZeroShip`) builds the result text into `DS:AC60`.
+     */
+    fun resolveOutcome(
+        duelBits: Int,
+        edgeBits: Int,
+        shortCircuitZeroShip: Boolean = false,
+    ): Int {
+        if (!shortCircuitZeroShip) {
+            applyEnemyFlight(edgeBits)
+        }
+        val playerTotal = (0 until SHIP_KINDS).sumOf { gs.ships(player, it) } and 0xFFFF
+        val aiTotal = (0 until SHIP_KINDS).sumOf { gs.ships(ai, it) } and 0xFFFF
+        val emptyRome = playerTotal == 0
+        val emptyAi = aiTotal == 0
+
+        val outcome = if (!emptyRome && !emptyAi) {
+            4
+        } else {
+            var r = 0
+            if (emptyRome) {
+                gs.setFleetStatus(player, NONE)
+                val leg = gs.fleetLegion(player)
+                if (leg != NONE) {
+                    gs.disbandLegion(leg)
+                }
+                r = 1
+            }
+            if (emptyAi) {
+                gs.setFleetStatus(ai, NONE)
+                val army = gs.fleetLegion(ai)
+                if (army != NONE) {
+                    gs.clearArmy(army)
+                }
+                r = r or 2
+            }
+            r
+        }
+
+        if (outcome == 2) {
+            ds.w16(CAREER_FLEET_WON, (ds.u16(CAREER_FLEET_WON) + 1) and 0xFFFF)
+        }
+        if (!shortCircuitZeroShip) {
+            buildResultText(duelBits = duelBits, edgeBits = edgeBits, outcome = outcome)
+        }
+        return outcome
     }
 }

@@ -3,7 +3,7 @@ package pl.pelotasplus.centurion.machine
 import pl.pelotasplus.centurion.state.DsImage
 
 /** PIT tick counter `DS:0042` and the 16 mark slots at `DS:0046+4k`; all state lives in DS. */
-class PcTimer(private val ds: DsImage) {
+open class PcTimer(protected val ds: DsImage) {
     val now: Long get() = (ds.u16(NOW_HI).toLong() shl 16) or ds.u16(NOW_LO).toLong()
 
     /** int 8 handler `017f:0001`; the sound driver tick is not modelled here. */
@@ -16,7 +16,7 @@ class PcTimer(private val ds: DsImage) {
     }
 
     /** `017f:00D7`. */
-    fun mark(slot: Int) {
+    open fun mark(slot: Int) {
         val off = SLOTS + 4 * (slot and 0x0F)
         ds.w16(off, ds.u16(NOW_LO))
         ds.w16(off + 2, ds.u16(NOW_HI))
@@ -29,7 +29,7 @@ class PcTimer(private val ds: DsImage) {
     fun markAll() = repeat(16) { mark(it) }
 
     /** `017f:0183`: `0xFFFF` when the high words differ (Q-BOOT-07). */
-    fun elapsed(slot: Int): Int {
+    open fun elapsed(slot: Int): Int {
         val off = SLOTS + 4 * (slot and 0x0F)
         if (ds.u16(NOW_HI) != ds.u16(off + 2)) return 0xFFFF
         return (ds.u16(NOW_LO) - ds.u16(off)) and 0xFFFF

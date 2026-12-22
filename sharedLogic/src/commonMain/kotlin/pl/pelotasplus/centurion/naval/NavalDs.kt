@@ -172,6 +172,20 @@ internal const val NAVAL_RATE_MOD_ROME = 0x8EEA
 /** Result message string pointer template (`DS:934A..9359`, 8 × u16). */
 internal const val NAVAL_RESULT_PTRS = 0x934A
 
+// Result message flagship & fleet outcome paragraph addresses in OVL0 (`ov5:B5BE..B649`).
+internal const val NAVAL_RESULT_FLAG_ENEMY_SUNK = 0x8EEE
+internal const val NAVAL_RESULT_FLAG_ROME_SUNK = 0x8F52
+internal const val NAVAL_RESULT_FLAG_BOTH_SUNK = 0x8F96
+internal const val NAVAL_RESULT_FLAG_ENEMY_FLED = 0x8FF2
+internal const val NAVAL_RESULT_FLEET_WON_ENEMY_FLED = 0x904C
+internal const val NAVAL_RESULT_FLEET_LOST_ENEMY_FLED = 0x90B0
+internal const val NAVAL_RESULT_FLEET_WON_FLAG_SUNK = 0x9104
+internal const val NAVAL_RESULT_FLEET_LOST_FLAG_SUNK = 0x913C
+internal const val NAVAL_RESULT_FLEET_WON_FLAG_OK = 0x9198
+internal const val NAVAL_RESULT_FLEET_LOST_FLAG_OK = 0x9220
+internal const val NAVAL_RESULT_FLEET_BOTH_LOST = 0x92B2
+internal const val NAVAL_RESULT_FLEET_RETREAT = 0x9318
+
 /** `"The tides of battle sweep\nyour flag ships apart.\nDo you wish to re-engage?"` (`ov5:B3B4`). */
 internal const val NAVAL_TIDES_PROMPT = 0x935A
 
