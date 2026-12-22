@@ -989,7 +989,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: original gameplay, proven live and kept in saves
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: planned in Plan 4d Task 4 (`ArenaBuyTest.Q_ARENA_01_escapeLeavesTheManTaken`)
+- Tests: `ArenaBuyTest.Q_ARENA_01_escapeLeavesTheManTaken`
 - Status: decided
 
 ### Q-ARENA-02 Cats are not saved and have no visible generation
@@ -1011,7 +1011,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: fixed
 - Rationale: a hang is no gameplay, and a tap beside a card is common on touch. The release point is tested once, as in DOS; then the port waits for the next click
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: planned in Plan 4d Task 4 (`ArenaBuyTest.Q_ARENA_03_aMissedClickIsIgnored`, `ArenaBuyTest.Q_ARENA_03_releaseOverACardTakesIt`)
+- Tests: `ArenaBuyTest.Q_ARENA_03_aMissedClickIsIgnored`, `ArenaBuyTest.Q_ARENA_03_releaseOverACardTakesIt`
 - Status: decided
 
 ### Q-ARENA-04 A click does not end the title
@@ -1033,7 +1033,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: deterministic-default
 - Rationale: a stack byte cannot be reproduced; the slot holds the man whose card is drawn. One man may then fight himself, without a crash, and is free again after the show (`B353`, `B361`)
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: planned in Plan 4d Task 4 (`ArenaBuyTest.Q_ARENA_05_fewerThanSixFreeMen`, `ArenaBuyTest.Q_ARENA_05_aManMayFaceHimself`)
+- Tests: `ArenaBuyTest.Q_ARENA_05_fewerThanSixFreeMen`, `ArenaBuyTest.Q_ARENA_05_aManMayFaceHimself`
 - Status: decided
 
 ### Q-ARENA-06 A guard still held votes at once
@@ -1078,7 +1078,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: original gameplay, deterministic
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: planned in Plan 4d Tasks 4, 5, 8 (`ArenaBuyTest.Q_ARENA_09_escapeDoesNothingOnTheCards`, `ArenaBuyTest.Q_ARENA_09_aRightClickTakesACard`, `ArenaSimTest.Q_ARENA_09_anIdlePlayerIsLeftAlone`, `ArenaShowTest.backingOutKeepsTheTurn`)
+- Tests: `ArenaBuyTest.Q_ARENA_09_escapeDoesNothingOnTheCards`, `ArenaBuyTest.Q_ARENA_09_aRightClickTakesACard`; planned in Plan 4d Tasks 5, 8 (`ArenaSimTest.Q_ARENA_09_anIdlePlayerIsLeftAlone`, `ArenaShowTest.backingOutKeepsTheTurn`)
 - Status: decided
 
 ### Q-ARENA-10 Load failures and the non-VGA bar colour

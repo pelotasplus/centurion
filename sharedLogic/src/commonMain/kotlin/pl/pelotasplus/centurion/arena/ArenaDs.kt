@@ -100,6 +100,24 @@ internal const val SHOW_SPRITES_END = 0x7C6E
 internal const val VERSUS_TEXT = 0x7BBF
 internal const val BOUTS_WON_TEXT = 0x7DAD
 
+// Buying and training (`ov3:B38B`, `B5A2`).
+
+/** Box texts: too poor for two (`ov3:B39A`), the first pick (`B40B`), the refund (`B452`), the second pick (`B476`), too dear (`B65D`). */
+internal const val TWO_TOO_DEAR_TEXT = 0x7CC2
+internal const val PICK_PLAYER_TEXT = 0x7CE4
+internal const val REFUND_TEXT = 0x7D0A
+internal const val PICK_OPPONENT_TEXT = 0x7D59
+internal const val TRAINING_TOO_DEAR_TEXT = 0x7D7D
+
+/** "How Much Training?" and its four items (`ov3:B601`, `B5AA`). */
+internal const val TRAINING_MENU = 0x7CB0
+internal const val TRAINING_ITEMS = 0x7C80
+
+/** Level names (u16 pointers ×4) of a man and of a cat, then the pointer to " (N0 Talents)", whose N is written (`ov3:B5CB`, `B5C2`, `B5D8`). */
+internal const val MAN_LEVEL_NAMES = 0x7C6E
+internal const val CAT_LEVEL_NAMES = 0x7C76
+internal const val PRICE_TEXT = 0x7C7E
+
 /** Where the arena's floor goes (s16 x, y: 0, 126; `ov3:B2C2`, `C1B2`). */
 internal const val ARENA_BTM_POS = 0x7BC8
 
