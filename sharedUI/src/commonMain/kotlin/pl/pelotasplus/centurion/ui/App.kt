@@ -265,13 +265,16 @@ internal fun BoxScope.ShellChrome(
         // in the bars beside the picture, while open panels sit at BottomEnd above the same row and draw on top of the
         // touch controls.
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val columns = if (touchControls) sideColumns(context, actionStarted, maxWidth, maxHeight) else null
+            val windowWidth = maxWidth
+            val windowHeight = maxHeight
             Column(
                 Modifier.align(Alignment.BottomEnd).fillMaxWidth().padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                // Its maxHeight is what the Help row leaves.
+                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                    val columns = if (touchControls) sideColumns(context, actionStarted, windowWidth, windowHeight, maxHeight) else null
                     if (columns != null) {
                         TouchColumn(
                             columns.left, columns, context, post, onTypeAnswer, touchPress, Modifier.align(Alignment.BottomStart),

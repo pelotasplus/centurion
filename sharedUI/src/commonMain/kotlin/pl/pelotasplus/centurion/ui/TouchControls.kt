@@ -127,18 +127,24 @@ internal fun seaDuelTapAction(action: String): GameAction? = when (action) {
     else -> null
 }
 
-private val TOUCH_BUTTON_PADDING = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+private val BUTTON_PADDING_Y = 8.dp
+private val TOUCH_BUTTON_PADDING = PaddingValues(horizontal = 14.dp, vertical = BUTTON_PADDING_Y)
 private val COLUMN_TEXT_MARGIN = 4.dp
-private val COLUMN_BUTTON_PADDING = PaddingValues(horizontal = COLUMN_TEXT_MARGIN, vertical = 8.dp)
+private val COLUMN_BUTTON_PADDING = PaddingValues(horizontal = COLUMN_TEXT_MARGIN, vertical = BUTTON_PADDING_Y)
 private val COLUMN_MARGIN = 4.dp
+private val COLUMN_GAP = 8.dp
+private val COLUMN_BUTTON_HEIGHT = 48.dp
 private val MIN_COLUMN_BAR = 76.dp
 
 /** Touch buttons in the bars of [bar] beside the picture, all labels at [fontSize]. */
 internal class SideColumns(val left: List<String>, val right: List<String>, val bar: Dp, val fontSize: TextUnit)
 
-/** The side columns in a window of [width] x [height], or null where the buttons stay in rows. */
+/**
+ * The side columns in a window of [width] x [height] with [room] above the Help row, or null where the buttons stay in
+ * rows: too narrow a bar for the labels, or too little room for every button of the longer column.
+ */
 @Composable
-internal fun sideColumns(context: InputContext, actionStarted: Boolean, width: Dp, height: Dp): SideColumns? {
+internal fun sideColumns(context: InputContext, actionStarted: Boolean, width: Dp, height: Dp, room: Dp): SideColumns? {
     val (left, right) = columnActions(context) ?: return null
     val bar = (width - height * 4 / 3) / 2
     if (!context.rules.sideColumns || !actionStarted || bar < MIN_COLUMN_BAR) return null
@@ -146,10 +152,15 @@ internal fun sideColumns(context: InputContext, actionStarted: Boolean, width: D
     val style = MaterialTheme.typography.labelLarge
     val density = LocalDensity.current
     // Remembered: the game's every frame comes through here.
-    val fontSize = remember(context, bar, density, style, measurer) {
-        val room = with(density) { (bar - COLUMN_MARGIN * 2).roundToPx() - COLUMN_TEXT_MARGIN.roundToPx() * 2 }
-        listOf(14.sp, 13.sp, 12.sp).firstOrNull { size ->
-            (left + right).all { measurer.measure(it, style.copy(fontSize = size), softWrap = false, maxLines = 1).size.width <= room }
+    val fontSize = remember(context, bar, room, density, style, measurer) {
+        with(density) {
+            val textRoom = (bar - COLUMN_MARGIN * 2).roundToPx() - COLUMN_TEXT_MARGIN.roundToPx() * 2
+            val count = maxOf(left.size, right.size)
+            listOf(14.sp, 13.sp, 12.sp).firstOrNull { size ->
+                val labels = (left + right).map { measurer.measure(it, style.copy(fontSize = size), softWrap = false, maxLines = 1).size }
+                val button = maxOf(COLUMN_BUTTON_HEIGHT.roundToPx(), labels.maxOf { it.height } + BUTTON_PADDING_Y.roundToPx() * 2)
+                labels.all { it.width <= textRoom } && button * count + COLUMN_GAP.roundToPx() * (count - 1) <= room.roundToPx()
+            }
         }
     } ?: return null
     return SideColumns(left, right, bar, fontSize)
@@ -168,10 +179,10 @@ internal fun TouchColumn(
 ) {
     Column(
         modifier.width(columns.bar).pointerInput(Unit) {}.padding(horizontal = COLUMN_MARGIN),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(COLUMN_GAP),
     ) {
         val style = MaterialTheme.typography.labelLarge.copy(fontSize = columns.fontSize)
-        val button = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        val button = Modifier.fillMaxWidth().heightIn(min = COLUMN_BUTTON_HEIGHT)
         actions.forEach { TouchButton(it, context, post, onTypeAnswer, touchPress, button, COLUMN_BUTTON_PADDING, style) }
     }
 }

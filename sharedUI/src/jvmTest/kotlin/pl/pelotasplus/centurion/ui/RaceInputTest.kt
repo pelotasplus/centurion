@@ -108,7 +108,7 @@ class RaceInputTest {
             scene.render(now * 1_000_000)
         }
 
-        /** The phone turned to [w]x[h] pixels, the fingers still down. */
+        /** The phone turned, or the window resized, to [w]x[h] pixels, the fingers still down. */
         fun rotate(w: Int, h: Int) {
             scene.constraints = Constraints(maxWidth = w, maxHeight = h)
             scene.render(now * 1_000_000)
@@ -240,35 +240,40 @@ class RaceInputTest {
 
     /** One finger drags, a second one uses the buttons. */
     @Test
-    fun Q_RACE_06_touchDragAndButtonsReachTheRaceTogether() = host {
-        toTrack()
-        finger(1, Offset(200f, 320f))
-        frame()
-        assertEquals(listOf(0, 0), listOf(direction, buttons), "a finger down is no lash")
-        finger(1, Offset(190f, 320f))
-        frame()
-        assertEquals(listOf(2, 0), listOf(direction, buttons))
-        finger(2, button(WHIP))
-        ticks(1)
-        assertEquals(8, held)
-        finger(1, Offset(180f, 320f))
-        frame()
-        assertEquals(listOf(2 or 4, 0), listOf(direction, buttons), "steered with the whip up")
-        finger(1, null)
-        ticks(2)
-        assertEquals(8, held, "the button stays down")
-        finger(2, null)
-        frame()
-        frame()
-        assertEquals(listOf(0, 0, 0), listOf(held, direction, s.machine.mouse.buttons))
+    fun Q_RACE_06_touchDragAndButtonsReachTheRaceTogether() {
+        for ((w, h) in phoneSizes) host(w, h) {
+            val ctx = "${w}x$h"
+            // On the picture, clear of the buttons in rows and in columns.
+            val x = w / 2f
+            toTrack()
+            finger(1, Offset(x, h / 2f))
+            frame()
+            assertEquals(listOf(0, 0), listOf(direction, buttons), "$ctx: a finger down is no lash")
+            finger(1, Offset(x - 10, h / 2f))
+            frame()
+            assertEquals(listOf(2, 0), listOf(direction, buttons), ctx)
+            finger(2, button(WHIP))
+            ticks(1)
+            assertEquals(8, held, ctx)
+            finger(1, Offset(x - 20, h / 2f))
+            frame()
+            assertEquals(listOf(2 or 4, 0), listOf(direction, buttons), "$ctx: steered with the whip up")
+            finger(1, null)
+            ticks(2)
+            assertEquals(8, held, "$ctx: the button stays down")
+            finger(2, null)
+            frame()
+            frame()
+            assertEquals(listOf(0, 0, 0), listOf(held, direction, s.machine.mouse.buttons), ctx)
 
-        for ((label, bits) in listOf(TURN_LEFT to 2, TURN_RIGHT to 1, BRAKE to 8)) {
-            finger(3, button(label))
-            frame()
-            assertEquals(bits, direction, label)
-            finger(3, null)
-            frame()
-            assertEquals(0, direction, label)
+            for ((label, bits) in listOf(TURN_LEFT to 2, TURN_RIGHT to 1, BRAKE to 8)) {
+                finger(3, button(label))
+                frame()
+                assertEquals(bits, direction, "$ctx: $label")
+                finger(3, null)
+                frame()
+                assertEquals(0, direction, "$ctx: $label")
+            }
         }
     }
 
@@ -567,8 +572,17 @@ class RaceInputTest {
 
     /** Between rows and columns the buttons are new ones: the old lets go once, and the finger left over does nothing. */
     @Test
-    fun rotationLetsGoOfAHeldRaceButton() {
-        for ((from, to) in listOf((640 to 360) to (360 to 640), (360 to 640) to (640 to 360))) {
+    fun rotationLetsGoOfAHeldRaceButton() = assertSizeChangeLetsGo(640 to 360, 360 to 640)
+
+    /** The same without a turn: the window gets too low for the columns, or high enough. */
+    @Test
+    fun aResizeOverTheColumnsHeightLetsGoOfAHeldRaceButton() {
+        assertSizeChangeLetsGo(640 to 288, 640 to 287)
+        assertSizeChangeLetsGo(640 to 360, 640 to 240)
+    }
+
+    private fun assertSizeChangeLetsGo(columns: Pair<Int, Int>, rows: Pair<Int, Int>) {
+        for ((from, to) in listOf(columns to rows, rows to columns)) {
             for ((label, bits) in listOf(WHIP to 8, TURN_LEFT to 2, LASH_RIGHT to 9)) host(from.first, from.second) {
                 val ctx = "$label, $from to $to"
                 fun trace(n: Int) = List(n) { ticks(1); held }
@@ -580,7 +594,7 @@ class RaceInputTest {
                 rotate(to.first, to.second)
                 assertEquals(listOf(0), trace(10).dropWhile { it == bits }.distinct(), "$ctx: let go")
                 assertTrue(s.relativePointer, "$ctx: the race runs on")
-                assertTrue((button(label) - at).getDistance() > 50, "$ctx: the button moved")
+                assertFalse(buttonRects().getValue(label).contains(at), "$ctx: the button moved from under the finger")
                 finger(1, at + Offset(3f, 3f))
                 assertEquals(listOf(0), trace(5).distinct(), "$ctx: the finger moves")
                 // Another finger presses the new button; the first one going up is not its release.

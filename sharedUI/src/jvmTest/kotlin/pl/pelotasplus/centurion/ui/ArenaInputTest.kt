@@ -2,8 +2,6 @@ package pl.pelotasplus.centurion.ui
 
 import androidx.compose.ui.input.key.Key
 import pl.pelotasplus.centurion.boot.BootOutcome
-import pl.pelotasplus.centurion.data.DataSource
-import pl.pelotasplus.centurion.data.GameDataLoader
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
@@ -13,14 +11,11 @@ import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.MapOutcome
 import pl.pelotasplus.centurion.text.FontLoader
-import pl.pelotasplus.centurion.util.findCaseInsensitive
 import org.junit.Rule
 import org.junit.rules.Timeout
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -30,20 +25,6 @@ class ArenaInputTest {
     /** A loop of the show that does not yield never comes back from its tick; the stack trace names it. */
     @get:Rule
     val limit: Timeout = Timeout.seconds(10)
-
-    private fun ready(): LoadResult.Ready? {
-        val path = System.getenv("CENTURION_DATA_DIR")
-        if (path.isNullOrBlank()) {
-            println("SKIPPED: CENTURION_DATA_DIR not set")
-            return null
-        }
-        val dir = File(path)
-        val source = object : DataSource {
-            override fun list() = dir.list()?.toList().orEmpty()
-            override fun read(name: String) = findCaseInsensitive(list(), name)?.let { File(dir, it).readBytes() }
-        }
-        return assertIs<LoadResult.Ready>(GameDataLoader.validate(source))
-    }
 
     private class Host(ready: LoadResult.Ready) {
         val s = GameSession(ready, BootOptions(biosTicks = 0), script = { m ->
@@ -132,7 +113,7 @@ class ArenaInputTest {
      */
     @Test
     fun theMachinesOwnLiveTakesTheKeysFromTheBoutToTheVote() {
-        val h = Host(ready() ?: return)
+        val h = Host(readyOrSkip() ?: return)
         val s = h.s
         h.toVersus()
         assertEquals(3, h.depth, "versus")
@@ -186,7 +167,7 @@ class ArenaInputTest {
     /** Low is held, and Short, which shares its bit, let go around the tick that closes the box: Low comes back after it. */
     @Test
     fun Q_ARENA_06_aSharedBitComingBackAsTheBoxClosesDoesNotVote() {
-        val ready = ready() ?: return
+        val ready = readyOrSkip() ?: return
         for (lowByKey in listOf(false, true)) for (later in 0..3) {
             val label = "Low by key: $lowByKey, Short let go $later ticks after the click"
             val h = Host(ready).toThumbs()
@@ -213,7 +194,7 @@ class ArenaInputTest {
     /** End and Down are held, only Down repeats: its bit is clear from End's release to the next repeat. */
     @Test
     fun Q_ARENA_06_aKeyRepeatAfterTheVoteBeganDoesNotVote() {
-        val ready = ready() ?: return
+        val ready = readyOrSkip() ?: return
         for (period in listOf(3, 6, 2, 1)) {
             val h = Host(ready).toThumbs()
             fun down(on: Boolean) = h.key(Key.DirectionDown, '\u0000', on)
@@ -240,7 +221,7 @@ class ArenaInputTest {
     /** Posted on the very tick the box has closed, with and without a guard held since the box. */
     @Test
     fun Q_ARENA_06_aPressAfterTheBoxHasClosedVotes() {
-        val ready = ready() ?: return
+        val ready = readyOrSkip() ?: return
         val presses = listOf(
             Press("High", HIGH, down = false) { direction(HIGH, it) },
             Press("Low", LOW, down = true) { direction(LOW, it) },

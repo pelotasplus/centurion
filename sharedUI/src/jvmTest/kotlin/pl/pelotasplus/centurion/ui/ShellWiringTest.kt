@@ -23,7 +23,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** [Shell] itself, so what it hands to [ShellChrome]: the race's buttons over an idle game without data. */
+/** [Shell] itself, so what it hands to [ShellChrome]: its buttons over an idle game without data. */
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
 class ShellWiringTest {
     private class Host(w: Int, h: Int) {
@@ -46,32 +46,48 @@ class ShellWiringTest {
         /** The shell's own frame loop runs the game. */
         fun frames(n: Int = 4) = repeat(n) { now += 14; scene.render(now * 1_000_000) }
 
-        fun buttons(): Map<String, Offset> {
+        private fun nodes(): List<SemanticsNode> {
             fun all(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::all)
             return scene.semanticsOwners.flatMap { all(it.rootSemanticsNode) }
-                .filter { it.config.getOrNull(SemanticsProperties.Role) == Role.Button }
-                .associate { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString("") { it.text } to n.boundsInRoot.center }
         }
+
+        private fun text(n: SemanticsNode) = n.config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString("") { it.text }
+
+        fun buttons(): Map<String, Offset> =
+            nodes().filter { it.config.getOrNull(SemanticsProperties.Role) == Role.Button }.associate { text(it) to it.boundsInRoot.center }
+
+        /** What the panels say: the texts that are no button. */
+        fun texts(): List<String> =
+            nodes().filter { it.config.getOrNull(SemanticsProperties.Role) != Role.Button }.map(::text).filter { it.isNotEmpty() }
+
+        /** The text field has the focus; null without a field. */
+        fun fieldFocused(): Boolean? =
+            nodes().firstOrNull { SemanticsProperties.EditableText in it.config }?.config?.getOrNull(SemanticsProperties.Focused)
 
         fun touchButtons() = buttons().keys - setOf("Help", "Debug", "Settings")
 
         private val fingers = LinkedHashMap<Long, Offset>()
 
-        fun press(id: Long, label: String) {
-            fingers[id] = buttons().getValue(label)
+        fun press(id: Long, label: String) = press(id, buttons().getValue(label))
+
+        fun press(id: Long, at: Offset) {
+            fingers[id] = at
             send(PointerEventType.Press, lifted = null)
         }
 
-        fun lift(id: Long) {
-            send(PointerEventType.Release, lifted = id)
+        fun tap(label: String) { press(9, label); lift(9) }
+
+        /** [eachFrame]: after every frame that follows. */
+        fun lift(id: Long, eachFrame: () -> Unit = {}) {
+            send(PointerEventType.Release, lifted = id, eachFrame)
             fingers -= id
         }
 
-        private fun send(type: PointerEventType, lifted: Long?) {
+        private fun send(type: PointerEventType, lifted: Long?, eachFrame: () -> Unit = {}) {
             scene.sendPointerEvent(
                 type, fingers.map { (i, p) -> ComposeScenePointer(PointerId(i), p, i != lifted, PointerType.Touch) }, timeMillis = now,
             )
-            frames()
+            repeat(4) { frames(1); eachFrame() }
         }
     }
 
@@ -151,6 +167,74 @@ class ShellWiringTest {
             s.machine.context = InputContext.ChariotRace
             frames()
             assertEquals(setOf(CANCEL), touchButtons(), "the next preparation")
+        }
+    }
+
+    /** Each of the three opens its own panel, with its own content, and closes it again. */
+    @Test
+    fun shellButtonsOpenTheirPanels() {
+        for ((w, h) in sizes) host(w, h) {
+            fun open() = listOf(state.helpOpen, state.debugOpen, state.settingsOpen)
+            assertEquals(emptyList(), texts(), "no panel")
+            for ((i, panel) in listOf(
+                "Help" to listOf("Keys: Chariot race") + helpBindings(InputContext.ChariotRace).flatMap { listOf(it.keys, it.action) },
+                "Debug" to listOf("Debug", "tick N\ncontext ChariotRace"),
+                "Settings" to listOf("Settings", "Game data: test-data", "Touch controls"),
+            ).withIndex()) {
+                val (button, content) = panel
+                tap(button)
+                assertEquals(List(3) { it == i }, open(), "${w}x$h: $button")
+                assertEquals(content, texts().map { it.replace(Regex("^tick \\d+"), "tick N") }, "${w}x$h: $button")
+                tap(button)
+                assertEquals(List(3) { false }, open(), "${w}x$h: $button again")
+                assertEquals(emptyList(), texts(), "${w}x$h: $button closed")
+            }
+        }
+    }
+
+    @Test
+    fun touchButtonsFollowTheSetting() {
+        for ((w, h) in sizes) host(w, h) {
+            live = true
+            frames()
+            assertEquals(all, touchButtons())
+            state.toggleTouchControls()
+            frames()
+            assertEquals(emptySet(), touchButtons(), "${w}x$h: off")
+            state.toggleTouchControls()
+            frames()
+            assertEquals(all, touchButtons(), "${w}x$h: on again")
+        }
+    }
+
+    /** "Right click" arms the canvas's own next tap, and only that one. */
+    @Test
+    fun rightClickArmsTheNextTapOnTheCanvas() {
+        for ((w, h) in sizes) host(w, h) {
+            s.machine.context = InputContext.StrategicMap
+            frames()
+            fun clicks(): List<Int> {
+                press(1, Offset(w / 2f, h / 2f))
+                val seen = mutableListOf<Int>()
+                lift(1) { seen += s.machine.mouse.buttons }
+                return seen.filter { it != 0 }.distinct()
+            }
+            assertEquals(listOf(1), clicks(), "${w}x$h: a tap")
+            tap(RIGHT_CLICK)
+            assertEquals(listOf(2), clicks(), "${w}x$h: armed")
+            assertEquals(listOf(1), clicks(), "${w}x$h: once")
+        }
+    }
+
+    @Test
+    fun typeButtonsFocusTheTextField() {
+        for ((w, h) in sizes) for ((context, button) in listOf(InputContext.CopyProtection to TYPE_ANSWER, InputContext.SaveDescription to TYPE_DESCRIPTION)) host(w, h) {
+            assertEquals(null, fieldFocused(), "${w}x$h: no field in the race")
+            s.machine.context = context
+            frames()
+            assertEquals(false, fieldFocused(), "${w}x$h $context: the field shows")
+            tap(button)
+            assertEquals(true, fieldFocused(), "${w}x$h $context: $button")
         }
     }
 }

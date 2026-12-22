@@ -411,6 +411,50 @@ class TouchControlsLayoutTest {
         for ((w, h) in listOf(360 to 640, 1024 to 768, 600 to 400, 631 to 360)) withRaceScene(w, h) { assertRows(it, "${w}x$h") }
     }
 
+    /** The right column, four buttons of 48 dp (56 at the font scale of 2, for their text), over a Help row as high as one. */
+    @Test
+    fun columnsNeedTheirWholeHeightAboveTheHelpRow() {
+        for ((fontScale, button, limit) in listOf(Triple(1f, 48, 288), Triple(1.5f, 48, 288), Triple(2f, 56, 328))) for (density in listOf(1f, 2f, 2.625f)) {
+            withRaceScene(900, limit, density, fontScale) { scene ->
+                val ctx = "x$density font x$fontScale 900x$limit"
+                assertColumns(scene, ctx)
+                assertWholeRaceButtons(scene, 900 * density, limit * density, density, ctx)
+                for (label in raceColumns().toList().flatten()) assertEquals(button * density, rectOf(scene, label, ctx).height, "$ctx: '$label'")
+            }
+            withRaceScene(900, limit - 1, density, fontScale) { scene ->
+                val ctx = "x$density font x$fontScale 900x${limit - 1}"
+                assertRows(scene, ctx)
+                assertWholeRaceButtons(scene, 900 * density, (limit - 1) * density, density, ctx)
+            }
+        }
+    }
+
+    @Test
+    fun lowWindowsKeepTheRows() {
+        for ((w, h) in listOf(640 to 270, 640 to 240, 500 to 200)) for (fontScale in listOf(1f, 2f)) for (density in listOf(1f, 2f)) {
+            withRaceScene(w, h, density, fontScale) { scene ->
+                val ctx = "x$density font x$fontScale ${w}x$h"
+                assertRows(scene, ctx)
+                assertWholeRaceButtons(scene, w * density, h * density, density, ctx)
+            }
+        }
+    }
+
+    /** Every button whole, in the window, above the Help row and clear of the others. */
+    private fun assertWholeRaceButtons(scene: ImageComposeScene, widthPx: Float, heightPx: Float, density: Float, ctx: String) {
+        val shell = unionRect(shellLabels.map { rectOf(scene, it, ctx) })
+        val rects = raceColumns().toList().flatten().associateWith { rectOf(scene, it, ctx) }
+        for ((label, rect) in rects) {
+            assertInsideViewport(label, rect, widthPx, heightPx, ctx)
+            assertSingleLineFits(scene, label, rect, ctx)
+            assertAbove(label, rect, "Help/Debug/Settings", shell, ctx)
+            // In the rows Cancel is a Material button: 40 dp to see, 48 to touch.
+            val min = if (label == CANCEL) 40 else 48
+            assertTrue(rect.height >= min * density && rect.width >= 48 * density, "$ctx: '$label' $rect is squeezed")
+            for ((other, at) in rects) if (other != label) assertFalse(overlaps(rect, at), "$ctx: '$label' $rect over '$other' $at")
+        }
+    }
+
     private fun assertRows(scene: ImageComposeScene, ctx: String) =
         assertEquals(rectOf(scene, TURN_LEFT, ctx).top, rectOf(scene, TURN_RIGHT, ctx).top, "$ctx: Left and Right in one row")
 
