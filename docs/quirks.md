@@ -939,7 +939,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: deterministic-default
 - Rationale: keep `ov4:CECC` 100% faithful in DS while routing relative host motion via `GameAction.PointerDelta` + `PointerDeltaTracker` ONLY while `machine.relativePointer == true` (live race loop `ov4:D0B5..D14E`), giving smooth desktop mouse steering (subject to the no-pointer-lock edge limit) and buttonless touch canvas dragging with zero prep-menu interference
 - Owner discussion: 2026-12-22, Recommend value adopted
-- Tests: planned in Plan 4c Tasks 2b, 6, 9–11 (`GameMachineTest`, `RaceSimTest.Q_RACE_06_*`, `PointerDeltaTrackerTest`, `RaceEndToEndTest`)
+- Tests: planned in Plan 4c Tasks 2b, 6, 9–11 (`PointerDeltaTest`, `RaceSimTest.Q_RACE_06_*`, `PointerDeltaTrackerTest`, `RaceEndToEndTest`)
 - Status: decided
 
 ### Q-GALLERY-01 Gallery entrance & pawing wait

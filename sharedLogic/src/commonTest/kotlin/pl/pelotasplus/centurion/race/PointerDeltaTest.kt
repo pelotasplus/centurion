@@ -139,6 +139,14 @@ class PointerDeltaTest {
     }
 
     @Test
+    fun aVerticalOnlyDeltaIsApplied() {
+        val m = machine()
+        m.post(GameAction.PointerDelta(0, 5))
+        m.tick()
+        assertEquals(160 to 105, m.mouse.at())
+    }
+
+    @Test
     fun moveDropsEarlierDeltasAndLaterOnesAddToIt() {
         val m = machine()
         m.post(GameAction.PointerDelta(70, 70))
