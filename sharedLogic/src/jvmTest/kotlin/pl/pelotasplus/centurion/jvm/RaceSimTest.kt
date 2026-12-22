@@ -96,6 +96,7 @@ import pl.pelotasplus.centurion.race.setRaceVy
 import pl.pelotasplus.centurion.race.setRaceWrk
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
+import pl.pelotasplus.centurion.state.OvlDgroup
 import pl.pelotasplus.centurion.state.Rng
 import pl.pelotasplus.centurion.strategic.CAREER_BETS
 import pl.pelotasplus.centurion.strategic.CAREER_RACES_WON
@@ -435,6 +436,28 @@ class RaceSimTest {
         assertEquals(listOf(1, 0, 0, 0), cruise(0xFFFF, 0x78))
     }
 
+    /** `ov4:DBF8..DC1E`: out above 6, in above 2, else straight on; each held for 25 frames. */
+    @Test
+    fun aiCruiseRollThresholds() {
+        fun cruise(roll: Int) = race {
+            only(0)
+            for (i in 0..3) { ds.setRaceLap(i, 0); ds.setRacePrevPos(i, 0x40) }
+            ds.setRaceTop(0, 100)
+            ds.setRaceSpd(0, 110)
+            ds.setRaceOrder(0, 0xEE)
+            ds.w8(HOLD_ORD, 0xEE)
+            val skip = generateSequence(0) { it + 1 }.first { n ->
+                Rng(DsImage()).run { repeat(n) { next(1) }; next(10) } == roll
+            }
+            skipDraws(skip)
+            sim.ai()
+            assertEquals(skip + 1, draws())
+        }.ds.let { listOf(it.raceOrder(0), it.u8(HOLD_ORD), it.u8(HOLD_N)) }
+        for (roll in 0..2) assertEquals(listOf(0, 0, 0x19), cruise(roll), "roll $roll")
+        for (roll in 3..6) assertEquals(listOf(9, 9, 0x19), cruise(roll), "roll $roll")
+        for (roll in 7..9) assertEquals(listOf(0xA, 0xA, 0x19), cruise(roll), "roll $roll")
+    }
+
     /** `race.py cruise` on the capture itself. */
     @Test
     fun Q_RACE_03_aiCruiseOnSlice14Race3() {
@@ -545,6 +568,17 @@ class RaceSimTest {
         assertEquals(listOf(56, 56, 9, 2), turn(3, 0, skip = 4))
         assertEquals(20, turn(3, 0, spd = 5)[1])
         assertEquals(56, turn(3, 0, spd = 0x90)[1]) // unsigned
+    }
+
+    /** `ov4:DB82`: lanes 16 and 17, against the outer rail, count as 15. */
+    @Test
+    fun aiTurnLimitStopsAtLane15() {
+        fun target(lat: Int) = race {
+            only(0)
+            ds.setRacePos(0, 5); ds.setRaceLat(0, lat); ds.w8(LEVELS + 1, 3)
+            sim.ai()
+        }.ds.u8(RACE_AITGT)
+        assertEquals(listOf(112, 116, 116, 116), listOf(target(0xEF), target(0xF0), target(0x100), target(0x118)))
     }
 
     // ------------------------------------------------------------------ Q-RACE-04
@@ -705,6 +739,45 @@ class RaceSimTest {
         }
     }
 
+    /** `ov4:B30F..B325` leaves out only STATE 7: the player's empty chariot can cross the line, be placed and be paid. */
+    @Test
+    fun playersWreckCrossingTheLineIsPlacedAndPaid() {
+        fun finish(redFinished: Boolean) = race {
+            ds.w16(RACE_FRAMES, 899)
+            for (i in 0..2) { ds.setRaceLap(i, 2); ds.setRacePos(i, 300); ds.setRaceAcc(i, 300 * 75) }
+            if (redFinished) { ds.setRaceLap(0, 3); ds.setRaceState(0, 7); ds.setRaceFin(0, 850) }
+            ds.setRaceLap(3, 2); ds.setRacePos(3, 367); ds.setRaceAcc(3, 27590)
+            ds.w8(RACE_LEAD, if (redFinished) 3 else 2)
+            ds.setRaceState(3, 5); ds.setRaceOrder(3, 5); ds.setRaceWrk(3, 30)
+            ds.w16(node(3, 1) + NODE_VISIBLE, 0); ds.w16(node(3, 3) + NODE_VISIBLE, 0xFFFF)
+            s.treasury = 100; s.prestige = 50
+            ds.w16(RACE_BET, 30)
+            assertNull(sim.stepTrack().medicsSeq)
+            assertEquals(listOf(7, 900, 0xFFFF, 30), listOf(ds.raceState(3), ds.raceFin(3), ds.u16(RACE_OVER), ds.raceWrk(3)))
+        }
+        finish(redFinished = false).run {
+            val out = sim.applyResults(sim.sortOrder())
+            assertEquals(listOf(0, false, true), listOf(out.playerPlace, out.playerFailed, out.wonParade))
+            assertEquals(listOf(220, 60, 2), listOf(s.treasury, s.prestige, ds.u8(T_ODDS + 2))) // 3 to 1 on 30
+        }
+        finish(redFinished = true).run {
+            val out = sim.applyResults(sim.sortOrder())
+            assertEquals(listOf(1, false, false), listOf(out.playerPlace, out.playerFailed, out.wonParade))
+            assertEquals(listOf(100, 55, 3), listOf(s.treasury, s.prestige, ds.u8(T_ODDS + 2)))
+        }
+    }
+
+    /** `ov4:B30F` tests for lap 3 only: an opponent on lap 4 does not finish again. */
+    @Test
+    fun opponentPastTheLastLapKeepsItsFinish() = onRace {
+        ds.w16(RACE_FRAMES, 899)
+        ds.w8(RACE_LEAD, 4)
+        ds.setRaceLap(0, 4); ds.setRaceFin(0, 500); ds.setRaceState(0, 1)
+        ds.w8(node(0, 1) + NODE_FRAME, 1) // no order is taken, so STATE stays
+        sim.stepTrack()
+        assertEquals(listOf(500, 1), listOf(ds.raceFin(0), ds.raceState(0)))
+    }
+
     @Test
     fun raceEndsWhenThePlayerIsOut() = onRace {
         only(0, 1)
@@ -716,11 +789,13 @@ class RaceSimTest {
     fun Q_RACE_04_inputAsymmetriesNoMouseSticky8A9EAndMouseIgnoresState() {
         fun input(
             mouse: Boolean = false, bits: Int = 0, key: Char? = null, held: Int = 0, buttons: Int = 0, state: Int = 0,
+            dx: Int = 0,
         ) = race {
             this.mouse.hostPresent = mouse
             ds.w16(MouseDriver.PRESENT, if (mouse) 0xFFFF else 0)
             for (b in 0..1) this.mouse.hostButton(b, buttons and (1 shl b) != 0)
             ds.w8(MOUSE_DIR_BITS, bits)
+            this.mouse.hostDelta(dx, 0)
             key?.let { keyboard.press(0x2D, it.code, 0); keyboard.press(0x2D, it.code, 0) }
             ds.w8(HELD, held)
             ds.setRaceState(3, state)
@@ -742,12 +817,18 @@ class RaceSimTest {
         assertEquals(8 to 8, input(held = 4))
         assertEquals(0xA to 9, input(held = 6))
         assertEquals(1 to 2, input(mouse = true, held = 1, buttons = 1)) // the button beats steering
+        // Up adds to the mouse's bits, and whips only in STATE 0; in any other the move or button stands (D009..D00E).
+        assertEquals(5 to 1, input(mouse = true, held = 8, dx = 4))
+        assertEquals(5 to 0xA, input(mouse = true, held = 8, dx = 4, state = 1))
+        assertEquals(6 to 9, input(mouse = true, held = 8, dx = -4, state = 1))
+        assertEquals(4 to 1, input(mouse = true, held = 8, buttons = 1))
+        assertEquals(4 to 2, input(mouse = true, held = 8, buttons = 1, state = 1))
     }
 
     @Test
-    fun inputIsIgnoredWhileCrashingButTheKeyIsStillEaten() {
+    fun inputIsIgnoredWhileCrashingButTheKeysAreStillEaten() {
         for (case in 0..2) race {
-            keyboard.press(0x2D, 'x'.code, 0)
+            repeat(3) { keyboard.press(0x2D, 'x'.code, 0) } // one is read, the rest flushed (CEDF)
             ds.w8(HELD, 2)
             ds.w8(MOUSE_DIR_BITS, 7)
             when (case) { 0 -> ds.setRaceAct(3, 0); 1 -> ds.setRaceState(3, 0xB); else -> ds.setRaceOrder(3, 0xB) }
@@ -1158,13 +1239,19 @@ class RaceSimTest {
         fun phase(n: Int) = frames.filter { it.phase == n }
     }
 
-    /** Made-up step tables: sprite k + 2 at (k - 5, 3 - k). */
-    private fun medics(seq: Int, lat: Int = 50, vy: Int = 100, spd: Int = 75): Medics {
+    /** Made-up step tables: sprite k + 2 at (k - 5, 3 - k) in ending 0, k + 40 at (9 - k, k - 7) in ending 1. */
+    private fun DsImage.madeUpMedics() {
+        bytes(MED_SEQ0_FRAMES, *IntArray(28) { it + 2 })
+        bytes(MED_SEQ1_FRAMES, *IntArray(26) { it + 40 })
+        for (k in 0 until 28) bytes(MED_SEQ0_XY + 2 * k, k - 5, 3 - k)
+        for (k in 0 until 26) bytes(MED_SEQ1_XY + 2 * k, 9 - k, k - 7)
+    }
+
+    private fun medics(
+        seq: Int, lat: Int = 50, vy: Int = 100, spd: Int = 75, tables: DsImage.() -> Unit = { madeUpMedics() },
+    ): Medics {
         val r = race {
-            ds.bytes(MED_SEQ0_FRAMES, *IntArray(28) { it + 2 })
-            ds.bytes(MED_SEQ1_FRAMES, *IntArray(26) { it + 2 })
-            for (k in 0 until 28) ds.bytes(MED_SEQ0_XY + 2 * k, k - 5, 3 - k)
-            for (k in 0 until 26) ds.bytes(MED_SEQ1_XY + 2 * k, k - 5, 3 - k)
+            ds.tables()
             for (k in 1..7) ds.w16(node(3, k) + NODE_VISIBLE, 0)
             place(3, lat, vy); ds.setRaceSpd(3, spd)
         }
@@ -1221,13 +1308,29 @@ class RaceSimTest {
         assertEquals(35, m.phase(1).size)
         val p2 = m.phase(2)
         assertEquals(26, p2.size)
-        assertEquals(listOf(Triple(29, 73, 135), Triple(9, 61, 125)), p2[7].medSprites)
-        assertEquals(listOf(Triple(22, 74, 112)), p2[20].medSprites)
+        assertEquals(listOf(Triple(29, 73, 135), Triple(47, 61, 129)), p2[7].medSprites)
+        assertEquals(listOf(Triple(60, 48, 142)), p2[20].medSprites)
         val p3 = m.phase(3)
         assertEquals(50, p3.size)
         assertEquals(listOf(Triple(26, 76, 121)), p3[0].medSprites)
         assertEquals(listOf(Triple(25, 78, 119)), p3[1].medSprites)
         assertEquals(11, medics(0, lat = 280).phase(3).size) // off the right edge first: 297..317
+    }
+
+    /** Both endings on `OVL0`'s tables (`DS:8B04`, `8B20`, `8B3A`, `8B72`), which part after step 16. */
+    @Test
+    fun medicsEndingsWithTheGamesTables() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val ovl = OvlDgroup.load(TestData.readGameFile(dir, "OVL0.OVL"))
+        fun lifted(seq: Int) = medics(seq) { ovl.bytes.copyInto(bytes, 0x8B04, 0x8B04, 0x8BA6) }.phase(2).map { it.medSprites.last() }
+        fun table(frames: Int, xy: Int, n: Int) = List(n) { Triple(ovl.u8(frames + it), 59 + ovl.s8(xy + 2 * it), 129 + ovl.s8(xy + 2 * it + 1)) }
+        val ending0 = lifted(0)
+        val ending1 = lifted(1)
+        assertEquals(table(0x8B04, 0x8B3A, 28), ending0)
+        assertEquals(table(0x8B20, 0x8B72, 26), ending1)
+        assertEquals(ending0.take(17), ending1.take(17))
+        assertEquals(listOf(Triple(17, 53, 127), Triple(1, 67, 122)), listOf(ending0[17], ending0[27]))
+        assertEquals(listOf(Triple(21, 62, 127), Triple(25, 74, 124)), listOf(ending1[17], ending1[25]))
     }
 
     // ------------------------------------------------------------------ the frame

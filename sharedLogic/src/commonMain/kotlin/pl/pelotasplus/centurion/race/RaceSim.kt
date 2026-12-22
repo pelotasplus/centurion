@@ -131,8 +131,12 @@ private fun s16(v: Int) = v.toShort().toInt()
  * what it returns are copies from before the step, for the renderer.
  *
  * [racePrep] has set the race up. Each frame is [stepFrame], then [updatePanelStackWord] once the panel is drawn, until
- * `DS:C32C` is set; then [sortOrder] and [applyResults]. [downStackWord] is what the timer interrupt leaves at
- * `DS:CBAA` while the player is down (Q-RACE-03); only tests change it.
+ * `DS:C32C` is set; then [sortOrder] and [applyResults].
+ *
+ * [downStackWord] stands for `DS:CBAA` while the player is down (Q-RACE-03). Known: only the timer interrupt writes there
+ * then, and the word is a register it pushed: DS (`0FE2h`) if the tick lands in the wait loop, SI, DI, BP, DX, CX or BX
+ * if inside `elapsed()`. Assumed: the wait loop, always. Any word above the leader's distance (at most 1839 in the
+ * recordings) plays the same; slice19/race5 rules out `0196h` and less. Only tests change it.
  */
 class RaceSim(
     val ds: DsImage,
