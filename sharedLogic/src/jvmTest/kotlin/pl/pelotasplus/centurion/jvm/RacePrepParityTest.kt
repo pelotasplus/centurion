@@ -1,11 +1,7 @@
 package pl.pelotasplus.centurion.jvm
 
-import pl.pelotasplus.centurion.boot.GameAssets
-import pl.pelotasplus.centurion.data.GameDataLoader
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
-import pl.pelotasplus.centurion.input.InputContext
-import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.nextTick
 import pl.pelotasplus.centurion.race.MENU_BET
@@ -54,28 +50,16 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** `ov4:C2DE..C9B5`, `CDCE`, `DA5A`: the live [racePrep], driven by input only, against captures, shots and listing. Goldens: [RaceGoldenTest]. */
 class RacePrepParityTest {
-    private fun ready(): LoadResult.Ready? {
-        val dir = TestData.dataDirOrSkip() ?: return null
-        return assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir)))
-    }
-
-    private fun machine(ready: LoadResult.Ready, ds: DsImage) =
-        GameMachine(ds, GameAssets.boot(ready), strategic = GameAssets.strategic(ready)).also {
-            it.context = InputContext.StrategicMap
-            it.mouse.hostMove(ds.s16(MouseDriver.POS_X), ds.s16(MouseDriver.POS_Y))
-        }
-
     @Test
     fun prepMatchesAll12Captures() {
         val re = TestData.reDirOrSkip() ?: return
-        val ready = ready() ?: return
+        val ready = readyOrSkip() ?: return
         val files = PREP_CAPTURES.map { c -> listOf("entry.bin", "frame0.bin").map { File(re, "captures/${c.path}/$it") } }
         files.flatten().forEach { assertTrue(it.isFile, "missing $it") }
         var compared = 0
@@ -83,7 +67,7 @@ class RacePrepParityTest {
             val ds = DsImage(f[0].readBytes())
             val frame0 = DsImage(f[1].readBytes())
             ds.w16(RACE_SHEET_PTR, frame0.u16(RACE_SHEET_PTR))
-            val m = machine(ready, ds)
+            val m = prepMachine(ready, ds)
             m.start { race(m) }
             m.playPrep(c, frame0)
             m.post(GameAction.Char(' '.code))
@@ -393,7 +377,7 @@ class RacePrepParityTest {
     }
 
     /** The machine of a capture's `entry.bin`, in the preparation. */
-    private fun shown(ready: LoadResult.Ready, entry: DsImage) = machine(ready, entry).also { m ->
+    private fun shown(ready: LoadResult.Ready, entry: DsImage) = prepMachine(ready, entry).also { m ->
         m.display.dac.loadCmap(m.assets.cmap)
         m.cursor.setSprite(m.assets.init[0], 0)
         m.start {
@@ -410,7 +394,7 @@ class RacePrepParityTest {
         val race1 = capture("slice7/race1/entry.bin") ?: return
         val race4 = capture("slice19/race4/entry.bin") ?: return
         val race5 = capture("slice19/race5/entry.bin") ?: return
-        val ready = ready() ?: return
+        val ready = readyOrSkip() ?: return
         var shots = 0
         fun GameMachine.check(shot: String, x: Int = 155, y: Int = 92) {
             moveTo(x, y)

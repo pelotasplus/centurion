@@ -2,8 +2,6 @@ package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.boot.GameAssets
 import pl.pelotasplus.centurion.data.LoadResult
-import pl.pelotasplus.centurion.input.InputContext
-import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.race.NODE_CHILD
 import pl.pelotasplus.centurion.race.NODE_FRAME
@@ -50,7 +48,8 @@ import kotlin.test.assertTrue
  * - C-48: the medics' ending 1. No picture at all.
  * - C-49: a race steered by mouse. No recording; `RaceEndToEndTest` drives one.
  * - C-50: contacts that spill into `DS:C350`, and a tie in the results. No recording.
- * - C-51: the race's menus without a mouse, and the victory parade cut in its first part. No 320x200 picture.
+ * - C-51: the race's menus without a mouse, and the victory parade cut in its first part and with the victor in
+ *   the last chariot. No 320x200 picture.
  */
 class RaceGoldenTest {
     private enum class Group { PREP, TRACK, GALLERY, MEDICS }
@@ -115,9 +114,7 @@ class RaceGoldenTest {
     @Test
     fun raceCardsAndPlayerCardAndRaceAnywayMatchRawPngs() = each(Group.PREP) { g, ready ->
         fun start(ds: DsImage, treasury: Int = GameState(ds).treasury): GameMachine {
-            val m = GameMachine(ds, GameAssets.boot(ready), strategic = GameAssets.strategic(ready))
-            m.context = InputContext.StrategicMap
-            m.mouse.hostMove(ds.s16(MouseDriver.POS_X), ds.s16(MouseDriver.POS_Y))
+            val m = prepMachine(ready, ds)
             GameState(ds).treasury = treasury
             m.display.dac.loadCmap(m.assets.cmap)
             m.cursor.setSprite(m.assets.init[0], 0)

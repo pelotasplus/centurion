@@ -5,6 +5,8 @@ import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.input.SoftwareCursor
 import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.race.DOWN
+import pl.pelotasplus.centurion.race.LAPS
 import pl.pelotasplus.centurion.race.MSG_BRIBED
 import pl.pelotasplus.centurion.race.MSG_FAILED
 import pl.pelotasplus.centurion.race.MSG_OPPONENT
@@ -21,6 +23,7 @@ import pl.pelotasplus.centurion.race.RACE_OVER
 import pl.pelotasplus.centurion.race.RACE_SKILL_BASE
 import pl.pelotasplus.centurion.race.RACE_YESNO_BET
 import pl.pelotasplus.centurion.race.T_ODDS
+import pl.pelotasplus.centurion.race.raceAcc
 import pl.pelotasplus.centurion.race.raceFin
 import pl.pelotasplus.centurion.race.raceLap
 import pl.pelotasplus.centurion.race.raceLat
@@ -54,6 +57,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 /**
  * The chariot race and the victory parade from the strategic map and back, with the game's own [GameHooks].
@@ -61,6 +65,8 @@ import kotlin.test.assertTrue
  * After the setup, which runs before the map loop, the tests only post [GameAction]s and tick; DS is read, never written.
  * No DOS recording moves the mouse, presses a button or steers with left or right alone (owner capture C-49), so
  * [italiaHoldGamesBetSkulduggeryWinAndParadeReturn] is the main proof that a race can be driven, and won, that way.
+ *
+ * The races need their expected result, and how one ends depends on the random stream: they are tuned to it by [SEED_DRAWS].
  */
 class RaceEndToEndTest {
     private companion object {
@@ -68,6 +74,19 @@ class RaceEndToEndTest {
         const val RACE_POOR = 0x15F3
         const val SILENCE = 0xFF
         const val SPACE = ' '
+
+        /** A driver's order and state for the one frame between the crash and [DOWN] (`ov4:D2CD`, `D584`, `B6A8`). */
+        const val CRASH = 11
+
+        /**
+         * Random numbers drawn before the map: other races for the same input. The [Driver] wins two in five.
+         * Re-tune it when a change that is right has moved the random stream and a race no longer ends as expected.
+         */
+        const val SEED_DRAWS = 0
+
+        /** The races won take about 1,300 frames, the crash and the wreck about 200. */
+        const val RACE_FRAME_LIMIT = 3_000
+        const val WRECK_FRAME_LIMIT = 600
 
         /** `ov4:C055..C213`: frames of a parade that nobody cuts, 7 ticks each. */
         const val RACE_PARADE_TICKS = 7 * (99 + 76)
@@ -130,6 +149,36 @@ class RaceEndToEndTest {
         }
         fun openRace() { type("hr") }
         fun screen() = m.display.screen.pixels.copyOf()
+
+        val crashed get() = listOf(ds.raceOrder(3), ds.raceState(3)).any { it == CRASH || it == DOWN }
+
+        /** Why a race did not end as the test needs it: [what], the race's state (chariot 3 is the player) and what to do. */
+        fun unexpected(what: String): String {
+            fun all(value: (Int) -> Int) = (0..3).map(value)
+            return "$what. Frame ${ds.u16(RACE_FRAMES)}, over ${ds.u16(RACE_OVER) != 0}, laps ${all(ds::raceLap)}, " +
+                "finish frames ${all(ds::raceFin)}, states ${all(ds::raceState)}, orders ${all(ds::raceOrder)}, first ${first()}. " +
+                "The pilot is tuned to one seed: if the random stream was changed on purpose, re-tune SEED_DRAWS (now $SEED_DRAWS)."
+        }
+
+        /** First in the results, `ov4:C9B6..CA94`: by finish frame, then by the distance in the lap; a tie swaps. */
+        fun first() = (3 downTo 1).fold(0) { a, k ->
+            val before = ds.raceFin(k) < ds.raceFin(a) || ds.raceFin(k) == ds.raceFin(a) && ds.raceAcc(k) >= ds.raceAcc(a)
+            if (before) k else a
+        }
+
+        /** After [Driver.drive]: over, by three laps, and ahead of everyone. */
+        fun assertWon() {
+            val frames = ds.u16(RACE_FRAMES)
+            val problem = when {
+                crashed -> "RACE LOST: the player crashed"
+                ds.u16(RACE_OVER) == 0 -> "RACE LOST: not over after $RACE_FRAME_LIMIT frames"
+                (0..2).any { ds.raceFin(it) <= ds.raceFin(3) } -> "RACE LOST: an opponent finished before the player or level"
+                // With one chariot left running the race ends too, and the player is given the next frame (B431..B44F).
+                ds.raceLap(3) != LAPS || ds.raceFin(3) != frames -> "RACE NOT RUN TO THE END: over without the player's three laps"
+                else -> null
+            }
+            if (problem != null) fail(unexpected(problem))
+        }
         fun dword(at: Int) = ds.u16(at) or (ds.u16(at + 2) shl 16)
 
         /** The gallery's end and the 18 ticks before the first frame. */
@@ -147,6 +196,7 @@ class RaceEndToEndTest {
         // 0.CSV has them at their limits.
         GameState(run.m.ds).popularity = 50
         GameState(run.m.ds).prestige = 50
+        repeat(SEED_DRAWS) { run.m.rng.next(1) }
         run.m.ds.w16(LAST_RACE, 0xFFFF)
         setup(run.m)
         redrawMap(run.m, NONE)
@@ -223,7 +273,10 @@ class RaceEndToEndTest {
             if (input.keys != 0) f.post(GameAction.Direction(input.keys, false))
         }
 
-        /** To the frame that ends the race; what is held then stays so, and is returned. */
+        /**
+         * To the frame that ends the race, the player's crash or [RACE_FRAME_LIMIT]: [Flow.assertWon] tells which. What is
+         * held then stays so, and is returned.
+         */
         fun drive(): Input {
             while (true) {
                 val frame = ds.u16(RACE_FRAMES)
@@ -235,7 +288,7 @@ class RaceEndToEndTest {
                 give(input)
                 f.tick(7)
                 assertEquals(frame + 1, ds.u16(RACE_FRAMES), "7 ticks a frame")
-                if (ds.u16(RACE_OVER) != 0) return input
+                if (ds.u16(RACE_OVER) != 0 || f.crashed || frame + 1 >= RACE_FRAME_LIMIT) return input
                 check(input, stateBefore, "frame ${frame + 1}")
                 input.mouse?.let { (dx, _) ->
                     // In a turn the chariot also slides (D2E0), and one beside it stands in the way (B84E, B886).
@@ -312,6 +365,9 @@ class RaceEndToEndTest {
 
     // ------------------------------------------------------------------ 2
 
+    /** The skill base is low enough for a win to show: 0.CSV has it at its limit. */
+    private fun moneyFlow() = flow(200) { it.ds.w8(RACE_SKILL_BASE, 80) }
+
     /** A heavy chariot, 20 talents bet and a bribe; the gallery cut by a click; [Driver] on the track up to the last frame. */
     private fun Flow.raceForMoney(): Pair<Driver, Input> {
         openItalia()
@@ -361,21 +417,18 @@ class RaceEndToEndTest {
 
     @Test
     fun italiaHoldGamesBetSkulduggeryWinAndParadeReturn() {
-        val f = flow(200) ?: return
+        val f = moneyFlow() ?: return
         val ds = f.ds
         val before = listOf(GAMES_HELD, CAREER_RACES, CAREER_RACES_WON).map(ds::u16)
         val bets = f.dword(CAREER_BETS)
         val prestige = f.s.prestige
         val popularity = f.s.popularity
-        val skill = ds.u8(RACE_SKILL_BASE)
         assertEquals(4, ds.u8(T_ODDS + 2))
 
         val (d, held) = f.raceForMoney()
+        f.assertWon()
         println("race won in ${ds.u16(RACE_FRAMES)} frames; ${d.proven}; moved ${d.moved}, recentred ${d.recentred}")
         assertTrue(ds.u16(RACE_FRAMES) > 100)
-        assertEquals(3, ds.raceLap(3))
-        assertEquals(ds.u16(RACE_FRAMES), ds.raceFin(3))
-        assertTrue((0..2).all { ds.raceFin(it) > ds.raceFin(3) }, "first")
         for (input in Input.entries) assertTrue((d.proven[input] ?: 0) >= 5, "$input gave ${d.proven[input]} orders")
         assertTrue(d.moved >= 40, "steered by mouse: ${d.moved}")
         assertTrue(d.recentred >= 2, "past the edge: ${d.recentred}")
@@ -393,7 +446,7 @@ class RaceEndToEndTest {
         assertEquals(before.map { it + 1 }, listOf(GAMES_HELD, CAREER_RACES, CAREER_RACES_WON).map(ds::u16))
         assertEquals(listOf(prestige + 10, popularity + 1), listOf(f.s.prestige, f.s.popularity))
         assertEquals(3, ds.u8(T_ODDS + 2))
-        assertEquals((skill + 8 - 3).coerceIn(75, 95), ds.u8(RACE_SKILL_BASE), "difficulty 0")
+        assertEquals(80 + 8 - 3, ds.u8(RACE_SKILL_BASE), "first place, difficulty 0")
         assertEquals(f.s.turn, ds.u16(LAST_RACE))
 
         // Italia as it is when opened anew, with the new treasury.
@@ -412,7 +465,8 @@ class RaceEndToEndTest {
     /** Whipped into the first turn; Esc, and only Esc, cuts the medics (Q-GALLERY-04, `ov4:D875`). */
     @Test
     fun italiaHoldGamesCrashMedicsEscCutAndFailReturn() {
-        val f = flow(200) ?: return
+        // Unrest everywhere, so that whichever province gets calmer shows it.
+        val f = flow(200) { m -> repeat(GameState.PROVINCE_COUNT) { GameState(m.ds).setUnrest(it, 50) } } ?: return
         val ds = f.ds
         val odds = ds.u8(T_ODDS)
         val skill = ds.u8(RACE_SKILL_BASE)
@@ -430,9 +484,12 @@ class RaceEndToEndTest {
         f.toTrack()
 
         f.post(GameAction.Direction(8, true))
-        f.until("wreck", 20_000) { ds.u16(RACE_OVER) != 0 }
-        assertEquals(5, ds.raceState(3))
-        assertEquals(0xFFFF, ds.raceFin(3))
+        var ticks = 0
+        while (ds.u16(RACE_OVER) == 0 && ticks++ < 7 * WRECK_FRAME_LIMIT) f.tick()
+        val wrecked = ds.u16(RACE_OVER) != 0 && ds.raceState(3) == DOWN && ds.raceFin(3) == 0xFFFF
+        assertTrue(wrecked, f.unexpected("MISSING CRASH: the race did not end with the player's wreck"))
+        val first = f.first()
+        println("wreck after ${ds.u16(RACE_FRAMES)} frames; first in the results: $first")
         // The medics' first frame is drawn on this tick.
         val start = f.m.ticks
         val depth = f.depth
@@ -471,11 +528,9 @@ class RaceEndToEndTest {
         assertEquals(listOf(odds + 1, skill), listOf(ds.u8(T_ODDS), ds.u8(RACE_SKILL_BASE)))
         assertEquals(listOf(195, prestige), listOf(f.s.treasury, f.s.prestige))
         assertEquals(listOf(races + 1, won, f.s.turn), listOf(ds.u16(CAREER_RACES), ds.u16(CAREER_RACES_WON), ds.u16(LAST_RACE)))
-        // The winner's province is calmer.
-        val calmer = unrest.indices.filter { f.s.unrest(it) != unrest[it] }
-        assertEquals(1, calmer.size, "$calmer")
-        assertTrue(calmer.single() in (0..2).map(ds::raceProv))
-        assertEquals(maxOf(unrest[calmer.single()] - 10, 1), f.s.unrest(calmer.single()))
+        // The province of the first is calmer, and no other; none is when that is the player, wreck or not (CBB4..CBDC).
+        val calmer = if (first == 3) null else ds.raceProv(first)
+        assertEquals(unrest.mapIndexed { i, u -> if (i == calmer) 40 else u }, unrest.indices.map(f.s::unrest), "first $first, province $calmer")
 
         f.post(GameAction.PointerMove(300, 20))
         f.tick()
@@ -526,14 +581,13 @@ class RaceEndToEndTest {
 
         val d = Driver(f, useMouse = false)
         val held = d.drive()
+        f.assertWon()
         println("no mouse: ${ds.u16(RACE_FRAMES)} frames; ${d.proven}")
         for (input in Input.entries.filter { it.keys != 0 }) assertTrue((d.proven[input] ?: 0) >= 5, "$input gave ${d.proven[input]} orders")
         assertTrue(f.log.none { it.second is GameAction.PointerDelta || it.second is GameAction.PointerMove || it.second is GameAction.PointerButton })
         f.tick(7)
         d.release(held)
         f.tick(10)
-        assertEquals(3, ds.raceLap(3))
-        assertTrue((0..2).all { ds.raceFin(it) > ds.raceFin(3) }, "first")
         f.m.assertBox(f.message(MSG_PLACES))
         f.act(enter)
         assertEquals(2, f.song)
@@ -547,32 +601,30 @@ class RaceEndToEndTest {
 
     // ------------------------------------------------------------------ 5
 
-    /** The second run has no [Driver]: it gets the first one's actions, by tick. */
+    /** The second run has no [Driver]: it gets the first one's actions, by tick. Compared before the race's result matters. */
     @Test
     fun chariotRaceDeterministicAcrossIdenticalActionLogs() {
-        val a = flow(200) ?: return
-        val (d, held) = a.raceForMoney()
-        val onTrack = a.m.ticks
-        val dsOnTrack = a.ds.bytes.copyOf()
-        val screenOnTrack = a.screen()
-        a.throughTheWin(d, held)
-        assertTrue(a.log.size > 500, "${a.log.size} actions")
-
-        val b = assertNotNull(flow(200))
+        val a = moneyFlow() ?: return
+        val b = assertNotNull(moneyFlow())
         assertEquals(a.contexts.first(), b.contexts.first(), "both start on one tick")
         var next = 0
-        while (b.m.ticks < a.m.ticks) {
-            while (next < a.log.size && a.log[next].first == b.m.ticks) b.post(a.log[next++].second)
-            b.tick()
-            if (b.m.ticks == onTrack) {
-                assertContentEquals(dsOnTrack, b.ds.bytes, "DS at the finish")
-                assertContentEquals(screenOnTrack, b.screen(), "screen at the finish")
+        fun compare(where: String) {
+            while (b.m.ticks < a.m.ticks) {
+                while (next < a.log.size && a.log[next].first == b.m.ticks) b.post(a.log[next++].second)
+                b.tick()
             }
+            assertEquals(a.log.size, next, "actions, $where")
+            assertContentEquals(a.ds.bytes, b.ds.bytes, "the runs differ: DS $where")
+            assertContentEquals(a.screen(), b.screen(), "the runs differ: screen $where")
+            assertEquals(listOf(a.contexts, a.songs, a.relative), listOf(b.contexts, b.songs, b.relative), "the runs differ, $where")
         }
-        assertEquals(a.log.size, next)
-        assertContentEquals(a.ds.bytes, b.ds.bytes, "DS")
-        assertContentEquals(a.screen(), b.screen(), "screen")
-        assertEquals(listOf(a.contexts, a.songs, a.relative), listOf(b.contexts, b.songs, b.relative))
+
+        val (d, held) = a.raceForMoney()
+        compare("at the race's end")
+        a.assertWon()
+        a.throughTheWin(d, held)
+        assertTrue(a.log.size > 500, "${a.log.size} actions")
+        compare("in Italia")
     }
 
     // ------------------------------------------------------------------ 6

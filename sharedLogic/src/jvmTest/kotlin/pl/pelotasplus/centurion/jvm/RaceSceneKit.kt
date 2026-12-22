@@ -55,6 +55,13 @@ internal class RaceCanvas(val ds: DsImage, val gfx: Gfx, val assets: RaceAssets)
     fun words(at: Int, vararg v: Int) = v.forEachIndexed { i, w -> ds.w16(at + 2 * i, w) }
 }
 
+/** A machine on a captured [ds], with its mouse, on its way into the preparation. */
+internal fun prepMachine(ready: LoadResult.Ready, ds: DsImage) =
+    GameMachine(ds, GameAssets.boot(ready), strategic = GameAssets.strategic(ready)).also {
+        it.context = InputContext.StrategicMap
+        it.mouse.hostMove(ds.s16(MouseDriver.POS_X), ds.s16(MouseDriver.POS_Y))
+    }
+
 /** A live gallery or parade. */
 internal class GalleryScene(m: GameMachine, music: SceneMusic) : LiveScene(m, music) {
     val assets: GalleryAssets = loadGallery(m)
