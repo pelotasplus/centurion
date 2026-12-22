@@ -1,22 +1,16 @@
 package pl.pelotasplus.centurion.jvm
 
-import pl.pelotasplus.centurion.boot.GameAssets
-import pl.pelotasplus.centurion.data.GameDataLoader
-import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
-import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.input.SoftwareCursor
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.MainStartup
-import pl.pelotasplus.centurion.race.GalleryAssets
 import pl.pelotasplus.centurion.race.RACE_BRAZIER
 import pl.pelotasplus.centurion.race.RACE_GALLERY_LOADED
 import pl.pelotasplus.centurion.race.drawGalleryFrame
 import pl.pelotasplus.centurion.race.drawParadePhase1Frame
 import pl.pelotasplus.centurion.race.drawParadePhase2Frame
-import pl.pelotasplus.centurion.race.loadGallery
 import pl.pelotasplus.centurion.race.runGallery
 import pl.pelotasplus.centurion.race.runParade
 import pl.pelotasplus.centurion.race.setRaceType
@@ -26,7 +20,6 @@ import pl.pelotasplus.centurion.state.OvlDgroup
 import pl.pelotasplus.centurion.state.Rng
 import pl.pelotasplus.centurion.strategic.CLIP_RECT
 import pl.pelotasplus.centurion.strategic.GameHooks
-import pl.pelotasplus.centurion.strategic.strategic
 import pl.pelotasplus.centurion.strategic.victory
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
@@ -38,29 +31,13 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
-/** `ov4:BE10` the gallery entrance and `ov4:BF6A` the parades: cadence, cuts, music, cancellation, pixels. */
+/** `ov4:BE10` the gallery entrance and `ov4:BF6A` the parades: cadence, cuts, music, cancellation, frames. DOS pictures: [RaceGoldenTest]. */
 class GalleryParadeTest {
-    private class Scene(m: GameMachine, music: SceneMusic) : LiveScene(m, music) {
-        val assets: GalleryAssets = loadGallery(m)
-    }
-
-    private fun ready(): LoadResult.Ready? {
-        val dir = TestData.dataDirOrSkip() ?: return null
-        return assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir)))
-    }
-
-    private fun scene(ready: LoadResult.Ready, ds: DsImage): Scene {
-        val music = SceneMusic()
-        val m = GameMachine(ds, GameAssets.boot(ready), music, GameAssets.strategic(ready))
-        m.context = InputContext.StrategicMap
-        return Scene(m, music)
-    }
-
     /** OVL0 state with the map song on, the pointer hidden as both callers leave it, and seed 0/0. */
-    private fun fresh(brazier: Int = 0): Scene? {
-        val ready = ready() ?: return null
+    private fun fresh(brazier: Int = 0): GalleryScene? {
+        val ready = readyOrSkip() ?: return null
         val ds = OvlDgroup.load(ready.files.getValue("OVL0.OVL")).also { MainStartup.apply(it, BootOptions(biosTicks = 0)) }
-        return scene(ready, ds).apply {
+        return galleryScene(ready, ds).apply {
             m.cursor.setSprite(m.assets.init[0], 0)
             m.cursor.show()
             m.cursor.hide()
@@ -71,26 +48,10 @@ class GalleryParadeTest {
         }
     }
 
-    private fun rngAfter(steps: Int, from: Pair<Int, Int> = 0 to 0): Pair<Int, Int> =
-        Rng(DsImage()).apply { seed(from.first, from.second); repeat(steps) { next(1) } }.state()
-
     private val space = GameAction.Char(' '.code)
     private fun button(down: Boolean) = GameAction.PointerButton(1, down)
-    private val Scene.song get() = m.ds.u8(GameMachine.CURRENT_SONG_DS)
-    private val Scene.brazier get() = m.ds.u16(RACE_BRAZIER)
-
-    /** The back buffer after [frames] drawn over a fresh picture, on a machine of its own. */
-    private fun Scene.render(frames: GameMachine.() -> Unit): ByteArray {
-        val c = GameMachine(DsImage(m.ds.bytes.copyOf()), m.assets, strategic = m.strategic)
-        c.gfx.targetBack()
-        c.ds.w16(0x9AFA, 0)
-        c.gfx.fill(0, 0, 319, 199)
-        c.gfx.sprite(assets.gallery1, 0, 0)
-        c.frames()
-        return c.display.back.pixels
-    }
-
-    private fun Scene.assertScreen(expected: ByteArray, label: String) {
+    private val GalleryScene.song get() = m.ds.u8(GameMachine.CURRENT_SONG_DS)
+    private fun GalleryScene.assertScreen(expected: ByteArray, label: String) {
         val got = m.display.screen.pixels
         val bad = got.indices.filter { got[it] != expected[it] }
         assertTrue(bad.isEmpty(), "$label: ${bad.size} of 64000 differ, first at ${bad.firstOrNull()?.let { it % 320 to it / 320 }}")
@@ -311,8 +272,21 @@ class GalleryParadeTest {
         }
     }
 
+    /** `C09D..C0BD`: `RACE2` 20 (`118h / 14`) over the last chariot, in the victory only. No DOS picture has it on screen yet. */
+    @Test
+    fun theVictorStandsInTheLastChariotOfTheVictoryOnly() {
+        val s = fresh() ?: return
+        val xs = intArrayOf(20, 110, 200)
+        fun frame(mode: Int, victor: Boolean) = s.render {
+            drawParadePhase1Frame(gfx, s.assets, mode, 0, 3, 2, IntArray(3), xs, IntArray(3), BooleanArray(3) { true })
+            if (victor) gfx.sprite(s.assets.race2[20], 200 + 0x32, 0x8E)
+        }
+        assertContentEquals(frame(0, victor = true), frame(1, victor = false))
+        assertFalse(frame(0, victor = false).contentEquals(frame(1, victor = false)))
+    }
+
     /** The last frames up to [f] of phase 1; a chariot is drawn through the frame that takes it to -5Ah or less. */
-    private fun GameMachine.phase1(s: Scene, mode: Int, brazier0: Int, f: Int, p: Int, body: IntArray, start: IntArray) {
+    private fun GameMachine.phase1(s: GalleryScene, mode: Int, brazier0: Int, f: Int, p: Int, body: IntArray, start: IntArray) {
         for (g in maxOf(1, f - 4)..f) {
             val alive = BooleanArray(start.size) { start[it] - 6 * (g - 1) > -0x5A }
             drawParadePhase1Frame(
@@ -324,30 +298,7 @@ class GalleryParadeTest {
 
     // ------------------------------------------------------------------ captures
 
-    private fun inverse(a: Int): Int = (1..0xFFFF step 2).first { (it * a) and 0xFFFF == 1 }
-
-    /** The RNG state [steps] draws before [state] (both LCGs of `017f:076B` run backwards). */
-    private fun rngBefore(steps: Int, state: Pair<Int, Int>): Pair<Int, Int> {
-        val ia = inverse(0x7ABD); val ib = inverse(0x1B0F)
-        var (a, b) = state
-        repeat(steps) { a = ((a - 0x1B0F) * ia) and 0xFFFF; b = ((b - 0x7ABD) * ib) and 0xFFFF }
-        assertEquals(state, rngAfter(steps, a to b))
-        return a to b
-    }
-
     private fun captured(re: File, path: String) = DsImage(File(re, "captures/$path.bin").readBytes())
-    private fun vga(re: File, path: String) = File(re, "captures/$path-vga.bin").readBytes().also { assertEquals(64000, it.size) }
-
-    /** A scene on [dump]'s DS put back to its entry: [draws] RNG steps and [frames] brazier steps earlier, no song, its mouse. */
-    private fun rewound(ready: LoadResult.Ready, dump: DsImage, frames: Int, draws: Int) =
-        scene(ready, DsImage(dump.bytes.copyOf())).apply {
-            val (a, b) = rngBefore(draws, dump.u16(0xC8) to dump.u16(0xCA))
-            m.rng.seed(a, b)
-            m.ds.w16(RACE_BRAZIER, (dump.u16(RACE_BRAZIER) - frames).mod(5))
-            m.mouse.hostMove(dump.s16(MouseDriver.POS_X), dump.s16(MouseDriver.POS_Y))
-            m.stopSong()
-            music.events.clear()
-        }
 
     /**
      * `captures/slice69`: `{key,mouse}-before.bin` at the parade's first frame, `-hit.bin` where the cut is seen.
@@ -356,7 +307,7 @@ class GalleryParadeTest {
     @Test
     fun Q_GALLERY_03_slice69VictoryParadePhase1KeyAndMouseCut() {
         val re = TestData.reDirOrSkip() ?: return
-        val ready = ready() ?: return
+        val ready = readyOrSkip() ?: return
         val bp = 0xCBCE
         for ((tag, frames, endX) in listOf(Triple("key", 12, 1114), Triple("mouse", 15, 1096))) {
             val before = captured(re, "slice69/$tag-before")
@@ -364,7 +315,7 @@ class GalleryParadeTest {
             val body = IntArray(10) { before.u8(bp - 0x14 + it) }
             val start = IntArray(10) { before.s16(bp - 0x28 + 2 * it) }
             assertEquals(listOf(1186, endX), listOf(start[9], hit.s16(bp - 0x28 + 18)))
-            val s = rewound(ready, before, frames = 0, draws = 10)
+            val s = rewoundGallery(ready, before, frames = 0, draws = 10)
             val rolls = Rng(DsImage()).apply { s.m.rng.state().let { (a, b) -> seed(a, b) } }
             assertEquals(List(10) { rolls.next(3) }.dropLast(1) + 0, body.toList(), "$tag: rolled bodies, the tenth zeroed")
             s.start { runParade(s.m, s.assets, 1) }
@@ -396,55 +347,6 @@ class GalleryParadeTest {
         }
     }
 
-    /** The original's video memory, from the scene run live up to the dumped frame. */
-    @Test
-    fun liveFramesEqualTheVgaDumps() {
-        val re = TestData.reDirOrSkip() ?: return
-        val ready = ready() ?: return
-
-        // slice18 race-gallop: ov4:BEBA, BP = CB96, x at [bp-4].
-        captured(re, "slice18/panels/race-gallop").let { d ->
-            val frames = (0x14B - d.s16(0xCB96 - 4)) / 6
-            assertEquals(5, frames)
-            val s = rewound(ready, d, frames, 0)
-            s.start { runGallery(s.m, s.assets) }
-            s.tickTo(7 * frames)
-            s.assertScreen(vga(re, "slice18/panels/race-gallop"), "race-gallop")
-        }
-
-        // Phase 1 at ov4:C0F1, phase 2 at ov4:C1B1 with [bp-2] frames finished; the player's x is the last of the xs.
-        class Dump(val path: String, val mode: Int, val bp: Int, val phase: Int)
-        for (c in listOf(
-            Dump("slice17/panels/race3-parade1", 0, 0xCB9C, 1), Dump("slice17/panels/race3-parade2", 0, 0xCB9C, 2),
-            Dump("slice18/panels/victory-parade1", 1, 0xCBCE, 1), Dump("slice18/panels/victory-parade2", 1, 0xCBCE, 2),
-        )) {
-            val d = captured(re, c.path)
-            assertEquals(c.mode, d.u8(c.bp + 4))
-            val p = d.s16(c.bp - 0x54)
-            val n = if (c.phase == 2) d.s8(c.bp - 2) else 0
-            val x0 = 0x14B + 0x5A * p + 0x2D
-            val frames = if (c.phase == 1) (x0 - d.s16(c.bp - 0x28 + 2 * p)) / 6 else (if (c.mode == 1) 189 else 99) + n + 1
-            assertTrue(frames > 5)
-            val s = rewound(ready, d, frames, n + 10 * c.mode)
-            s.start { runParade(s.m, s.assets, c.mode) }
-            s.tickTo(7 * frames)
-            s.assertScreen(vga(re, c.path), c.path)
-            assertEquals(rngAfter(c.phase - 1, d.u16(0xC8) to d.u16(0xCA)), s.m.rng.state(), "${c.path}: this frame's draw")
-        }
-    }
-
-    /** slice17 gallery: ov4:BF14, BP = CB96; how long it had pawed is not recorded, so the frame is drawn from DS. */
-    @Test
-    fun pawingFrameEqualsTheVgaDump() {
-        val re = TestData.reDirOrSkip() ?: return
-        val s = scene(ready() ?: return, captured(re, "slice17/panels/gallery"))
-        val x = s.m.ds.s16(0xCB96 - 4)
-        val legs = s.m.ds.s16(0xCB96 - 2)
-        val last = s.brazier + 4
-        val drawn = s.render { for (b in last - 4..last) drawGalleryFrame(gfx, s.assets, b % 5, x, legs, true) }
-        assertContentEquals(vga(re, "slice17/panels/gallery"), drawn)
-    }
-
     @Test
     fun drawHelpersOnlyRead() {
         val s = fresh(brazier = 3) ?: return
@@ -463,7 +365,7 @@ class GalleryParadeTest {
 
     // ------------------------------------------------------------------ cancellation
 
-    private fun Scene.assertCancelled(label: String) {
+    private fun GalleryScene.assertCancelled(label: String) {
         val depth = m.ds.u8(SoftwareCursor.DEPTH)
         assertFalse(done, label)
         cancel()

@@ -1,10 +1,6 @@
 package pl.pelotasplus.centurion.jvm
 
-import pl.pelotasplus.centurion.boot.GameAssets
-import pl.pelotasplus.centurion.data.GameDataLoader
-import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.machine.Display
-import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.picture.PaletteTables
 import pl.pelotasplus.centurion.picture.Picture
 import pl.pelotasplus.centurion.race.DUST_CLIP_MASK
@@ -15,17 +11,10 @@ import pl.pelotasplus.centurion.race.F_LAPS
 import pl.pelotasplus.centurion.race.F_SPD
 import pl.pelotasplus.centurion.race.GalleryAssets
 import pl.pelotasplus.centurion.race.MedicsFrameSnapshot
-import pl.pelotasplus.centurion.race.NODE_CHILD
-import pl.pelotasplus.centurion.race.NODE_FRAME
-import pl.pelotasplus.centurion.race.NODE_FRAMES
-import pl.pelotasplus.centurion.race.NODE_NEXT
-import pl.pelotasplus.centurion.race.NODE_VISIBLE
 import pl.pelotasplus.centurion.race.RACE_COLORS
-import pl.pelotasplus.centurion.race.RACE_FRAMES
 import pl.pelotasplus.centurion.race.RACE_FULL_RECT
 import pl.pelotasplus.centurion.race.RACE_LEAD
 import pl.pelotasplus.centurion.race.RACE_PANEL_LETTERS
-import pl.pelotasplus.centurion.race.RACE_TREES
 import pl.pelotasplus.centurion.race.RACE_VIEW_RECT
 import pl.pelotasplus.centurion.race.RaceAssets
 import pl.pelotasplus.centurion.race.RaceRenderer
@@ -33,7 +22,6 @@ import pl.pelotasplus.centurion.race.RaceSim
 import pl.pelotasplus.centurion.race.TrackFrameResult
 import pl.pelotasplus.centurion.race.TrackTable
 import pl.pelotasplus.centurion.race.TreeDrawSprite
-import pl.pelotasplus.centurion.race.buildTrackTable
 import pl.pelotasplus.centurion.race.setRaceAct
 import pl.pelotasplus.centurion.race.setRaceCdmg
 import pl.pelotasplus.centurion.race.setRaceHorse
@@ -49,18 +37,16 @@ import pl.pelotasplus.centurion.strategic.CLIP_RECT
 import pl.pelotasplus.centurion.strategic.FILL_COLOUR
 import pl.pelotasplus.centurion.strategic.PANEL_COLOUR
 import pl.pelotasplus.centurion.strategic.TEXT_COLOUR
-import pl.pelotasplus.centurion.strategic.strategic
 import pl.pelotasplus.centurion.text.FontLoader
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 import kotlin.test.assertSame
 
 /**
- * [RaceRenderer]: vectors worked out from the listing on made-up pictures, and frames of the game against DOS video
- * memory. Every draw call goes through [Scene.draws], which allows it to change nothing in DS but the bytes named there.
+ * [RaceRenderer]: vectors worked out from the listing on made-up pictures; [RaceGoldenTest] compares its frames with DOS
+ * video memory. Every draw call goes through [RaceCanvas.draws], which allows it to change nothing in DS but the bytes
+ * named there.
  */
 class RaceRendererTest {
     // ------------------------------------------------------------------ made-up race
@@ -71,31 +57,10 @@ class RaceRendererTest {
     /** Two pixels: the key, then [n] by table 2. */
     private fun keyed(n: Int) = Picture(2, 1, 0, 0, key = 9, tableIndex = 2, pixels = byteArrayOf(9, n.toByte()), usesPaletteTable = true)
 
-    /**
-     * Changing the colour is part of drawing: `DS:9AFA`, a word (`ov4:B1A2`, `B2E8`, `B3FE`, `C5D2`, `D408`, `D4A2`, `D4F4`,
-     * `DA3B`). The static screen also sets the text colour, `DS:9B69` (`C66E`).
-     */
-    private val colour = setOf(FILL_COLOUR, FILL_COLOUR + 1)
-
-    private inner class Scene(val ds: DsImage, val gfx: Gfx, val assets: RaceAssets) {
-        val screen get() = gfx.display.screen
-        val back get() = gfx.display.back
-
-        /** Runs [draw]; of all 64 KiB of DS only [scratch] may differ after it. */
-        fun draws(scratch: Set<Int> = colour, draw: RaceRenderer.() -> Unit) {
-            val before = ds.bytes.copyOf()
-            RaceRenderer.draw()
-            assertEquals(emptyList(), before.indices.filter { before[it] != ds.bytes[it] && it !in scratch }.map { "%04X".format(it) }, "DS")
-        }
-
-        fun clip(rect: Int) = ds.bytes.copyInto(ds.bytes, CLIP_RECT, rect, rect + 8)
-        fun words(at: Int, vararg v: Int) = v.forEachIndexed { i, w -> ds.w16(at + 2 * i, w) }
-    }
-
     /** Font 0's letters are 3 rows of colour, font 1's a single pixel; both 1 wide at the left. */
-    private fun scene(): Scene {
+    private fun scene(): RaceCanvas {
         val ds = DsImage()
-        val s = Scene(
+        val s = RaceCanvas(
             ds, Gfx(ds, Display(), tables),
             RaceAssets(
                 raw(320, 61, 0x30), GalleryAssets(raw(1, 1, 0), raw(1, 1, 0), emptyList()),
@@ -244,12 +209,12 @@ class RaceRendererTest {
 
     // ------------------------------------------------------------------ the panel
 
-    private fun panel(drawAll: Boolean = true, set: DsImage.() -> Unit): Scene = scene().also { s ->
+    private fun panel(drawAll: Boolean = true, set: DsImage.() -> Unit): RaceCanvas = scene().also { s ->
         s.ds.set()
         s.draws { drawPanel(s.gfx, s.assets, drawAll) }
     }
 
-    private fun Scene.bar(y: Int, xs: IntRange, mark: Int? = null): Map<Int, IntRange> =
+    private fun RaceCanvas.bar(y: Int, xs: IntRange, mark: Int? = null): Map<Int, IntRange> =
         xs.groupBy { screen.get(it, y) }.filterKeys { it != mark }.mapValues { (_, v) -> v.min()..v.max() }
 
     /** `ov4:D400..D44B`: `6Eh * SPD / 82h`; the 7 covers the last column of the 2. */
@@ -338,7 +303,7 @@ class RaceRendererTest {
     fun staticScreen() {
         val s = scene()
         s.back.clear(0x22)
-        s.draws(colour + setOf(TEXT_COLOUR, TEXT_COLOUR + 1)) { drawStaticRaceScreen(s.gfx, s.assets) } // C66E writes a word
+        s.draws(RACE_DRAW_COLOUR + setOf(TEXT_COLOUR, TEXT_COLOUR + 1)) { drawStaticRaceScreen(s.gfx, s.assets) } // C66E writes a word
         val fb = s.screen
         assertEquals(listOf(0x30, 0x11, 0x11), listOf(fb.get(0, 60), fb.get(0, 61), fb.get(319, 199)))
         // 017f:3134 in 0, its frame, and the frames of the three boxes with DS:6346 inside.
@@ -396,107 +361,5 @@ class RaceRendererTest {
         s.clip(RACE_FULL_RECT) // RaceSim.medicsEnd
         s.draws { presentTrack(s.gfx, track) }
         assertEquals(listOf(0x11, 0xDD, 0x0F), listOf(s.screen.get(50, 100), s.screen.get(82, 100), s.screen.get(0x78, 0x18)))
-    }
-
-    // ------------------------------------------------------------------ DOS video memory
-
-    private fun ready(): LoadResult.Ready? {
-        val dir = TestData.dataDirOrSkip() ?: return null
-        return assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir)))
-    }
-
-    private fun vga(path: String): ByteArray? =
-        TestData.reDirOrSkip()?.let { File(it, "captures/$path").readBytes() }?.also { assertEquals(64000, it.size, path) }
-
-    /** A race on [ds] with the game's pictures, loaded on a copy: loading resets the sprite trees. */
-    private fun real(ready: LoadResult.Ready, ds: DsImage): Pair<Scene, RaceSim> {
-        val loader = GameMachine(DsImage(ds.bytes.copyOf()), GameAssets.boot(ready), strategic = GameAssets.strategic(ready))
-        val assets = RaceAssets.load(loader)
-        val m = GameMachine(ds, GameAssets.boot(ready))
-        return Scene(ds, m.gfx, assets) to RaceSim(ds, m.rng, m.mouse, m.keyboard)
-    }
-
-    private fun different(got: Framebuffer, want: ByteArray, rows: IntRange = 0..199): List<Pair<Int, Int>> =
-        rows.flatMap { y -> (0..319).filter { got.pixels[y * 320 + it] != want[y * 320 + it] }.map { it to y } }
-
-    /**
-     * The video memory at `ov4:D144`, after the panel. The state is from `B1D1` of the same frame, so [RaceSim.stepTrack]
-     * makes the frame that is drawn. What stood before it is drawn first: the static screen, the bars and laps of the
-     * frames before, and the finish line.
-     */
-    @Test
-    fun raceFramesMatchVideoMemory() {
-        for (name in listOf("slice16/panels/race", "slice17/panels/race-wreck", "slice17/panels/race-finish")) {
-            val before = capture("$name-before.bin") ?: return
-            val after = capture(if (name.endsWith("race")) "$name-after.bin" else "$name.bin") ?: return
-            val want = vga("$name-vga.bin") ?: return
-            val ready = ready() ?: return
-            val (s, sim) = real(ready, before)
-            val ds = s.ds
-            val now = ds.bytes.copyOf()
-
-            // The player still up, so that the bars are drawn; on the ground they stay as they were.
-            ds.setRaceState(3, 0)
-            val lead = ds.s8(RACE_LEAD)
-            ds.w8(RACE_LEAD, 0xFF)
-            s.draws(colour + setOf(TEXT_COLOUR, TEXT_COLOUR + 1)) { drawStaticRaceScreen(s.gfx, s.assets) }
-            for (lap in 0..lead) {
-                ds.w8(RACE_LEAD, lap)
-                s.draws { drawPanel(s.gfx, s.assets, drawAll = true) }
-            }
-            now.copyInto(ds.bytes)
-            if (lead >= 2) s.draws { drawTrackBack(s.gfx, s.assets, TrackFrameResult(emptyList(), true, emptyList())) }
-
-            val track = buildTrackTable(DsImage(now.copyOf()))
-            ds.w16(RACE_FRAMES, ds.u16(RACE_FRAMES) - 1) // B19E has counted it
-            val drawn = sim.stepTrack()
-            sim.stepHorseRegen()
-            s.draws { drawTrackFrame(s.gfx, s.assets, track, drawn) }
-            s.draws { drawPanel(s.gfx, s.assets, drawAll = false) }
-            sim.updatePanelStackWord()
-            assertEquals(emptyList(), different(s.screen, want), name)
-            println("$name: 64,000/64,000 indices equal")
-            assertEquals(emptyList(), ds.differences(after, (0xAA70..0xAAC6) + (0x8000..0x88FF) + (0xC2BE..0xC2FF) + (0xC30A..0xC350)), "$name: state")
-        }
-    }
-
-    /** The view at `ov4:D947`, `D89A` and `D9F2`; [frames] of the scene lead to it, all after the state was saved but the trees. */
-    @Test
-    fun medicsFramesMatchVideoMemory() {
-        for ((name, phase, step) in listOf(Triple("slice18/panels/race-runin", 1, 4), Triple("slice17/panels/medics", 2, 0), Triple("slice17/panels/medics22", 2, 0x16), Triple("slice18/panels/race-leave", 3, 3))) {
-            val ds = capture("$name.bin") ?: return
-            val want = vga("$name-vga.bin") ?: return
-            val ready = ready() ?: return
-            val (s, sim) = real(ready, ds)
-            val saved = ds.bytes.copyOf()
-            if (phase == 1) ds.rewindTree(ds.u16(RACE_TREES + 6), step + 1)
-            val state = sim.medicsInit(0)
-            // In phase 3 steps count from 1 (D97F).
-            var n = if (phase == 3) 1 else 0
-            while (true) {
-                val at = state.phase
-                val snap = sim.stepMedicsFrame(state)
-                if (at < phase) continue
-                if (n++ < step) continue
-                s.draws { drawMedicsFrame(s.gfx, s.assets, snap) }
-                break
-            }
-            s.draws(emptySet()) { presentView(s.gfx) }
-            assertEquals(emptyList(), different(s.screen, want, 61..170), name)
-            println("$name: 35,200/35,200 view indices equal")
-            if (phase == 1) assertEquals(emptyList(), ds.differences(DsImage(saved), 0x8000..0x83FF), "$name: trees")
-        }
-    }
-
-    /** Takes back [steps] of the visible nodes; each step is a frame (`ov4:BD64..BD7E`). */
-    private fun DsImage.rewindTree(first: Int, steps: Int) {
-        var p = first
-        while (p != 0) {
-            if (u16(p + NODE_VISIBLE) != 0) {
-                w8(p + NODE_FRAME, (u8(p + NODE_FRAME) - steps).mod(u8(p + NODE_FRAMES)))
-                rewindTree(u16(p + NODE_CHILD), steps)
-            }
-            p = u16(p + NODE_NEXT)
-        }
     }
 }

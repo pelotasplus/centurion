@@ -59,7 +59,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** `ov4:C2DE..C9B5`, `CDCE`, `DA5A`: the live [racePrep], driven by input only, against captures, goldens and listing. */
+/** `ov4:C2DE..C9B5`, `CDCE`, `DA5A`: the live [racePrep], driven by input only, against captures, shots and listing. Goldens: [RaceGoldenTest]. */
 class RacePrepParityTest {
     private fun ready(): LoadResult.Ready? {
         val dir = TestData.dataDirOrSkip() ?: return null
@@ -390,33 +390,6 @@ class RacePrepParityTest {
             p.finish()
             assertNotNull(p.track)
         }
-    }
-
-    @Test
-    fun screensMatchTheGoldens() {
-        val cards = capture("slice17/panels/race-cards.bin") ?: return
-        val anyway = capture("slice16/panels/race-anyway.bin") ?: return
-        val ready = ready() ?: return
-        fun start(ds: DsImage, treasury: Int) = machine(ready, ds).also { m ->
-            GameState(ds).treasury = treasury
-            m.display.dac.loadCmap(m.assets.cmap)
-            m.cursor.setSprite(m.assets.init[0], 0)
-            m.start {
-                m.cursor.push(false) // the dump has it shown
-                val a = RaceAssets.load(m)
-                racePrep(m, a, a.gallery) {}
-            }
-            m.moveTo(ds.s16(0x680), ds.s16(0x682))
-        }
-        val m = start(cards, GameState(cards).treasury)
-        m.checkGolden("race-cards")
-        m.char('m')
-        m.checkGolden("race-card-player")
-
-        val type = anyway.raceType(3)
-        val n = start(anyway, GameState(anyway).treasury + listOf(5, 10, 20)[type])
-        n.char("lmh"[type]); n.char('x'); n.char('r')
-        n.checkGolden("race-anyway")
     }
 
     /** The machine of a capture's `entry.bin`, in the preparation. */
