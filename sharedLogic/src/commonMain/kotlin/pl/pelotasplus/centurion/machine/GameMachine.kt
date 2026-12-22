@@ -56,13 +56,28 @@ class GameMachine(
      */
     var live: Boolean = false
         internal set(value) {
-            if (field && !value) {
-                events.removeAll { it is GameAction.PointerButton || it.isKeyPress }
-                keyboard.flush()
-                for (button in 0..2) mouse.hostButton(button, down = false)
-            }
+            if (field && !value) dropPresses()
             field = value
         }
+
+    /** How often [endHolds] was called. The host compares it after each tick. */
+    var holdsEnded: Int = 0
+        private set
+
+    /**
+     * Nothing pressed so far may count from here on, as when [live] goes off. Only the host knows what is still down (a
+     * key repeat looks like a press here), so it lets go of that after this tick.
+     */
+    internal fun endHolds() {
+        dropPresses()
+        holdsEnded++
+    }
+
+    private fun dropPresses() {
+        events.removeAll { it is GameAction.PointerButton || it.isKeyPress }
+        keyboard.flush()
+        for (button in 0..2) mouse.hostButton(button, down = false)
+    }
 
     /**
      * True only during the live race loop (Q-RACE-06); sets [live] too. While false, a posted `PointerDelta` is ignored;

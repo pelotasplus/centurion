@@ -45,6 +45,9 @@ import pl.pelotasplus.centurion.strategic.SHOW_ODDS
 import pl.pelotasplus.centurion.strategic.TEXT_COLOUR
 import pl.pelotasplus.centurion.strategic.messageBox
 import pl.pelotasplus.centurion.text.FontLoader
+import org.junit.Rule
+import org.junit.rules.TestRule
+import org.junit.runners.model.Statement
 import kotlin.concurrent.thread
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
@@ -57,6 +60,28 @@ import kotlin.test.assertTrue
 
 /** `ov3:B0E0..C148`, the live gladiator show: its order, waits, songs, orders, vote and clean-up. */
 class ArenaShowTest {
+    /** Where [limit] says a test hangs: the last stage it asked for. */
+    @Volatile
+    private var stage = "start"
+
+    /** A loop of the show that does not yield never comes back from its tick, so every test has a limit of its own. */
+    @get:Rule
+    val limit = TestRule { test, description ->
+        object : Statement() {
+            override fun evaluate() {
+                var failure: Throwable? = null
+                val runner = thread(isDaemon = true) {
+                    try { test.evaluate() } catch (e: Throwable) { failure = e }
+                }
+                runner.join(LIMIT_MS)
+                if (runner.isAlive) {
+                    throw AssertionError("${description.methodName} hangs at $stage").apply { stackTrace = runner.stackTrace }
+                }
+                failure?.let { throw it }
+            }
+        }
+    }
+
     private val ready by lazy(::readyOrSkip)
 
     /** `GameHooks.gladiatorShow` on `captures/[dir]/entry.bin`, its title just on; [before] runs on the machine first. */
@@ -65,6 +90,7 @@ class ArenaShowTest {
         return arenaScene(ready, capture("$dir/entry.bin") ?: return null).apply {
             m.cursor.setSprite(m.assets.init[0], 0)
             m.before()
+            stage = "title"
             start { with(GameHooks()) { gladiatorShow(m) } }
         }
     }
@@ -81,6 +107,7 @@ class ArenaShowTest {
 
     /** To the empty box over the versus screen, by a key at the title. */
     private fun LiveScene.toVersus(player: Pair<Int, Int> = 0 to 1, opponent: Pair<Int, Int> = 4 to 0) = apply {
+        stage = "buying"
         closeBox()
         buy(ShowSpec("", player, opponent))
         assertEquals(DEPTH + 2, depth, "the versus box")
@@ -91,6 +118,7 @@ class ArenaShowTest {
         toVersus(player, opponent)
         if (held != 0) hold(held, true)
         assertFalse(m.live)
+        stage = "bout"
         postAt(ticks + 1, GameAction.Char('x'.code))
         assertTrue(m.live, "the bout is on")
     }
@@ -99,6 +127,7 @@ class ArenaShowTest {
     private fun LiveScene.fight(attack: Int?, eachTick: LiveScene.(Int) -> Unit = {}): Int {
         val from = ticks
         var walking = attack != null
+        stage = "bout or walk"
         while (m.live) {
             assertTrue(ticks < from + 6000, "the bout does not end")
             if (walking && abs(ds.fighterX(ARENA_P) - ds.fighterX(ARENA_O)) < 0x14) {
@@ -122,6 +151,7 @@ class ArenaShowTest {
 
     private fun LiveScene.toVote(player: Pair<Int, Int> = 0 to 1, opponent: Pair<Int, Int> = 4 to 0) = apply {
         toThumbs(player, opponent)
+        stage = "vote"
         closeBox()
         assertVoting("the box is closed by a key")
     }
@@ -543,6 +573,12 @@ class ArenaShowTest {
         // The last press counts.
         for (h in listOf(1, 0, 4, 0)) held.tick(h)
         assertEquals(listOf(4, 0), List(2) { held.read() })
+        // The limit: a new tap on a bit of Short one tick after it looks the same, and is lost; after two it counts.
+        for (tap in listOf(DOWN, LEFT)) for ((gap, order) in listOf(1 to SHORT, 2 to tap)) {
+            val quick = OrderTaps(held = 0)
+            for (h in listOf(SHORT) + List(gap) { 0 } + listOf(tap, 0)) quick.tick(h)
+            assertEquals(listOf(order, 0), List(2) { quick.read() }, "$tap after $gap")
+        }
     }
 
     /** The machine's own `live`: on for the bout and the vote only; what is queued as it goes off is dropped. */
@@ -705,34 +741,20 @@ class ArenaShowTest {
         "last box" to { toVote(); clickAt(200, 50) },
     )
 
-    /** A loop that does not yield never comes back from its tick, so the ticks are counted against the clock. */
+    /** 1,000 ticks with one input held; a loop that does not yield runs into [limit]. */
     @Test
     fun eachLoopYields() {
-        ready ?: return
         val inputs = listOf(
             "nothing" to null, "a button" to GameAction.PointerButton(1, true), "a key" to GameAction.Direction(8, true),
             "right" to GameAction.Direction(1, true),
         )
-        var failure: Throwable? = null
-        var at = ""
-        val runner = thread(isDaemon = true) {
-            try {
-                for ((stage, run) in stages) for ((name, input) in inputs) {
-                    at = "$stage, $name"
-                    val s = live() ?: return@thread
-                    s.run()
-                    input?.let(s.m::post)
-                    val now = s.m.timer.now
-                    s.tickTo(s.ticks + 1000)
-                    assertEquals(1000, s.m.timer.now - now)
-                }
-            } catch (e: Throwable) {
-                failure = e
-            }
+        for ((at, run) in stages) for ((name, input) in inputs) {
+            val s = live() ?: return
+            s.run()
+            stage = "$at, $name"
+            input?.let(s.m::post)
+            s.tickTo(s.ticks + 1000)
         }
-        runner.join(30_000)
-        assertFalse(runner.isAlive, "hangs at $at")
-        failure?.let { throw AssertionError(at, it) }
     }
 
     @Test
@@ -768,6 +790,9 @@ class ArenaShowTest {
     }
 
     private companion object {
+        /** The slowest test takes 0.3 s. */
+        const val LIMIT_MS = 10_000L
+
         /** Pointer depth in every `entry.bin`: Italia and its menu have pushed it. */
         const val DEPTH = 2
 

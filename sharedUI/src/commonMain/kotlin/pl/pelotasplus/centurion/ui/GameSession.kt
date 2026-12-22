@@ -64,7 +64,10 @@ class GameSession(
     private val heldKeys = LinkedHashMap<Int, Int>()
     private val heldButtons = LinkedHashSet<Int>()
     private val heldDirections = LinkedHashSet<Int>()
-    /** Keys (raw scans) down when [live] went off: silent until let go, as their repeats would close the box after it. */
+    /**
+     * Keys (raw scans) down when [live] went off or at [GameMachine.endHolds]: silent until let go, as their repeats would
+     * close the box after the bout, or vote.
+     */
     private val spentKeys = HashSet<Int>()
 
     /** [GameMachine.relativePointer]; a test may set its own. */
@@ -81,6 +84,9 @@ class GameSession(
 
     /** [live] after the last tick. */
     private var wasLive = false
+
+    /** [GameMachine.holdsEnded] after the last tick. */
+    private var holdsEnded = machine.holdsEnded
 
     /**
      * From the first [live] until the context ends, the medics, result box and parade of the race included. Compose
@@ -104,18 +110,20 @@ class GameSession(
         frameVersion = machine.ticks
     }
 
+    /** Lets go of what is held when a context that steers ends, [live] goes off or the machine asks for it. */
     private fun checkContextExit() {
         val cur = machine.context
         val changed = cur != lastContext
         val nowLive = live
-        val liveOver = wasLive && !nowLive
-        if (liveOver) spentKeys += heldKeys.keys
-        if (liveOver || (changed && lastContext.rules.steering != Steering.Never)) {
+        val holdsOver = (wasLive && !nowLive) || machine.holdsEnded != holdsEnded
+        if (holdsOver) spentKeys += heldKeys.keys
+        if (holdsOver || (changed && lastContext.rules.steering != Steering.Never)) {
             releaseHeld()
             machine.clearPendingPointerDelta()
         }
         lastContext = cur
         wasLive = nowLive
+        holdsEnded = machine.holdsEnded
         actionStarted = cur.rules.steering == Steering.WhileLive && (nowLive || (actionStarted && !changed))
     }
 

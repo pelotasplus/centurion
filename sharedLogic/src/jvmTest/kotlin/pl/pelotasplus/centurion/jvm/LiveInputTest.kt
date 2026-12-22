@@ -45,6 +45,29 @@ class LiveInputTest {
         }
     }
 
+    /** What the host does with it: `ArenaInputTest.Q_ARENA_06_*`. */
+    @Test
+    fun endHoldsDropsWhatLiveOffDrops() {
+        for (live in listOf(false, true)) {
+            val m = machine()
+            m.live = live
+            m.post(GameAction.Direction(4, pressed = true))
+            m.post(GameAction.PointerButton(1, pressed = true))
+            repeat(2) { m.tick() }
+            for (a in listOf(GameAction.Direction(8, pressed = true), GameAction.Confirm, GameAction.PointerButton(2, pressed = true))) m.post(a)
+            assertEquals(0, m.holdsEnded, "not by live going on")
+            m.endHolds()
+            assertEquals(listOf(1, 0, 0), listOf(m.holdsEnded, m.keyboard.pending(), m.mouse.buttons))
+            assertTrue(m.inputIdle)
+            assertEquals(4 to live, m.ds.u8(0xA2) to m.live, "the host lets go of directions")
+            m.post(GameAction.Direction(8, pressed = true))
+            m.tick()
+            assertEquals(12, m.ds.u8(0xA2))
+            m.live = false
+            assertEquals(1, m.holdsEnded, "the host sees live go off by itself")
+        }
+    }
+
     @Test
     fun relativePointerSetsLive() {
         val m = machine()

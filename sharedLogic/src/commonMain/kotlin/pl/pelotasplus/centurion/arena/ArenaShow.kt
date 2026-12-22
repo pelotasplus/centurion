@@ -168,12 +168,14 @@ private suspend fun GameScheduler.judge(m: GameMachine, end: ShowEnd, assets: Sh
     ArenaRenderer.drawCrowd(m.gfx)
 }
 
-/** `ov3:BFF1..C073`: true for thumbs down. A direction held when the box closes does not count (Q-ARENA-06). */
+/** `ov3:BFF1..C073`: true for thumbs down. Nothing held when the box closes counts (Q-ARENA-06). */
 private suspend fun GameScheduler.askThumbs(m: GameMachine): Boolean {
     val ds = m.ds
     if (ds.u16(MouseDriver.PRESENT) != 0) m.cursor.show()
     messageBox(m, ds.cstr(THUMBS_TEXT))
+    m.endHolds()
     m.live = true
+    // The host's releases come from the next tick on.
     var stale = ds.u8(HELD)
     var before = stale
     var up = false
