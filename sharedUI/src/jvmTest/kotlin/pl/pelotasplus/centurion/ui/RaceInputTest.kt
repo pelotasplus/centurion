@@ -31,6 +31,7 @@ import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.input.SoftwareCursor
 import pl.pelotasplus.centurion.machine.BootOptions
+import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.nextTick
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.strategic.GameHooks
@@ -108,6 +109,7 @@ class RaceInputTest {
         val buttons get() = ds.u16(MouseDriver.BUTTONS)
         val held get() = ds.u8(0xA2)
         val depth get() = ds.u8(SoftwareCursor.DEPTH)
+        val song get() = ds.u8(GameMachine.CURRENT_SONG_DS)
         private val frames get() = ds.u16(0xC322)
 
         fun ticks(n: Int) {
@@ -425,10 +427,38 @@ class RaceInputTest {
         ticks(20)
         assertNull(s.outcome)
         mouse(100, down = 1, type = PointerEventType.Press)
-        ticks(8) // it looks once a frame
         mouse(100, type = PointerEventType.Release)
-        ticks(10)
+        ticks(15) // the rest of its frame and the next one
         assertNotNull(s.outcome, "a new click cuts it")
+    }
+
+    /** A tap is posted as a press and a release, so it is down for one tick: enough on any of a frame's seven. */
+    @Test
+    fun Q_INPUT_04_oneTouchTapEndsTheGalleryAndTheParade() {
+        val at = Offset(150f, 320f)
+        fun Host.tapOnce() { finger(1, at); finger(1, null); ticks(15) }
+        for (phase in 0..6) {
+            for (start in listOf(20, 350)) host { // the gallop, the pawing
+                ticks(2)
+                type('l', 'x', 'r', 'y')
+                ticks(start + phase)
+                assertEquals(2, song, "the gallery")
+                tapOnce()
+                assertEquals(3, song, "gallery, tick ${start + phase}: the race starts")
+            }
+            for (start in listOf(20, 750)) host { // the chariots pass, the player poses
+                toTrack()
+                aboutToWin()
+                var n = 0
+                while (s.relativePointer) { assertTrue(n++ < 30, "no finish"); ticks(1) }
+                type('x')
+                ticks(start + phase)
+                assertEquals(2, song, "the parade")
+                assertNull(s.outcome)
+                tapOnce()
+                assertNotNull(s.outcome, "parade, tick ${start + phase}")
+            }
+        }
     }
 
     /** Whipped with a NumLock 8 until the driver falls, and held on. */

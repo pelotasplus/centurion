@@ -125,10 +125,10 @@ class RaceEndToEndTest {
 
         fun act(a: GameAction) { post(a); tick(3) }
         fun type(keys: String) = keys.forEach { act(GameAction.Char(it.code)) }
-        fun click(x: Int, y: Int, hold: Int = 1) {
+        fun click(x: Int, y: Int) {
             post(GameAction.PointerMove(x, y))
             post(GameAction.PointerButton(1, true))
-            tick(hold)
+            tick()
             post(GameAction.PointerButton(1, false))
             tick(3)
         }
@@ -383,7 +383,7 @@ class RaceEndToEndTest {
         type("r") // with a bet there is no question
         assertEquals(listOf(2, 150), listOf(song, s.treasury))
         tick(50)
-        click(160, 150, hold = 7) // the gallery looks at the buttons once a frame
+        click(160, 150)
         post(GameAction.PointerMove(300, 20))
         toTrack()
         val d = Driver(this)
@@ -436,7 +436,8 @@ class RaceEndToEndTest {
         f.throughTheWin(d, held)
         assertEquals(listOf(false, true, false), f.relative.map { it.second })
         assertEquals(listOf(InputContext.StrategicMap, InputContext.ChariotRace, InputContext.StrategicMap), f.contexts.map { it.second })
-        assertEquals(listOf(2, SILENCE, 3, SILENCE, 2, SILENCE), f.songs.drop(1).map { it.second })
+        // The tap is up again when the gallery ends, so the race starts on the same tick.
+        assertEquals(listOf(2, 3, SILENCE, 2, SILENCE), f.songs.drop(1).map { it.second })
         val (from, to) = f.songs.takeLast(2).map { it.first }
         assertEquals(RACE_PARADE_TICKS.toLong(), to - from, "the parade runs out")
 

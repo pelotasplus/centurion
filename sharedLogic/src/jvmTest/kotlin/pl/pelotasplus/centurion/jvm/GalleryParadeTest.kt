@@ -21,6 +21,7 @@ import pl.pelotasplus.centurion.state.Rng
 import pl.pelotasplus.centurion.strategic.CLIP_RECT
 import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.victory
+import pl.pelotasplus.centurion.timing.GameScheduler
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
@@ -139,16 +140,78 @@ class GalleryParadeTest {
         assertEquals(202, mouse.finish())
     }
 
-    /** A press shorter than a frame is missed: `0644` runs only at the frame's start. */
+    // ------------------------------------------------------------------ Q-INPUT-04
+
+    /** A scene and the frames to press in: the first, around the last one of the first part, and later in the second. */
+    private class Tapped(val label: String, val frames: List<Int>, val run: suspend GameScheduler.(GalleryScene) -> Unit)
+
+    private val tapped = listOf(
+        Tapped("gallery", listOf(1, 20, 44, 45, 46, 60)) { runGallery(it.m, it.assets) },
+        Tapped("race parade", listOf(1, 50, 98, 99, 100, 150)) { runParade(it.m, it.assets, 0) },
+        Tapped("victory parade", listOf(1, 50, 188, 189, 190, 240)) { runParade(it.m, it.assets, 1) },
+    )
+
+    /** Every scene, frame and tick of the frame; the button is down from that tick on. */
+    private fun eachPress(test: GalleryScene.(tick: Int, frame: Int, label: String) -> Unit) {
+        for (scene in tapped) for (frame in scene.frames) for (phase in 1..7) {
+            val s = fresh() ?: return
+            val tick = 7 * (frame - 1) + phase
+            s.start { scene.run(this, s) }
+            s.postAt(tick, button(true))
+            s.test(tick, frame, "${scene.label}, frame $frame, tick $phase of 7")
+        }
+    }
+
+    /** A one-tick press in the wait of a frame ends the scene when the next one is shown, over a change of phase too. */
     @Test
-    fun buttonsAreReadOnlyAtTheFrameStart() {
-        val s = fresh() ?: return
-        s.start { runGallery(s.m, s.assets) }
-        s.postAt(8, button(true))
-        s.postAt(12, button(false))
-        s.tickTo(100)
-        assertFalse(s.done)
-        assertEquals(15 % 5, s.brazier, "in frame 15")
+    fun Q_INPUT_04_aOneTickTapEndsTheGalleryAndTheParades() = eachPress { tick, frame, label ->
+        postAt(tick + 1, button(false))
+        tickTo(7 * (frame + 1) - 1)
+        assertFalse(done, "$label: too early")
+        // Down on the tick the next frame polls, it is also waited out.
+        tickTo(7 * (frame + 1) + if (tick % 7 == 0) 1 else 0)
+        assertTrue(done, "$label: missed")
+    }
+
+    /** As before the short taps counted: the frame after the press ends the scene, then the release is waited for. */
+    @Test
+    fun Q_INPUT_04_aHeldClickEndsTheSceneOnTheSameTick() = eachPress { _, frame, label ->
+        val brazier = { m.ds.u16(RACE_BRAZIER) }
+        tickTo(7 * (frame + 1) - 1)
+        val last = brazier()
+        tickTo(7 * (frame + 1) + 30)
+        assertEquals(last, brazier(), "$label: no frame after it")
+        assertFalse(done, "$label: waits for the release")
+        postAt(ticks + 1, button(false))
+        assertEquals(ticks + 1, finish(), label)
+    }
+
+    /** The click that led to the scene, let go on any tick of what would be its first frame. */
+    @Test
+    fun Q_INPUT_04_theOpeningClickIsNotATap() {
+        for (scene in tapped) for (release in 1..7) {
+            val s = fresh() ?: return
+            s.m.post(button(true))
+            s.m.tick()
+            s.start { scene.run(this, s) }
+            s.postAt(release, button(false))
+            s.tickTo(150)
+            assertFalse(s.done, "${scene.label}, let go on tick $release")
+        }
+    }
+
+    /** `0644` reports no buttons without a driver, whatever the host sends. */
+    @Test
+    fun Q_INPUT_04_aTapWithoutAMouseDriverIsNoTap() {
+        for (scene in tapped) {
+            val s = fresh() ?: return
+            s.m.ds.w16(MouseDriver.PRESENT, 0)
+            s.start { scene.run(this, s) }
+            s.postAt(9, button(true))
+            s.postAt(10, button(false))
+            s.tickTo(150)
+            assertFalse(s.done, scene.label)
+        }
     }
 
     /** `BE72` with a fresh poll (Q-NAVAL-10): the click that opened the scene does not cut its first frame. */

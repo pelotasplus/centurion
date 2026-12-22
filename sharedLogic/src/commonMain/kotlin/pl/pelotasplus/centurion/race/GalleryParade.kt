@@ -110,6 +110,7 @@ suspend fun GameScheduler.runGallery(m: GameMachine, assets: GalleryAssets) {
         clearScreen(m)
         showGallery(m, assets)
 
+        val taps = ShortTaps()
         var cut = false
         var x = START_X
         var legs = 0
@@ -119,8 +120,8 @@ suspend fun GameScheduler.runGallery(m: GameMachine, assets: GalleryAssets) {
             drawGalleryFrame(m.gfx, assets, brazier, x, legs, pawing = false)
             if (x <= STOP_X) break // BEA2: this frame is neither waited for nor shown
             legs = (legs + 1) % 4
-            endFrame(m)
-            cut = m.keyOrButton()
+            endFrame(m, taps)
+            cut = m.keyOrButton(taps)
         }
 
         x = PAW_X
@@ -128,12 +129,12 @@ suspend fun GameScheduler.runGallery(m: GameMachine, assets: GalleryAssets) {
         while (!cut) {
             val brazier = beginFrame(m)
             drawGalleryFrame(m.gfx, assets, brazier, x, legs, pawing = true)
-            endFrame(m)
+            endFrame(m, taps)
             if (m.rng.next(25) == 0) { // BF14, before the input is read
                 legs = legs xor 1
                 if (x <= PAW_X) x++ else x--
             }
-            cut = m.keyOrButton()
+            cut = m.keyOrButton(taps)
         }
 
         m.gfx.finishBack()
@@ -171,6 +172,7 @@ suspend fun GameScheduler.runParade(m: GameMachine, assets: GalleryAssets, mode:
         m.keyboard.flush()
         showGallery(m, assets)
 
+        val taps = ShortTaps()
         var cut = false
         while (!cut) {
             val brazier = beginFrame(m)
@@ -181,8 +183,8 @@ suspend fun GameScheduler.runParade(m: GameMachine, assets: GalleryAssets, mode:
                 if (xs[i] <= -SPACING) alive[i] = false
                 legs[i] = (legs[i] + 1) % 4
             }
-            endFrame(m)
-            cut = m.keyOrButton()
+            endFrame(m, taps)
+            cut = m.keyOrButton(taps)
             if (xs[p] <= STOP_X) break
         }
 
@@ -192,7 +194,7 @@ suspend fun GameScheduler.runParade(m: GameMachine, assets: GalleryAssets, mode:
         while (!cut) {
             val brazier = beginFrame(m)
             drawParadePhase2Frame(m.gfx, assets, mode, brazier, k, xs[p], legs[p])
-            endFrame(m)
+            endFrame(m, taps)
             n++
             // k runs to 8, past the table's 5 entries: over DS:8418 and the text after it.
             if (ds.s8(PARADE_THRESH + k) < n) k++
@@ -200,7 +202,7 @@ suspend fun GameScheduler.runParade(m: GameMachine, assets: GalleryAssets, mode:
                 legs[p] = legs[p] xor 1
                 if (xs[p] <= STOP_X) xs[p]++ else xs[p]--
             }
-            cut = m.keyOrButton() || n > PHASE2_LAST_FRAME
+            cut = m.keyOrButton(taps) || n > PHASE2_LAST_FRAME
         }
 
         if (mode != 1) {
@@ -256,11 +258,34 @@ private fun stepBrazier(ds: DsImage): Int {
     return frame
 }
 
-/** Waits out the frame's 7 ticks, then presents it. */
-private suspend fun GameScheduler.endFrame(m: GameMachine) {
-    while (m.timer.elapsed0() < FRAME_TICKS) nextTick()
+/**
+ * Buttons seen down during a frame's wait, for the check of the next frame that has one (Q-INPUT-04): that is the frame
+ * whose poll sees a button still held. DOS misses a press that ends before that poll.
+ */
+private class ShortTaps {
+    private var earlier = false
+    private var now = false
+
+    fun look(m: GameMachine) {
+        // As 0644: no buttons without a driver.
+        if (m.ds.u16(MouseDriver.PRESENT) != 0 && m.mouse.buttons != 0) now = true
+    }
+
+    /** Whether there was one before this frame's wait; what this wait saw is kept for the next check. */
+    fun take(): Boolean = earlier.also { earlier = now; now = false }
+}
+
+/** Waits out the frame's 7 ticks, noting [taps], then presents it. */
+private suspend fun GameScheduler.endFrame(m: GameMachine, taps: ShortTaps) {
+    while (m.timer.elapsed0() < FRAME_TICKS) {
+        nextTick()
+        taps.look(m)
+    }
     m.gfx.presentBack()
 }
 
-/** A key (`03AA`, consumed), else the buttons as [beginFrame] polled them. */
-private fun GameMachine.keyOrButton() = keyboard.read() != 0 || ds.u16(MouseDriver.BUTTONS) != 0
+/** A key (`03AA`, consumed), else the buttons as [beginFrame] polled them, else a short tap in the frame before. */
+private fun GameMachine.keyOrButton(taps: ShortTaps): Boolean {
+    val tapped = taps.take()
+    return keyboard.read() != 0 || ds.u16(MouseDriver.BUTTONS) != 0 || tapped
+}
