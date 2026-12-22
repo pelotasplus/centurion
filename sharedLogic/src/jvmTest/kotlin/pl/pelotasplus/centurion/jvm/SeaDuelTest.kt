@@ -17,6 +17,7 @@ import pl.pelotasplus.centurion.naval.NAVAL_BEAR
 import pl.pelotasplus.centurion.naval.NAVAL_DIST
 import pl.pelotasplus.centurion.naval.NAVAL_RESULT_FLAG_ENEMY_FLED
 import pl.pelotasplus.centurion.naval.NAVAL_RESULT_FLEET_RETREAT
+import pl.pelotasplus.centurion.naval.NAVAL_ROLLT
 import pl.pelotasplus.centurion.naval.NAVAL_TIDES_PROMPT
 import pl.pelotasplus.centurion.naval.NavalAssets
 import pl.pelotasplus.centurion.naval.NavalRenderer
@@ -28,6 +29,7 @@ import pl.pelotasplus.centurion.naval.WATER_CYCLE_PHASE1
 import pl.pelotasplus.centurion.naval.WATER_CYCLE_PHASE2
 import pl.pelotasplus.centurion.naval.WATER_DAC_INDICES
 import pl.pelotasplus.centurion.naval.WATER_DAC_RGB
+import pl.pelotasplus.centurion.naval.navalGrappleReq
 import pl.pelotasplus.centurion.naval.navalHeading
 import pl.pelotasplus.centurion.naval.navalHull
 import pl.pelotasplus.centurion.naval.navalKind
@@ -238,6 +240,7 @@ class SeaDuelTest {
         assertEquals(battlesBefore, m.ds.u16(CAREER_FLEET_BATTLES), "C0FC unchanged on zero-ship short-circuit")
         assertEquals(wonBefore, m.ds.u16(CAREER_FLEET_WON), "C0FE unchanged on outcome 1")
         assertEquals(emptyList(), env.music.events, "music untouched on zero-ship short-circuit")
+        assertEquals(1, m.ds.u8(GameMachine.CURRENT_SONG_DS), "DS:3EEE stays on map song 1 on zero-ship short-circuit")
         assertEquals(InputContext.StrategicMap, m.context)
         assertTrue(m.cursor.visible)
 
@@ -258,6 +261,7 @@ class SeaDuelTest {
         assertEquals(0, m2.ds.u16(CAREER_FLEET_BATTLES))
         assertEquals(1, m2.ds.u16(CAREER_FLEET_WON), "C0FE incremented on outcome 2")
         assertEquals(emptyList(), envAi.music.events)
+        assertEquals(1, m2.ds.u8(GameMachine.CURRENT_SONG_DS), "DS:3EEE stays on map song 1 on empty-AI short-circuit")
 
         // Both empty -> outcome 3, C0FE NOT incremented
         val envBoth = freshEnv(
@@ -270,6 +274,8 @@ class SeaDuelTest {
         assertEquals(3, outcome3)
         assertEquals(0, m3.ds.u16(CAREER_FLEET_BATTLES))
         assertEquals(0, m3.ds.u16(CAREER_FLEET_WON), "C0FE not incremented on outcome 3")
+        assertEquals(emptyList(), envBoth.music.events)
+        assertEquals(1, m3.ds.u8(GameMachine.CURRENT_SONG_DS), "DS:3EEE stays on map song 1 on both-empty short-circuit")
     }
 
     @Test
@@ -490,7 +496,11 @@ class SeaDuelTest {
         m.tapChar(' ')
         m.tickUntil(50, "seaDuel finish") { outcome != null }
         assertEquals(4, outcome)
-        assertEquals("stop", music.events.last(), "C34F stops song on exit")
+        assertEquals(
+            listOf("stop", "play(13)", "stop"),
+            music.events.drop(beforeRetreatCount),
+            "C34F stops song exactly once on normal exit (no duplicate stop from finally)",
+        )
         assertEquals(0xFF, m.ds.u8(GameMachine.CURRENT_SONG_DS))
     }
 
@@ -669,6 +679,125 @@ class SeaDuelTest {
             "tides prompt played song 13 after oar-4 song 16 (events=${env.music.events})",
         )
         assertEquals("stop", env.music.events.last(), "C34F stopped song on exit")
+    }
+
+    @Test
+    fun tidesYesRunsPass0AtElapsedZero() {
+        val env = freshEnv(playerShips = Triple(5, 0, 0), aiShips = Triple(0, 0, 5)) ?: return
+        val m = env.m
+        val navalAssets = NavalAssets.load(m.strategic)
+        val pilot = Pilot(m)
+        m.start { seaDuel(m, 0, 3) }
+        m.tapChar(' ')
+
+        // Sail East at ramming speed until the Tides prompt appears
+        var ticks = 0
+        while (!m.cursor.visible) {
+            assertTrue(ticks++ < 3000, "failed to reach Tides prompt")
+            pilot.update(targetHeading = 4, targetOar = 4)
+            m.tick()
+        }
+        pilot.releaseAll()
+        m.tickUntil(20, "flush Direction releases at Tides prompt") { m.inputIdle && m.ds.u8(HELD) == 0 }
+        assertTrue(m.cursor.visible, "still waiting at Tides prompt")
+
+        val tickBeforeYes = m.ticks
+        val rngBeforeYes = m.rng.state()
+        val distBeforeYes = m.ds.u16(NAVAL_DIST)
+        val dsBeforeYes = DsImage(m.ds.bytes.copyOf())
+
+        fun makeOracle(ds: DsImage): Pair<NavalSim, PcTimer> {
+            val t = PcTimer(ds)
+            val s = NavalSim(
+                ds = ds,
+                rng = Rng(ds),
+                timer = t,
+                collide = navalAssets.collide,
+                hullBounds = navalAssets.hullBounds,
+                arrowBounds = navalAssets.arrowBounds,
+                player = 0,
+                ai = 3,
+                oarBounds = navalAssets.oarBounds,
+            )
+            return s to t
+        }
+
+        // Exact DOS oracle (ov5:B405..B40B -> B248): Pass 0 runs on T_yes at elapsed == 0
+        val exactDs = DsImage(dsBeforeYes.bytes.copyOf())
+        val (exactSim, exactTimer) = makeOracle(exactDs)
+        // Wrong extra-tick oracle: skips Pass 0 on T_yes and starts Pass 0 at T_yes + 1 (elapsed == 1)
+        val extraTickDs = DsImage(dsBeforeYes.bytes.copyOf())
+        val (extraTickSim, extraTickTimer) = makeOracle(extraTickDs)
+
+        // Answer 'y' on tick T_yes = tickBeforeYes + 1
+        m.post(GameAction.Char('y'.code))
+        m.tick()
+        val tYes = tickBeforeYes + 1
+        assertEquals(tYes, m.ticks, "exact T_yes tick")
+        assertFalse(m.cursor.visible, "Tides prompt closed on T_yes")
+
+        exactTimer.tick()
+        exactSim.applyTidesChoice(reengage = true, edgeBits = 4)
+        exactSim.stepPass(held = 0, key = 0, edge = 0, runRedraw = true)
+
+        extraTickTimer.tick()
+        extraTickSim.applyTidesChoice(reengage = true, edgeBits = 4)
+        // Intentionally NO stepPass on T_yes for extraTickSim!
+
+        // All 16 timer slots stamped with T_yes by markAll() (BEB3), and Pass 0 ran at elapsed == 0 without redrawing.
+        for (slot in 0 until 16) {
+            assertEquals(tYes, m.ds.u32(0x46 + 4 * slot), "timer slot $slot marked at T_yes")
+        }
+        assertNotEquals(rngBeforeYes, m.rng.state(), "Pass 0 ran on T_yes and advanced RNG")
+        assertEquals(Rng(exactDs).state(), m.rng.state(), "T_yes RNG matches Pass 0 at elapsed 0")
+        assertNotEquals(Rng(extraTickDs).state(), m.rng.state(), "T_yes RNG differs from extra-nextTick skip")
+        assertNotEquals(distBeforeYes, m.ds.u16(NAVAL_DIST), "Pass 0 recomputed NAVAL_DIST on T_yes")
+        assertEquals(exactDs.u16(NAVAL_DIST), m.ds.u16(NAVAL_DIST), "NAVAL_DIST matches Pass 0 on T_yes")
+        for (addr in 0xC36E..0xC40F) {
+            assertEquals(exactDs.u8(addr), m.ds.u8(addr), "Duel DS:${addr.toString(16).uppercase()} mismatch on T_yes")
+        }
+
+        // Advance 6 more ticks (T_yes+1 .. T_yes+6): Pass 0..2 run before first redraw at T_yes+3 (Pass 3), second redraw at T_yes+6 (Pass 6).
+        var lastMark0 = m.ds.u32(0x46)
+        var passesBeforeFirstRedraw = 1 // Pass 0 already ran on T_yes
+        val redrawOffsets = mutableListOf<Int>()
+        for (step in 1..6) {
+            m.tick()
+            exactTimer.tick()
+            exactSim.stepPass(held = 0, key = 0, edge = 0, runRedraw = true)
+            extraTickTimer.tick()
+            extraTickSim.stepPass(held = 0, key = 0, edge = 0, runRedraw = true)
+
+            val curMark0 = m.ds.u32(0x46)
+            if (curMark0 != lastMark0) {
+                redrawOffsets += step
+                lastMark0 = curMark0
+            } else if (redrawOffsets.isEmpty()) {
+                passesBeforeFirstRedraw++
+            }
+
+            assertEquals(Rng(exactDs).state(), m.rng.state(), "RNG matches 1-pass/tick from elapsed 0 at T_yes+$step")
+            assertNotEquals(Rng(extraTickDs).state(), m.rng.state(), "RNG diverges from extra-tick bug at T_yes+$step")
+            for (addr in 0xC36E..0xC40F) {
+                assertEquals(
+                    exactDs.u8(addr),
+                    m.ds.u8(addr),
+                    "Duel DS:${addr.toString(16).uppercase()} mismatch at T_yes+$step",
+                )
+            }
+            for (addr in 0x0042..0x0085) {
+                assertEquals(
+                    exactDs.u8(addr),
+                    m.ds.u8(addr),
+                    "Timer DS:${addr.toString(16).uppercase()} mismatch at T_yes+$step",
+                )
+            }
+        }
+
+        assertEquals(tYes + 6, m.ticks, "6 ticks elapsed after T_yes")
+        assertEquals(listOf(3, 6), redrawOffsets, "redraws at T_yes+3 (Pass 3) and T_yes+6 (Pass 6)")
+        assertEquals(3, passesBeforeFirstRedraw, "3 passes (Pass 0, 1, 2) ran before first redraw at T_yes+3")
+        assertEquals(tYes + 6, m.ds.u32(0x46), "mark0 updated to T_yes+6")
     }
 
     @Test
@@ -886,8 +1015,8 @@ class SeaDuelTest {
     @Test
     fun liveLoopMatchesHeadlessOver300Passes() {
         val env = freshEnv(
-            playerShips = Triple(2, 0, 0),
-            aiShips = Triple(2, 0, 0),
+            playerShips = Triple(50, 0, 0),
+            aiShips = Triple(50, 0, 0),
             seedLo = 0x1B0F,
             seedHi = 0xE6F9,
         ) ?: return
@@ -920,33 +1049,82 @@ class SeaDuelTest {
 
         var edge = 0
         var executedPasses = 0
+        var lastMark8 = m.ds.u32(0x46 + 4 * 8)
+        var fleetRollCount = 0
+        var fleetBytesMutated = false
+        val initialFleetBytes = m.ds.bytes.copyOfRange(GameState.FLEETS, GameState.FLEETS + 7 * 12)
+        var sawOarUp = false
+        var sawTurnLeft = false
+        var sawTurnRight = false
+        var sawPotLaunch = false
+        var sawOarDown = false
+        var sawGrappleReq = false
+        val initialRollT = m.ds.u16(NAVAL_ROLLT)
+        var headingBeforeLeft = m.ds.navalHeading(1)
+        var headingBeforeRight = m.ds.navalHeading(1)
+        var oarBeforeDown = m.ds.navalOar(1)
+
         // Scripted inputs over 300 passes: turns, oar changes, fire-pot, grapple (safe distance)
         for (p in 1..300) {
             var keyForPass = 0
             when (p) {
                 10 -> m.post(GameAction.Direction(8, pressed = true)) // oar up
                 25 -> m.post(GameAction.Direction(8, pressed = false))
-                40 -> m.post(GameAction.Direction(2, pressed = true)) // turn left
+                40 -> {
+                    headingBeforeLeft = m.ds.navalHeading(1)
+                    m.post(GameAction.Direction(2, pressed = true)) // turn left
+                }
                 70 -> m.post(GameAction.Direction(2, pressed = false))
-                100 -> m.post(GameAction.Direction(1, pressed = true)) // turn right
+                100 -> {
+                    headingBeforeRight = m.ds.navalHeading(1)
+                    m.post(GameAction.Direction(1, pressed = true)) // turn right
+                }
                 130 -> m.post(GameAction.Direction(1, pressed = false))
                 150 -> {
                     m.post(GameAction.Char(' '.code)) // fire pot
                     keyForPass = 0x20
                 }
-                180 -> m.post(GameAction.Direction(4, pressed = true)) // oar down
+                180 -> {
+                    oarBeforeDown = m.ds.navalOar(1)
+                    m.post(GameAction.Direction(4, pressed = true)) // oar down
+                }
                 210 -> m.post(GameAction.Direction(4, pressed = false))
                 240 -> {
                     m.post(GameAction.Confirm) // grapple attempt
                     keyForPass = 0x0D
                 }
             }
+            // Derive expected DS:00A2 held bitmask independently from the input script (never read back from live DS!)
+            val expectedHeld = when (p) {
+                in 10..24 -> 8
+                in 40..69 -> 2
+                in 100..129 -> 1
+                in 180..209 -> 4
+                else -> 0
+            }
+
             m.tick()
-            // Read the exact held mask that GameMachine.tick() applied before running pass p
-            val heldForPass = m.ds.u8(HELD)
+            assertEquals(expectedHeld, m.ds.u8(HELD), "DS:00A2 held mask mismatch at pass $p")
+
+            if (p in 10..179 && m.ds.navalOar(1) > 1) sawOarUp = true
+            if (p in 40..99 && m.ds.navalHeading(1) != headingBeforeLeft) sawTurnLeft = true
+            if (p in 100..179 && m.ds.navalHeading(1) != headingBeforeRight) sawTurnRight = true
+            if (p >= 150 && m.ds.navalPot(1) != 0) sawPotLaunch = true
+            if (p >= 180 && m.ds.navalOar(1) < oarBeforeDown) sawOarDown = true
+            if (p == 240 && m.ds.navalGrappleReq(1) != 0) sawGrappleReq = true
+
+            val curMark8 = m.ds.u32(0x46 + 4 * 8)
+            if (curMark8 != lastMark8) {
+                fleetRollCount++
+                lastMark8 = curMark8
+                val curFleetBytes = m.ds.bytes.copyOfRange(GameState.FLEETS, GameState.FLEETS + 7 * 12)
+                if (!curFleetBytes.contentEquals(initialFleetBytes)) {
+                    fleetBytesMutated = true
+                }
+            }
 
             headlessTimer.tick()
-            val res = headlessSim.stepPass(held = heldForPass, key = keyForPass, edge = edge, runRedraw = true)
+            val res = headlessSim.stepPass(held = expectedHeld, key = keyForPass, edge = edge, runRedraw = true)
             val decision = headlessSim.classifyPassEnd(res.keyResult, res.edge, res.boardBits)
             executedPasses++
 
@@ -971,13 +1149,74 @@ class SeaDuelTest {
                     "Timer DS:${addr.toString(16).uppercase()} mismatch at pass $p",
                 )
             }
+            for (addr in GameState.FLEETS until (GameState.FLEETS + 7 * 12)) {
+                assertEquals(
+                    headlessDs.u8(addr),
+                    m.ds.u8(addr),
+                    "Fleet DS:${addr.toString(16).uppercase()} mismatch at pass $p",
+                )
+            }
+            for (addr in CAREER_SHIPS_SUNK until (CAREER_SHIPS_LOST + 4)) {
+                assertEquals(
+                    headlessDs.u8(addr),
+                    m.ds.u8(addr),
+                    "Career ship counter DS:${addr.toString(16).uppercase()} mismatch at pass $p",
+                )
+            }
+            for (addr in CAREER_FLEET_BATTLES until (CAREER_FLEET_WON + 2)) {
+                assertEquals(
+                    headlessDs.u8(addr),
+                    m.ds.u8(addr),
+                    "Career fleet counter DS:${addr.toString(16).uppercase()} mismatch at pass $p",
+                )
+            }
 
             if (decision !is PassDecision.Continue) break
             edge = decision.edge
         }
 
         assertTrue(executedPasses >= 250, "expected >= 250 continuous passes, got $executedPasses")
+        assertTrue(sawOarUp, "scripted Up arrow increased Roman oars")
+        assertTrue(sawTurnLeft, "scripted Left arrow turned Roman ship port")
+        assertTrue(sawTurnRight, "scripted Right arrow turned Roman ship starboard")
+        assertTrue(sawPotLaunch, "scripted Space launched fire pot")
+        assertTrue(sawOarDown, "scripted Down arrow decreased Roman oars")
+        assertTrue(sawGrappleReq, "scripted Confirm queued grapple attempt")
+        assertTrue(
+            fleetRollCount >= 1,
+            "at least one in-combat fleetRoll must execute inside the 300-pass window (initRollT=$initialRollT)",
+        )
+        assertTrue(
+            fleetBytesMutated,
+            "in-combat fleetRoll must mutate fleet table bytes inside the 300-pass window",
+        )
+        assertTrue(
+            m.ds.u32(CAREER_SHIPS_SUNK) + m.ds.u32(CAREER_SHIPS_LOST) > 0L,
+            "in-combat fleetRoll must mutate career ship counters inside the 300-pass window",
+        )
         assertEquals(headlessSongs, env.music.events, "song callbacks match headless over $executedPasses passes")
+    }
+
+    private fun assertDuelCleanupRestored(
+        m: GameMachine,
+        music: RecordingMusicSink,
+        entryDepth: Int,
+        label: String,
+    ) {
+        assertEquals("stop", music.events.lastOrNull(), "$label: MusicSink stopped")
+        assertEquals(0xFF, m.ds.u8(GameMachine.CURRENT_SONG_DS), "$label: DS:3EEE reset to 0xFF")
+        assertEquals(entryDepth, m.ds.u8(SoftwareCursor.DEPTH), "$label: cursor depth restored")
+        assertTrue(m.cursor.visible, "$label: cursor visibility restored")
+        assertEquals(InputContext.StrategicMap, m.context, "$label: context restored")
+        assertContentEquals(
+            m.ds.fontTemplateBytes(FontLoader.FONT0_DESCRIPTOR_DS),
+            m.ds.fontDescriptorBytes(),
+            "$label: Font 0 restored",
+        )
+        assertEquals(NavalRenderer.FULL_CLIP_Y2, m.ds.u16(CLIP_RECT + 6), "$label: CLIP_RECT restored to 0xC7")
+        assertEquals(NavalRenderer.FULL_CLIP_Y2, m.ds.u16(BACK_CLIP_Y2), "$label: BACK_CLIP_Y2 restored to 0xC7")
+        assertEquals(NavalRenderer.FULL_CLIP_Y2, m.ds.u16(SCREEN_CLIP + 6), "$label: SCREEN_CLIP restored to 0xC7")
+        assertTrue(m.display.target === m.display.screen, "$label: target restored to screen")
     }
 
     @Test
@@ -1010,6 +1249,7 @@ class SeaDuelTest {
         assertEquals(NavalRenderer.SEA_CLIP_Y2, m.ds.u16(SCREEN_CLIP + 6), "mid-duel screen clip is 0xB9")
         assertContentEquals(m.ds.fontTemplateBytes(FontLoader.FONT1_DESCRIPTOR_DS), m.ds.fontDescriptorBytes())
         assertTrue(m.display.target === m.display.back, "mid-duel target is back buffer")
+        assertEquals(13, m.ds.u8(GameMachine.CURRENT_SONG_DS), "mid-duel song is 13 before oar change")
 
         // Now trigger CancellationException mid-combat (during applyOars(1) oar 1 -> 2 -> playSong(14))
         triggerCancel = true
@@ -1022,18 +1262,100 @@ class SeaDuelTest {
         }
         assertTrue(caught != null, "CancellationException propagated out of seaDuel")
 
-        // Verify ALL cleanup ran: cursor, context, font, clip, target!
-        assertEquals(entryDepth, m.ds.u8(SoftwareCursor.DEPTH), "cursor depth restored on cancel")
-        assertTrue(m.cursor.visible, "cursor visibility restored on cancel")
-        assertEquals(InputContext.StrategicMap, m.context, "context restored on cancel")
-        assertContentEquals(
-            m.ds.fontTemplateBytes(FontLoader.FONT0_DESCRIPTOR_DS),
-            m.ds.fontDescriptorBytes(),
-            "Font 0 restored on cancel",
-        )
-        assertEquals(NavalRenderer.FULL_CLIP_Y2, m.ds.u16(CLIP_RECT + 6), "CLIP_RECT restored to 0xC7 on cancel")
-        assertEquals(NavalRenderer.FULL_CLIP_Y2, m.ds.u16(BACK_CLIP_Y2), "BACK_CLIP_Y2 restored to 0xC7 on cancel")
-        assertEquals(NavalRenderer.FULL_CLIP_Y2, m.ds.u16(SCREEN_CLIP + 6), "SCREEN_CLIP restored to 0xC7 on cancel")
-        assertTrue(m.display.target === m.display.screen, "target restored to screen on cancel")
+        // Verify ALL cleanup ran: music, DS:3EEE, cursor, context, font, clip, target!
+        assertEquals(listOf("stop", "play(13)", "play(14)", "stop"), env.music.events)
+        assertDuelCleanupRestored(m, env.music, entryDepth, "combat cancel")
+    }
+
+    @Test
+    fun cancellationInIntroStopsMusicAndResetsSongByte() {
+        val env = freshEnv(
+            onPlayCallback = { song ->
+                if (song == 13) {
+                    throw CancellationException("simulated intro cancellation")
+                }
+            },
+        ) ?: return
+        val m = env.m
+        val entryDepth = m.ds.u8(SoftwareCursor.DEPTH)
+
+        var caught: CancellationException? = null
+        try {
+            m.start { seaDuel(m, 0, 3) }
+        } catch (e: CancellationException) {
+            caught = e
+        }
+        assertTrue(caught != null, "CancellationException propagated out of intro")
+        assertEquals(listOf("stop", "play(13)", "stop"), env.music.events, "BD90 stop -> C0FA play(13) -> finally stop")
+        assertDuelCleanupRestored(m, env.music, entryDepth, "intro cancel")
+    }
+
+    @Test
+    fun cancellationInBoardingStopsMusicAndResetsSongByte() {
+        val env = freshEnv(
+            playerShips = Triple(0, 0, 2),
+            aiShips = Triple(0, 0, 1),
+            seedLo = 0x1B0F,
+            seedHi = 0xE6F9,
+            onPlayCallback = { song ->
+                if (song == 16) {
+                    throw CancellationException("simulated boarding cancellation")
+                }
+            },
+        ) ?: return
+        val m = env.m
+        val entryDepth = m.ds.u8(SoftwareCursor.DEPTH)
+        val pilot = Pilot(m)
+
+        m.start { seaDuel(m, 0, 3) }
+        m.tapChar(' ')
+
+        var caught: CancellationException? = null
+        var ticks = 0
+        try {
+            while (ticks++ < 8000) {
+                pilot.update(targetHeading = m.ds.u8(NAVAL_BEAR), targetOar = 2)
+                if (m.ds.u16(NAVAL_DIST) < 60) {
+                    m.post(GameAction.Confirm)
+                }
+                m.tick()
+            }
+        } catch (e: CancellationException) {
+            caught = e
+        }
+        pilot.releaseAll()
+        assertTrue(caught != null, "CancellationException propagated out of boarding (ticks=$ticks)")
+        assertTrue(env.music.events.contains("play(16)"), "boarding started song 16 before cancel")
+        assertDuelCleanupRestored(m, env.music, entryDepth, "boarding cancel")
+    }
+
+    @Test
+    fun exceptionMidDuelStopsMusicAndResetsSongByte() {
+        var triggerFailure = false
+        val env = freshEnv(
+            onPlayCallback = { song ->
+                if (triggerFailure && song == 14) {
+                    throw IllegalStateException("simulated music sink failure")
+                }
+            },
+        ) ?: return
+        val m = env.m
+        val entryDepth = m.ds.u8(SoftwareCursor.DEPTH)
+
+        m.start { seaDuel(m, 0, 3) }
+        m.tapChar(' ')
+        repeat(5) { m.tick() }
+
+        triggerFailure = true
+        m.post(GameAction.Direction(8, pressed = true))
+        var caught: IllegalStateException? = null
+        try {
+            repeat(150) { m.tick() }
+        } catch (e: IllegalStateException) {
+            caught = e
+        }
+        assertTrue(caught != null, "IllegalStateException propagated out of seaDuel")
+        assertEquals(listOf("stop", "play(13)", "play(14)", "stop"), env.music.events)
+        assertDuelCleanupRestored(m, env.music, entryDepth, "combat exception")
     }
 }

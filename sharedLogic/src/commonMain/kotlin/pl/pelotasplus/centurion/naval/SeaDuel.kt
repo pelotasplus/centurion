@@ -31,6 +31,7 @@ private const val WRECK_AND_SINK_FRAME_TICKS = 0x0E // 14 PIT ticks (ov5:D5D4, D
 suspend fun GameScheduler.seaDuel(m: GameMachine, player: Int, ai: Int): Int {
     val prevContext = m.context
     val entryCursorDepth = m.ds.u8(SoftwareCursor.DEPTH)
+    var navalMusicActive = false
     m.cursor.push(false) // ov5:B13C (1D55)
     m.context = InputContext.SeaDuel
     try {
@@ -55,6 +56,7 @@ suspend fun GameScheduler.seaDuel(m: GameMachine, player: Int, ai: Int): Int {
 
         // 4. Load assets & start intro song (ov5:BF50..C104, Q-NAVAL-09; 5D73(13..16) no-op).
         val assets = NavalAssets.load(m.strategic)
+        navalMusicActive = true
         m.playSong(SONG_CRUISING) // ov5:C0FA (13 = CN9A)
 
         // 5. Intro loop (ov5:C105..C18B, Q-NAVAL-07): mouse click (00B2 != 0) or ASCII key (03AA != 0) exits;
@@ -149,7 +151,9 @@ suspend fun GameScheduler.seaDuel(m: GameMachine, player: Int, ai: Int): Int {
                         break // ov5:B3F3 -> B39A (Font 0 kept, edge preserved incl. edge == 12)
                     }
                     NavalRenderer.drawStartFrameOnly(m, assets) // ov5:B405 (BEAE draw-only; target = back, clip 0xB9, Font 1)
-                    nextTick()
+                    // ov5:B40B jumps directly back to B248 so the new round's Pass 0 runs at elapsed == 0 (matching B239..B248).
+                    // Strictly yielding: resetRound places ships at (280,160)/(40,40) with edge == 0 and non-zero hulls, so Pass 0
+                    // cannot re-enter Tides or Board and either exits on 'r' or yields via PassDecision.Continue -> nextTick().
                 }
                 is PassDecision.End -> {
                     edge = decision.edge
@@ -208,9 +212,13 @@ suspend fun GameScheduler.seaDuel(m: GameMachine, player: Int, ai: Int): Int {
         messageBox(m, m.ds.cstr(MESSAGE)) // ov5:B691..B695 (59D4)
 
         // Cleanup (ov5:B58F -> C34F..C365; 5E1A(13..16) no-op)
+        navalMusicActive = false
         m.stopSong() // ov5:C350 (5D20)
         return outcome
     } finally {
+        if (navalMusicActive) {
+            m.stopSong()
+        }
         m.gfx.targetScreen()
         NavalRenderer.setSeaClip(m.ds, NavalRenderer.FULL_CLIP_Y2)
         m.gfx.selectFont(FontLoader.FONT0_DESCRIPTOR_DS)
