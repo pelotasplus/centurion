@@ -167,7 +167,7 @@ class Gfx(val ds: DsImage, val display: Display, val tables: PaletteTables) {
 
     /** 017f:3134; [fill] 0xFFFF = no fill. Leaves DS:9AFA = 0x0F. */
     fun bevel(x1: Int, y1: Int, x2: Int, y2: Int, fill: Int) {
-        if (fill != 0xFFFF) color(fill).also { fill(x1, y1, x2, y2) }
+        if (fill and 0xFFFF != 0xFFFF) color(fill).also { fill(x1, y1, x2, y2) }
         color(8)
         vline(x1, y1, y2); vline(x1 + 1, y1 + 1, y2 - 1)
         vline(x2, y1, y2); vline(x2 - 1, y1 + 1, y2 - 1)

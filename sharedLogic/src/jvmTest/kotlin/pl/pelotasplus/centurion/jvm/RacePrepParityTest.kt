@@ -35,6 +35,7 @@ import pl.pelotasplus.centurion.race.RACE_SKILL
 import pl.pelotasplus.centurion.race.RACE_SKILL_BASE
 import pl.pelotasplus.centurion.race.RACE_TEMPER
 import pl.pelotasplus.centurion.race.RaceAssets
+import pl.pelotasplus.centurion.race.RaceRenderer
 import pl.pelotasplus.centurion.race.TrackTable
 import pl.pelotasplus.centurion.race.raceCdmg
 import pl.pelotasplus.centurion.race.raceHorse
@@ -54,7 +55,6 @@ import pl.pelotasplus.centurion.strategic.CAREER_RACES
 import pl.pelotasplus.centurion.strategic.EMPTY_TEXT
 import pl.pelotasplus.centurion.strategic.GAMES_HELD
 import pl.pelotasplus.centurion.strategic.LAST_RACE
-import pl.pelotasplus.centurion.strategic.TEXT_COLOUR
 import pl.pelotasplus.centurion.strategic.strategic
 import java.io.File
 import kotlin.test.Test
@@ -106,8 +106,9 @@ class RacePrepParityTest {
      * - 008A: sound ISR divider (`017f:0019`).
      * - 008C..0093: block codec, output far pointer, read index, bytes read (`017f:01E8..02D6`).
      * - 0252 + 8k, slots 0..3: picture cache age (`017f:1413/1420`); the load flag at 0254 + 8k is compared.
-     * - 9B4F: height of the last glyph (`017f:8D81`), the dashboard's small font: Task 8 draws it.
-     * - A088: plot routine of the line drawer (`017f:97C1`), the dashboard's lines: Task 8.
+     * - 9B4F: height of the last glyph (`017f:8D81`), scratch of the text routine; 6, the dashboard's small font.
+     * - A088: plot routine of the line drawer (`017f:97C1`), scratch too; 82DE, the dashboard's lines. The port draws
+     *   both ([RaceRenderer.drawStaticRaceScreen]), but its text and lines keep neither.
      * - A3C8..A3C9, A3CC..A3CF: C heap size, rover and end (record A3C4, `017f:A58F..A5B6`).
      * - A6B4..A6BB: song cache, segment/used/number of slots 1..2 (`017f:5D73`); slot 0 and the current song 3EEE are compared.
      * - AC9B..C05F: codec read buffer AC60 (400h) and ring B060 (1000h), past the longest text at AC60.
@@ -154,7 +155,7 @@ class RacePrepParityTest {
                     ds.w16(RACE_DUST + 6 * k + 4, m.rng.next(0xFFFF))
                 }
                 val a = RaceAssets.load(m)
-                track = racePrep(m, a, a.gallery) { ds.w16(TEXT_COLOUR, 0x0F) }
+                track = racePrep(m, a, a.gallery) { RaceRenderer.drawStaticRaceScreen(m.gfx, a) }
                 // ov4:D09E..D0C5, the caller up to the first frame.
                 ds.w16(LAST_RACE, GameState(ds).turn)
                 for (at in listOf(F_SPD, F_CDMG, F_HORSE, F_LAPS, RACE_OVER)) ds.w16(at, 0)

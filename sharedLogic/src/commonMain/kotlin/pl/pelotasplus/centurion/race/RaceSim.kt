@@ -26,7 +26,7 @@ data class TreeDrawSprite(val spriteIndex: Int, val x: Int, val y: Int)
 /**
  * What `ov4:B190` drew this frame, from before it stepped. [finishLineTriggered]: the leader is on the last lap, and
  * the line appears on the overview (`B2D3..B2FB`). [medicsSeq], when set, is the medics' ending: they play before this
- * frame is shown, and what is then shown is [RaceSim.medicsStandingDust], not [dust] and [sprites].
+ * frame is shown, over [dust] and [sprites] in the back buffer, and what is then shown is their last picture.
  */
 data class TrackFrameResult(
     val dust: List<DustDrawDot>,
@@ -141,9 +141,6 @@ private const val DUST_TOP = 0x2D
 
 /** `017f:817C`'s output rectangle when the caller gives none. */
 private const val INTERSECTION = 0x9AE8
-
-/** A second clip rect the medics set (`ov4:D7B0`, `DA0D`). */
-private const val MEDICS_CLIP = 0xC1E4
 
 /** `MED` picture of the thrown driver. */
 private const val LYING_DRIVER = 29
@@ -882,7 +879,7 @@ class RaceSim(
 
     /** `ov4:D738..D812` with the ending [seq] that [stepTrack] rolled. */
     fun medicsInit(seq: Int): MedicsState {
-        for (at in listOf(CLIP_RECT, MEDICS_CLIP, SCREEN_CLIP)) setClip(at, RACE_VIEW_RECT)
+        for (at in listOf(CLIP_RECT, RACE_BACK_CLIP, SCREEN_CLIP)) setClip(at, RACE_VIEW_RECT)
         val x = ds.raceLat(PLAYER)
         val y = ds.raceVy(PLAYER)
         val driverX = x + 9
@@ -965,10 +962,14 @@ class RaceSim(
         if (state.phase == 3 && (state.medicsX >= 319 || state.medicsY <= 21)) state.done = true
     }
 
-    /** `ov4:D9FC..DA24`, the end of the medics: the empty ground, and the clip rects back to the whole screen. */
+    /**
+     * `ov4:D9F9..DA24`, the end of the medics: the clip rects back to the whole screen. The dust returned is what the
+     * original draws on an empty view, straight to the screen; the frame it returns to copies the back buffer, with the
+     * medics' last picture, over it at once (`B3B3..B3C3`), so it is never seen.
+     */
     fun medicsStandingDust(): List<DustDrawDot> {
         val dust = stepDust(false)
-        for (at in listOf(CLIP_RECT, MEDICS_CLIP, SCREEN_CLIP)) setClip(at, RACE_FULL_RECT)
+        for (at in listOf(CLIP_RECT, RACE_BACK_CLIP, SCREEN_CLIP)) setClip(at, RACE_FULL_RECT)
         return dust
     }
 

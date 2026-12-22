@@ -165,6 +165,12 @@ internal const val T_WRECK_OFFS = 0x83E4
 internal const val RACE_VIEW_RECT = 0x83D4
 internal const val RACE_FULL_RECT = 0x83DC
 
+/**
+ * The back buffer's clip rect (4 × s16): `017f:67E4` makes it `DS:C0DA`. The medics set it to the view (`ov4:D7B0`) and
+ * back (`DA0D`).
+ */
+internal const val RACE_BACK_CLIP = 0xC1E4
+
 /** Where `RACEEST.CBM` goes (x, y: 2 × s16; `ov4:BE55`). */
 internal const val RACE_EST_POS = 0x840E
 
@@ -247,7 +253,10 @@ internal const val MED_SEQ1_FRAMES = 0x8B20
 internal const val MED_SEQ0_XY = 0x8B3A
 internal const val MED_SEQ1_XY = 0x8B72
 
-/** Dust pattern masks by columns left before the clip edge (16 × u16; `ov4:DE97`). */
+/** "S", "H", "C" beside the panel's bars: 3 strings of 2 bytes, `87D8`, `87DA`, `87DC` (`ov4:C674..C692`). */
+internal const val RACE_PANEL_LETTERS = 0x87D8
+
+/** Dust pattern masks by rows left above the clip rect's last (16 × u16; `ov4:DE97`). */
 internal const val DUST_CLIP_MASK = 0x8BB8
 
 // Typed accessors; i = chariot 0..3.

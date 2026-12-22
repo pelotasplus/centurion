@@ -150,6 +150,9 @@ class GfxTest {
         g.bevel(0, 0, 9, 9, 0xFFFF)
         assertEquals(5, g.display.screen.get(2, 2))
         assertEquals(8, g.display.screen.get(3, 3))
+        // 017f:313C compares a word, so -1 is FFFFh too.
+        g.bevel(0, 0, 9, 9, -1)
+        assertEquals(5, g.display.screen.get(2, 2))
     }
 
     @Test

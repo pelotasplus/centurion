@@ -1,6 +1,9 @@
 package pl.pelotasplus.centurion.jvm
 
+import pl.pelotasplus.centurion.boot.GameAssets
 import pl.pelotasplus.centurion.boot.SyntheticBoot
+import pl.pelotasplus.centurion.data.GameDataLoader
+import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.input.MouseDriver
@@ -9,20 +12,33 @@ import pl.pelotasplus.centurion.picture.Picture
 import pl.pelotasplus.centurion.race.F_CDMG
 import pl.pelotasplus.centurion.race.F_LAPS
 import pl.pelotasplus.centurion.race.GalleryAssets
+import pl.pelotasplus.centurion.race.MedicsFrameSnapshot
 import pl.pelotasplus.centurion.race.RACE_FRAMES
 import pl.pelotasplus.centurion.race.RACE_OVER
 import pl.pelotasplus.centurion.race.RACE_SKILL_BASE
 import pl.pelotasplus.centurion.race.RACE_STACK_GARBAGE
+import pl.pelotasplus.centurion.race.RaceAssets
 import pl.pelotasplus.centurion.race.RaceEvent
+import pl.pelotasplus.centurion.race.RaceRenderer
 import pl.pelotasplus.centurion.race.RaceSim
+import pl.pelotasplus.centurion.race.TrackFrameResult
+import pl.pelotasplus.centurion.race.buildTrackTable
 import pl.pelotasplus.centurion.race.runParade
 import pl.pelotasplus.centurion.state.DsImage
+import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.state.u16le
+import pl.pelotasplus.centurion.render.toArgb
+import pl.pelotasplus.centurion.strategic.FILL_COLOUR
 import pl.pelotasplus.centurion.strategic.HELD
 import pl.pelotasplus.centurion.strategic.LEVELS
+import pl.pelotasplus.centurion.strategic.TEXT_COLOUR
+import pl.pelotasplus.centurion.strategic.messageBox
+import pl.pelotasplus.centurion.strategic.strategic
 import java.io.File
+import java.util.Arrays
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -171,6 +187,7 @@ class RaceReplayTest {
         var changed = 0
         var medics = 0
         var divergence: Divergence? = null
+        var painter: Painter? = null
         val ds get() = m.ds
 
         init {
@@ -200,11 +217,21 @@ class RaceReplayTest {
     private fun Run.frame() {
         val drawn = sim.stepFrame()
         steps++
-        drawn.medicsSeq?.let { seq ->
+        val seq = drawn.medicsSeq
+        if (seq == null) {
+            painter?.track(drawn)
+        } else {
+            painter?.beforeMedics(drawn)
             val state = sim.medicsInit(seq)
-            while (!state.done) { sim.stepMedicsFrame(state); medics++ }
+            while (!state.done) {
+                val snap = sim.stepMedicsFrame(state)
+                painter?.medics(snap)
+                medics++
+            }
             sim.medicsStandingDust()
+            painter?.afterMedics()
         }
+        painter?.panel()
         sim.updatePanelStackWord()
     }
 
@@ -212,8 +239,10 @@ class RaceReplayTest {
      * From record to record up to the end record, or the first that differs. How many frames lie between two records is
      * [Spec.missed]'s word, not the log's: `DS:C322` is compared like the rest.
      */
-    private fun race(spec: Spec, rec: Recording, downStackWord: Int? = null, beforeFrames: Run.(Int, Int) -> Unit = { _, _ -> }): Run {
-        val run = run(rec.frame0)
+    private fun race(
+        spec: Spec, rec: Recording, downStackWord: Int? = null, prepare: Run.() -> Unit = {}, beforeFrames: Run.(Int, Int) -> Unit = { _, _ -> },
+    ): Run {
+        val run = run(rec.frame0).apply(prepare)
         val ds = run.ds
         downStackWord?.let { run.sim.downStackWord = it }
         assertEquals(emptyList(), ds.diff(rec.log[0], hostBytes), "${spec.dir}: frame0.bin is not record 0")
@@ -258,6 +287,11 @@ class RaceReplayTest {
         if (cut != null) m.post(GameAction.Char(' '.code))
         m.tick()
         assertTrue(done, "the parade goes on")
+    }
+
+    private fun ready(): LoadResult.Ready? {
+        val dir = TestData.dataDirOrSkip() ?: return null
+        return assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir)))
     }
 
     private fun recordings(): Sequence<Pair<Spec, Recording>>? {
@@ -468,6 +502,115 @@ class RaceReplayTest {
             assertEquals(if (spec.paradeCut != null) listOf(18) else (36..76 step 5).toList(), fits, spec.dir)
         }
         assertEquals(3, wins)
+    }
+
+    // ------------------------------------------------------------------ the screen
+
+    /** Draws a replayed race on a screen of its own, as the race's caller has to: `ov4:C5C4..C6FB`, then `D0C7..D144`. */
+    private class Painter(ready: LoadResult.Ready, val ds: DsImage) {
+        val m = GameMachine(ds, GameAssets.boot(ready), strategic = GameAssets.strategic(ready))
+        val gfx get() = m.gfx
+        
+        /** Called with the screen as it was before the frame. */
+        var onTrack: (IntArray) -> Unit = {}
+
+        /** Loading the pictures resets the sprite trees, so on a copy. */
+        private val assets = RaceAssets.load(GameMachine(DsImage(ds.bytes.copyOf()), m.assets, strategic = m.strategic))
+        private val track = buildTrackTable(DsImage(ds.bytes.copyOf()))
+
+        init {
+            m.display.dac.loadCmap(m.assets.cmap)
+            draws(TEXT_COLOUR..TEXT_COLOUR + 1) { drawStaticRaceScreen(gfx, assets) }
+        }
+
+        /** Of all 64 KiB of DS a draw call may change the colour, and [also]. */
+        private fun draws(also: IntRange = IntRange.EMPTY, draw: RaceRenderer.() -> Unit) {
+            val before = ds.bytes.copyOf()
+            RaceRenderer.draw()
+            var at = Arrays.mismatch(before, ds.bytes)
+            while (at >= 0) {
+                assertTrue(at in FILL_COLOUR..FILL_COLOUR + 1 || at in also, "drawing changes DS:%04X".format(at))
+                before[at] = ds.bytes[at]
+                at = Arrays.mismatch(before, ds.bytes)
+            }
+        }
+
+        private fun screen() = m.display.screen.toArgb(m.display.dac.toPalette())
+
+        fun track(frame: TrackFrameResult) {
+            val before = screen()
+            draws { drawTrackFrame(gfx, assets, track, frame) }
+            onTrack(before)
+        }
+        fun beforeMedics(frame: TrackFrameResult) = draws { drawTrackBack(gfx, assets, frame) }
+        fun medics(snap: MedicsFrameSnapshot) {
+            draws { drawMedicsFrame(gfx, assets, snap) }
+            draws { presentView(gfx) }
+        }
+        fun afterMedics() = draws { presentTrack(gfx, track) }
+        fun panel() = draws { drawPanel(gfx, assets, drawAll = false) }
+    }
+
+    /** A picture of a race: after the view of frame [step], or with the result's box; [late] pixels still show the frame before. */
+    private class Shot(val name: String, val step: Int? = null, val late: Int = 0)
+
+    /**
+     * The frames were found by their picture, the only one of the race that fits. Two were taken while the original was
+     * painting the view.
+     */
+    private val shots = mapOf(
+        "slice7/race1" to listOf(Shot("slice7/screens/20-after-gallery-click", 90, late = 10), Shot("slice7/screens/21-race-ended")),
+        "slice7/race2" to listOf(
+            Shot("slice7/screens/37-race2-running", 134, late = 5), Shot("slice7/screens/38-race2-frame600", 648), Shot("slice7/screens/39-race2-end"),
+        ),
+        "slice14/race3" to listOf(Shot("slice14/screens/42-race3-running", 271), Shot("slice14/screens/43-race3-end")),
+        "slice19/race4" to listOf(Shot("slice19/screens/16-senator-running")),
+        "slice19/race5" to listOf(Shot("slice19/screens/26-emperor-running")),
+        "slice19/race6" to listOf(Shot("slice19/screens/31-race6-running", 457), Shot("slice19/screens/32-race6-later")),
+        "slice19/race7" to listOf(Shot("slice19/screens/36-race7-running"), Shot("slice19/screens/37-race7-result")),
+        "slice55/second" to listOf(Shot("slice55/screens/06-second")),
+        "slice58/lash" to listOf(Shot("slice58/screens/03-result")),
+        "slice59/third" to listOf(Shot("slice59/screens/04-result")),
+        "slice60/second" to listOf(Shot("slice60/screens/03-result")),
+        "slice61/legion" to listOf(Shot("slice61/screens/04-result")),
+        "slice62/senator" to listOf(Shot("slice62/screens/04-result")),
+    )
+
+    /** Every frame of the 13 races is drawn, so [Painter] also checks that drawing leaves their state alone. */
+    @Test
+    fun drawnRacesMatchTheShots() {
+        val ready = ready() ?: return
+        var medics = 0
+        for ((dir, wanted) in shots) {
+            val (spec, rec) = recording(dir) ?: return
+            val pictures = wanted.associateWith { assertNotNull(scaledShot("${it.name}.png")) }
+            lateinit var painter: Painter
+            var seen = 0
+            fun check(shot: Shot, before: IntArray?) {
+                val picture = pictures.getValue(shot)
+                val differs = painter.m.differencesFrom(picture)
+                assertEquals(shot.late, differs.size, "${shot.name}: $differs")
+                for ((x, y) in differs) assertEquals(assertNotNull(before)[y * 320 + x] and 0xFFFFFF, picture[y * 320 + x], "${shot.name} at $x,$y")
+                seen++
+            }
+            val run = race(spec, rec, prepare = {
+                painter = Painter(ready, ds)
+                this.painter = painter
+                painter.onTrack = { before -> wanted.filter { it.step == steps }.forEach { check(it, before) } }
+            })
+            medics += run.medics
+
+            val result = run.sim.applyResults(run.sim.sortOrder())
+            val m = painter.m
+            m.cursor.setSprite(m.assets.init[0], 0)
+            m.mouse.hostMove(155, 92)
+            m.context = InputContext.StrategicMap
+            m.start { messageBox(m, painter.ds.cstr(result.resultMessagePtr)) }
+            m.tick()
+            wanted.filter { it.step == null }.forEach { check(it, null) }
+            assertEquals(wanted.size, seen, dir)
+        }
+        assertTrue(medics > 0, "no race drew the medics")
     }
 
     private companion object {
