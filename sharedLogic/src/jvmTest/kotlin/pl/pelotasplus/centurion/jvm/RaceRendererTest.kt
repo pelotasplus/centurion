@@ -71,7 +71,10 @@ class RaceRendererTest {
     /** Two pixels: the key, then [n] by table 2. */
     private fun keyed(n: Int) = Picture(2, 1, 0, 0, key = 9, tableIndex = 2, pixels = byteArrayOf(9, n.toByte()), usesPaletteTable = true)
 
-    /** Changing the colour is part of drawing: `DS:9AFA`, a word. */
+    /**
+     * Changing the colour is part of drawing: `DS:9AFA`, a word (`ov4:B1A2`, `B2E8`, `B3FE`, `C5D2`, `D408`, `D4A2`, `D4F4`,
+     * `DA3B`). The static screen also sets the text colour, `DS:9B69` (`C66E`).
+     */
     private val colour = setOf(FILL_COLOUR, FILL_COLOUR + 1)
 
     private inner class Scene(val ds: DsImage, val gfx: Gfx, val assets: RaceAssets) {
@@ -390,7 +393,7 @@ class RaceRendererTest {
         assertEquals(0x61, s.back.get(50, 100))
         s.clip(RACE_VIEW_RECT)
         s.draws { drawMedicsFrame(s.gfx, s.assets, MedicsFrameSnapshot(3, emptyList(), emptyList(), listOf(Triple(29, 82, 100)))) }
-        s.clip(RACE_FULL_RECT) // RaceSim.medicsStandingDust
+        s.clip(RACE_FULL_RECT) // RaceSim.medicsEnd
         s.draws { presentTrack(s.gfx, track) }
         assertEquals(listOf(0x11, 0xDD, 0x0F), listOf(s.screen.get(50, 100), s.screen.get(82, 100), s.screen.get(0x78, 0x18)))
     }

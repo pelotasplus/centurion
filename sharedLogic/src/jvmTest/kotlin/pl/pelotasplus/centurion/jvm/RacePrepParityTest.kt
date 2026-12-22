@@ -102,29 +102,32 @@ class RacePrepParityTest {
 
     /**
      * What the port does not keep in DS, or what this test stops short of:
-     * - 0042..0047: tick clock and mark 0, wall time.
+     * - 0042..0043, 0046..0047: low words of the tick clock and of mark 0, wall time.
      * - 008A: sound ISR divider (`017f:0019`).
-     * - 008C..0093: block codec, output far pointer, read index, bytes read (`017f:01E8..02D6`).
+     * - 008C..0090, 0092: block codec, output far pointer, read index, bytes read (`017f:01E8..02D6`).
      * - 0252 + 8k, slots 0..3: picture cache age (`017f:1413/1420`); the load flag at 0254 + 8k is compared.
      * - 9B4F: height of the last glyph (`017f:8D81`), scratch of the text routine; 6, the dashboard's small font.
      * - A088: plot routine of the line drawer (`017f:97C1`), scratch too; 82DE, the dashboard's lines. The port draws
      *   both ([RaceRenderer.drawStaticRaceScreen]), but its text and lines keep neither.
-     * - A3C8..A3C9, A3CC..A3CF: C heap size, rover and end (record A3C4, `017f:A58F..A5B6`).
-     * - A6B4..A6BB: song cache, segment/used/number of slots 1..2 (`017f:5D73`); slot 0 and the current song 3EEE are compared.
+     * - A3C9, A3CC..A3CD, A3CF: C heap size, rover and end (record A3C4, `017f:A58F..A5B6`).
+     * - A6B4..A6B7, A6BB: song cache, segment/used/number of slots 1..2 (`017f:5D73`); slot 0 and the current song 3EEE are compared.
      * - AC9B..C05F: codec read buffer AC60 (400h) and ring B060 (1000h), past the longest text at AC60.
      * - C0B8..C0BC: decoded picture header of cache slot 3 (`RACEEST`).
      * - C0CE: file loader's byte count (`017f:167D`).
-     * - C306..C309, C352..C357, C35C..C363: far pointers of the race's pictures and track, and the gallery's picture header.
+     * - C306..C309, C352..C357, C35C..C35D, C35F..C360, C362..C363: far pointers of the race's pictures and track, and the gallery's picture header.
      * - CA3C..CBC3: the stack, as deep as the captures differ (SP = CBC0 at the frame head).
      * - CC0A..FFFF: C heap (A3CA = CC0A).
+     *
+     * The gaps in these fields are bytes that are equal in all 12 captures, so they are compared.
      *
      * Compared, but only with themselves, as [prepMatchesAll12Captures] takes them from `frame0.bin`: C2BC..C2BD, the
      * `RACE` sheet's heap address (the sprite pointers built on it are tested by their offsets only), and 0680..0683,
      * where the pointer was drawn.
      */
     private val notModelled: Set<Int> = listOf(
-        0x42..0x47, 0x8A..0x8A, 0x8C..0x93, 0x9B4F..0x9B4F, 0xA088..0xA089, 0xA3C8..0xA3C9, 0xA3CC..0xA3CF, 0xA6B4..0xA6BB, 0xAC9B..0xC05F,
-        0xC0B8..0xC0BC, 0xC0CE..0xC0CE, 0xC306..0xC309, 0xC352..0xC357, 0xC35C..0xC363, 0xCA3C..0xCBC3, 0xCC0A..0xFFFF,
+        0x42..0x43, 0x46..0x47, 0x8A..0x8A, 0x8C..0x90, 0x92..0x92, 0x9B4F..0x9B4F, 0xA088..0xA089, 0xA3C9..0xA3C9, 0xA3CC..0xA3CD, 0xA3CF..0xA3CF,
+        0xA6B4..0xA6B7, 0xA6BB..0xA6BB, 0xAC9B..0xC05F, 0xC0B8..0xC0BC, 0xC0CE..0xC0CE, 0xC306..0xC309, 0xC352..0xC357,
+        0xC35C..0xC35D, 0xC35F..0xC360, 0xC362..0xC363, 0xCA3C..0xCBC3, 0xCC0A..0xFFFF,
     ).flatten().toSet() + (0..3).map { 0x252 + 8 * it }
 
     private fun machine(ready: LoadResult.Ready, ds: DsImage) =

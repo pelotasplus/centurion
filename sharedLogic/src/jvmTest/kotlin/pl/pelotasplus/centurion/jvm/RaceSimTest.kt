@@ -1251,7 +1251,7 @@ class RaceSimTest {
             assertEquals(0xFFFF, ds.raceFin(3))
             val state = sim.medicsInit(seq)
             while (!state.done) sim.stepMedicsFrame(state)
-            sim.medicsStandingDust()
+            sim.medicsEnd()
             assertEquals(skip + 1, draws())
         }
         race { // someone still on screen
@@ -1283,7 +1283,7 @@ class RaceSimTest {
         val state = r.sim.medicsInit(seq)
         for (at in listOf(CLIP_RECT, 0xC1E4, SCREEN_CLIP)) assertEquals(listOf(0, 61, 319, 170), r.ds.wordsAt(at, 4))
         val frames = buildList { while (!state.done) add(r.sim.stepMedicsFrame(state)) }
-        assertEquals(10, r.sim.medicsStandingDust().size)
+        r.sim.medicsEnd()
         for (at in listOf(CLIP_RECT, 0xC1E4, SCREEN_CLIP)) assertEquals(listOf(0, 0, 319, 199), r.ds.wordsAt(at, 4))
         return Medics(frames)
     }

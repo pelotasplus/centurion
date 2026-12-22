@@ -228,7 +228,7 @@ class RaceReplayTest {
                 painter?.medics(snap)
                 medics++
             }
-            sim.medicsStandingDust()
+            sim.medicsEnd()
             painter?.afterMedics()
         }
         painter?.panel()
@@ -510,7 +510,7 @@ class RaceReplayTest {
     private class Painter(ready: LoadResult.Ready, val ds: DsImage) {
         val m = GameMachine(ds, GameAssets.boot(ready), strategic = GameAssets.strategic(ready))
         val gfx get() = m.gfx
-        
+
         /** Called with the screen as it was before the frame. */
         var onTrack: (IntArray) -> Unit = {}
 
@@ -523,7 +523,10 @@ class RaceReplayTest {
             draws(TEXT_COLOUR..TEXT_COLOUR + 1) { drawStaticRaceScreen(gfx, assets) }
         }
 
-        /** Of all 64 KiB of DS a draw call may change the colour, and [also]. */
+        /**
+         * Of all 64 KiB of DS a draw call may change the colour (`DS:9AFA`: `ov4:B1A2`, `B2E8`, `B3FE`, `D408`, `D4A2`,
+         * `D4F4`, `DA3B`), and [also]: the text colour (`DS:9B69`) of the static screen, `C66E`.
+         */
         private fun draws(also: IntRange = IntRange.EMPTY, draw: RaceRenderer.() -> Unit) {
             val before = ds.bytes.copyOf()
             RaceRenderer.draw()

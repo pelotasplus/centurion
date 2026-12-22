@@ -101,13 +101,10 @@ internal enum class RaceEvent {
     RESULT_TIE,
 }
 
-private const val PLAYER = 3
-
-// CH_STATE and CH_ORDER values. 2 and 3 lash inwards and outwards, 5 is a driver on the ground, 7 is out or finished.
+// CH_STATE and CH_ORDER values, with DOWN. 2 and 3 lash inwards and outwards, 7 is out or finished.
 private const val WHIP = 1
 private const val LASH_IN = 2
 private const val LASH_OUT = 3
-private const val DOWN = 5
 private const val GONE = 7
 private const val BRAKE = 8
 private const val STEER_IN = 9
@@ -124,7 +121,6 @@ private const val BEHIND = 5
 private const val HORSES_BIT = 0x10
 private const val CHARIOT_BIT = 0x20
 
-private const val LAPS = 3
 private const val POINT_DISTANCE = 75
 private const val TRACK_DISTANCE = TrackTable.POINTS * POINT_DISTANCE
 private const val MIN_SPEED = 0x14
@@ -900,7 +896,7 @@ class RaceSim(
 
     /**
      * The frame of `ov4:D81D`, `D8BB` or `D97F`. The loop stops at [MedicsState.done], or earlier on Esc; either way
-     * [medicsStandingDust] follows.
+     * [medicsEnd] follows.
      */
     fun stepMedicsFrame(state: MedicsState): MedicsFrameSnapshot {
         check(!state.done) { "the medics have left" }
@@ -963,14 +959,13 @@ class RaceSim(
     }
 
     /**
-     * `ov4:D9F9..DA24`, the end of the medics: the clip rects back to the whole screen. The dust returned is what the
-     * original draws on an empty view, straight to the screen; the frame it returns to copies the back buffer, with the
-     * medics' last picture, over it at once (`B3B3..B3C3`), so it is never seen.
+     * `ov4:D9FF..DA24`, the end of the medics: the clip rects back to the whole screen. Before that the original draws
+     * standing dust on an empty view, straight to the screen (`D9F9`, `D9FC`). That changes no state, and the frame it
+     * returns to copies the back buffer, with the medics' last picture, over it at once (`B3B3..B3C3`): it is never seen,
+     * so there is nothing to draw.
      */
-    fun medicsStandingDust(): List<DustDrawDot> {
-        val dust = stepDust(false)
+    fun medicsEnd() {
         for (at in listOf(CLIP_RECT, RACE_BACK_CLIP, SCREEN_CLIP)) setClip(at, RACE_FULL_RECT)
-        return dust
     }
 
     // ------------------------------------------------------------------ results

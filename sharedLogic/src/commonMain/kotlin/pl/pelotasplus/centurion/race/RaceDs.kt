@@ -11,6 +11,18 @@ import pl.pelotasplus.centurion.state.DsImage
 internal const val RACE_CHARIOTS = 0xC2BE
 internal const val CHARIOT_SIZE = 0x12
 
+/** The player's chariot. */
+internal const val PLAYER = 3
+
+/** `CH_STATE` and `CH_ORDER` of a driver on the ground (`ov4:B366`). */
+internal const val DOWN = 5
+
+/** `CH_LAP` at the finish (`ov4:B3F0`). */
+internal const val LAPS = 3
+
+/** Colour of the ground on VGA (`ov4:B1AF`, `C356`, `DA3B`). */
+internal const val RACE_GROUND = 0x11
+
 // Record offsets. `+02` is never read or written by ov4.
 
 /** Distance accumulator (u16; `ov4:B28D`), still racing (u16, 0 = out; `B22C`), laps (s8; `B2C4` `jle`). */

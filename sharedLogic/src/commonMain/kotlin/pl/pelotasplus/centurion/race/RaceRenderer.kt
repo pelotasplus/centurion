@@ -10,15 +10,7 @@ import pl.pelotasplus.centurion.text.FontLoader
 import kotlin.math.max
 import kotlin.math.min
 
-/** The player's chariot. */
-private const val PLAYER = 3
-
-/** `CH_STATE` of a driver on the ground. */
-private const val DOWN = 5
-private const val LAPS = 3
-
-/** The ground on VGA (`ov4:B1AF`, `C356`, `DA3B`), and the empty part of a bar. */
-private const val GROUND = 0x11
+/** The empty part of a bar. */
 private const val BAR_EMPTY = 7
 private const val WHITE = 0x0F
 
@@ -31,16 +23,23 @@ private const val DUST_ROWS = 16
  * colours, the font and the clip rect, which the original's drawing sets too.
  *
  * A frame is [drawTrackFrame], the 7 ticks' wait, [drawPanel], and then [RaceSim.updatePanelStackWord], which clears the
- * flags the panel is drawn from. When [TrackFrameResult.medicsSeq] is set, the medics play in the middle of the frame:
- * [drawTrackBack]; each of their frames [drawMedicsFrame], the wait, [presentView]; [RaceSim.medicsStandingDust]; and
- * [presentTrack], which leaves the medics' last picture standing.
+ * flags the panel is drawn from.
+ *
+ * When [TrackFrameResult.medicsSeq] is set, the medics play in the middle of the frame:
+ * - [drawTrackBack], [RaceSim.medicsInit], and the type-ahead is flushed (`ov4:D80A`);
+ * - each of their frames: mark, [RaceSim.stepMedicsFrame], [drawMedicsFrame], *then* one key is read (`D875`, `D922`,
+ *   `D9CA`), then the wait and [presentView]. Esc in phases 1 and 2 leaves before that wait and skips the rest; in
+ *   phase 3 it leaves after the copy (`D9F2`);
+ * - [RaceSim.medicsEnd], a second flush (`DA25`), and [presentTrack], which leaves the medics' last picture standing.
+ *
+ * The frame's own wait and panel follow, without a new mark: that wait runs from the last medics frame's.
  */
 object RaceRenderer {
     /** `ov4:C5C4..C6C8`. */
     fun drawStaticRaceScreen(gfx: Gfx, assets: RaceAssets) {
         val ds = gfx.ds
         gfx.sprite(assets.circus, 0, 0)
-        ds.w16(FILL_COLOUR, GROUND)
+        ds.w16(FILL_COLOUR, RACE_GROUND)
         gfx.fill(0, 0x3D, 0x13F, 0xC7)
         gfx.bevel(1, 0xAB, 0x13E, 0xC6, 0)
         val inside = ds.u16(PANEL_COLOUR)
@@ -132,7 +131,7 @@ object RaceRenderer {
             if (due(F_HORSE)) drawBar(gfx, 0xC7, 0x135, 0xB3..0xB5, ds.raceHorse(PLAYER), 0x3C, colour = 4)
             if (due(F_CDMG)) drawBar(gfx, 0xC7, 0x135, 0xBC..0xBE, ds.raceCdmg(PLAYER), 0x14, colour = 1)
         }
-        // Four pictures; DS:C350 can pass 3 (an opponent on lap 4, or Q-RACE-01), where the original draws heap bytes.
+        // Four pictures; DS:C350 can pass 3, where the original draws heap bytes and the port nothing (Q-RACE-04).
         if (due(F_LAPS)) assets.laps.getOrNull(max(0, ds.s8(RACE_LEAD)))?.let { gfx.sprite(it, 0x86, 0xB9) }
     }
 
@@ -155,7 +154,7 @@ object RaceRenderer {
 
     /**
      * `ov4:D820..D86A`, `D8BE..D91F`, `D983..D9BF`: a medics frame in the back buffer; [presentView] shows it. The clip
-     * rect stays on the view, as [RaceSim.medicsInit] left it, until [RaceSim.medicsStandingDust].
+     * rect stays on the view, as [RaceSim.medicsInit] left it, until [RaceSim.medicsEnd].
      */
     fun drawMedicsFrame(gfx: Gfx, assets: RaceAssets, snap: MedicsFrameSnapshot) {
         gfx.targetBack()
@@ -166,7 +165,7 @@ object RaceRenderer {
 
     /** `ov4:B1A2..B211`, `DA2E`: the view cleared, and the dust on it. Leaves the clip rect on the view. */
     private fun drawGround(gfx: Gfx, dust: List<DustDrawDot>) {
-        gfx.ds.w16(FILL_COLOUR, GROUND)
+        gfx.ds.w16(FILL_COLOUR, RACE_GROUND)
         gfx.fill(0, 0x3D, 0x13F, 0xAA)
         setClip(gfx, RACE_VIEW_RECT)
         for (dot in dust) drawDustDot(gfx, dot)

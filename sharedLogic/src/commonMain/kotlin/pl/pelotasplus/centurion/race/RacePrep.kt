@@ -32,12 +32,6 @@ import pl.pelotasplus.centurion.strategic.unlightItem
 import pl.pelotasplus.centurion.strategic.yesNo
 import pl.pelotasplus.centurion.timing.GameScheduler
 
-/** The player's chariot. */
-private const val PLAYER = 3
-
-/** The ground on VGA (`ov4:C356`). */
-private const val RACE_GROUND = 0x11
-
 private const val PLAYER_TOP = 0x64
 private const val OPPONENT_TOP = 0x6E
 private const val START_ACC = 0x4074
