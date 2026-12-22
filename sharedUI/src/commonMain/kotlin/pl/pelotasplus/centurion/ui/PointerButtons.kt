@@ -22,8 +22,8 @@ class PointerButtons {
         return out
     }
 
-    /** Takes [now] as already known: what is down is no new press. */
-    fun adopt(now: Int) { down = now }
+    /** Takes [now] as already known: what is down is no new press. What has come up since is still a release. */
+    fun adopt(now: Int) { down = down or now }
 
     /** Releases may be missed while paused. */
     fun clear() { down = 0 }
@@ -150,14 +150,24 @@ internal class CanvasPointer {
     val touch = TouchPress()
     private val buttons = PointerButtons()
     private val moves = PointerMoves()
-    private val deltas = PointerDeltaTracker()
+    /** The mouse and a finger may move at the same time, each from its own place. */
+    private val mouseDeltas = PointerDeltaTracker()
+    private val fingerDeltas = PointerDeltaTracker()
     private var wasRelative = false
+    private var width = 0f
+    private var height = 0f
 
     /** The finger that steers. */
     private var finger: Long? = null
 
     fun update(relative: Boolean, context: InputContext, e: CanvasEvent): List<GameAction> {
         if (follow(relative) && e.kind != CanvasEvent.Kind.Press) buttons.adopt(e.buttons)
+        if (e.width != width || e.height != height) {
+            // The same place is another game pixel now.
+            width = e.width
+            height = e.height
+            dropAnchors()
+        }
         if (relative) return if (e.mouse) steer(e) else drag(e)
         val c = e.pointers.first()
         val at = CanvasMapping.toGame(c.x, c.y, e.width, e.height)
@@ -175,11 +185,11 @@ internal class CanvasPointer {
         return if (relative) emptyList() else pollTouchTimeout(context, due, touch)
     }
 
-    /** Pause and focus loss. */
+    /** Pause and focus loss. The last pixel stays known, so a click after it leaves a game warp alone (Q-INPUT-01). */
     fun clear() {
         buttons.clear()
         touch.clear()
-        dropMoves()
+        dropAnchors()
     }
 
     /**
@@ -190,21 +200,22 @@ internal class CanvasPointer {
         if (relative == wasRelative) return false
         wasRelative = relative
         touch.clear()
-        dropMoves()
+        moves.clear()
+        dropAnchors()
         return true
     }
 
-    private fun dropMoves() {
-        moves.clear()
-        deltas.clear()
+    private fun dropAnchors() {
+        mouseDeltas.clear()
+        fingerDeltas.clear()
         finger = null
     }
 
     private fun steer(e: CanvasEvent): List<GameAction> {
         // Coming back elsewhere is no move.
-        if (e.kind == CanvasEvent.Kind.Enter || e.kind == CanvasEvent.Kind.Exit) deltas.clear()
+        if (e.kind == CanvasEvent.Kind.Enter || e.kind == CanvasEvent.Kind.Exit) mouseDeltas.clear()
         val c = e.pointers.first()
-        val move = if (e.kind == CanvasEvent.Kind.Exit) null else gameAt(c, e)?.let { (x, y) -> deltas.move(x, y) }
+        val move = if (e.kind == CanvasEvent.Kind.Exit) null else gameAt(c, e)?.let { (x, y) -> mouseDeltas.move(x, y) }
         return listOfNotNull(move) + buttons.update(e.buttons, inside = true)
     }
 
@@ -212,10 +223,10 @@ internal class CanvasPointer {
     private fun drag(e: CanvasEvent): List<GameAction> {
         val down = e.pointers.filter { it.pressed }
         val c = down.firstOrNull { it.id == finger } ?: down.firstOrNull()
-        if (c?.id != finger) deltas.clear()
+        if (c?.id != finger) fingerDeltas.clear()
         finger = c?.id
         val (x, y) = c?.let { gameAt(it, e) } ?: return emptyList()
-        return listOfNotNull(deltas.move(x, y))
+        return listOfNotNull(fingerDeltas.move(x, y))
     }
 
     private fun gameAt(c: CanvasEvent.Pointer, e: CanvasEvent) = CanvasMapping.toGameFloat(c.x, c.y, e.width, e.height)

@@ -194,6 +194,7 @@ class TouchControlsLayoutTest {
         density: Float = 1f,
         context: InputContext,
         touchControls: Boolean,
+        onTrack: () -> Boolean = { false },
         post: (GameAction) -> Unit = {},
         panels: @Composable () -> Unit = {},
         block: (ImageComposeScene, Image) -> Unit,
@@ -216,6 +217,7 @@ class TouchControlsLayoutTest {
                         touchControls = touchControls,
                         showTextEntry = showTextEntry,
                         touchPress = touchPress,
+                        onTrack = onTrack(),
                         post = post,
                         onTypeAnswer = {},
                         onToggleHelp = {},
@@ -253,7 +255,7 @@ class TouchControlsLayoutTest {
     )
 
     private fun assertHoldableLayout(context: InputContext, holdables: Set<String>, densities: List<Float>, evidence: String?) {
-        val actions = overlayActions(context, touch = true)
+        val actions = overlayActions(context, touch = true, onTrack = true)
         assertEquals(7, actions.size)
         val evidenceDir = System.getenv("CENTURION_EVIDENCE_DIR")?.takeIf { it.isNotBlank() && evidence != null }?.let(::File)
 
@@ -265,6 +267,7 @@ class TouchControlsLayoutTest {
                 density = density,
                 context = context,
                 touchControls = true,
+                onTrack = { true },
             ) { scene, img ->
                 val widthPx = widthDp * density
                 val heightPx = heightDp * density
@@ -333,6 +336,46 @@ class TouchControlsLayoutTest {
                     File(evidenceDir, "$evidence-${widthDp}x${heightDp}-after.png").writeBytes(png.bytes)
                 }
             }
+        }
+    }
+
+    /** Nothing else changes with the flag here: the buttons must follow it by themselves, both ways. */
+    @Test
+    fun Q_RACE_06_steeringButtonsShowOnlyOnTheTrack() {
+        var relative = false
+        val s = TestSessions.session(TestSessions::keypadDs).also {
+            it.machine.context = InputContext.ChariotRace
+            it.relativePointerProvider = { relative }
+        }
+        var now = 0L
+        val steering = listOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT)
+        s.onFrame(0)
+        withChromeScene(360, 640, context = InputContext.ChariotRace, touchControls = true, onTrack = { s.onTrack }, post = s::post) { scene, _ ->
+            fun step(on: Boolean) {
+                relative = on
+                repeat(3) { now += 14; s.onFrame(now) }
+                // A state change may reach the composition one frame later; the scene says so.
+                var n = 0
+                do scene.render(now * 1_000_000) while (scene.hasInvalidations() && n++ < 10)
+            }
+            fun assertShown(on: Boolean, label: String) {
+                for (b in steering) assertEquals(on, findByText(scene, b) != null, "$label: $b")
+                assertNotNull(findByText(scene, CANCEL), label)
+            }
+            assertShown(false, "preparation")
+            step(true)
+            assertShown(true, "track")
+            val at = assertNotNull(findByText(scene, WHIP)).boundsInRoot.center
+            scene.sendPointerEvent(PointerEventType.Press, at, timeMillis = now)
+            step(true)
+            assertEquals(8, s.machine.ds.u8(0xA2))
+            step(false)
+            assertShown(false, "after the track")
+            assertEquals(0, s.machine.ds.u8(0xA2), "let go")
+            scene.sendPointerEvent(PointerEventType.Release, at, timeMillis = now)
+            step(true)
+            assertShown(true, "the next race")
+            assertEquals(0, s.machine.ds.u8(0xA2))
         }
     }
 
@@ -485,6 +528,7 @@ class TouchControlsLayoutTest {
                     heightDp = heightDp,
                     context = context,
                     touchControls = true,
+                    onTrack = { true },
                     panels = panelContent,
                 ) { scene, _ ->
                     val shellRect = unionRect(
@@ -507,6 +551,7 @@ class TouchControlsLayoutTest {
                 heightDp = heightDp,
                 context = context,
                 touchControls = true,
+                onTrack = { true },
             ) { scene, img ->
                 coveredRect = assertNotNull(findButtonByText(scene, covered)).boundsInRoot
                 baselineImg = img
@@ -520,6 +565,7 @@ class TouchControlsLayoutTest {
                 heightDp = heightDp,
                 context = context,
                 touchControls = true,
+                onTrack = { true },
                 post = { debugPosted += it },
                 panels = { Panel("Debug", "tick 0\ncontext $context") },
             ) { scene, img ->
@@ -558,6 +604,7 @@ class TouchControlsLayoutTest {
                 heightDp = heightDp,
                 context = context,
                 touchControls = true,
+                onTrack = { true },
                 post = { posted += it },
                 panels = { SettingsPanel(state) },
             ) { scene, img ->

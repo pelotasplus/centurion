@@ -1179,8 +1179,8 @@ class OverlayStateTest {
 
     private fun finger(id: Long, x: Float, down: Boolean, was: Boolean, y: Float = 120f) = CanvasEvent.Pointer(id, x, y, down, was)
 
-    private fun touch(vararg p: CanvasEvent.Pointer, at: Long = 0) =
-        CanvasEvent(CanvasEvent.Kind.Other, mouse = false, buttons = 0, uptime = at, 320f, 240f, p.toList())
+    private fun touch(vararg p: CanvasEvent.Pointer, at: Long = 0, w: Float = 320f) =
+        CanvasEvent(CanvasEvent.Kind.Other, mouse = false, buttons = 0, uptime = at, w, 240f, p.toList())
 
     @Test
     fun Q_RACE_06_toGameFloatCoversTheWholeCanvas() {
@@ -1244,6 +1244,17 @@ class OverlayStateTest {
             assertEquals(listOf<GameAction>(button(1, false)), p.update(!start, race, mouse(101f)).filter { it is GameAction.PointerButton })
             assertTrue(button(1, true) in p.update(!start, race, mouse(101f, down = 1, kind = CanvasEvent.Kind.Press)))
         }
+        // The release is the first event after the change.
+        for (start in listOf(false, true)) {
+            val p = CanvasPointer()
+            p.update(start, race, mouse(100f))
+            p.update(start, race, mouse(100f, down = 3, kind = CanvasEvent.Kind.Press))
+            assertEquals(
+                listOf<GameAction>(button(1, false)),
+                p.update(!start, race, mouse(100f, down = 2)).filter { it is GameAction.PointerButton }, "$start: let go",
+            )
+            assertEquals(listOf<GameAction>(button(2, false)), p.update(!start, race, mouse(100f)))
+        }
         // Held through a pause, which forgets the buttons, and then the end of the track.
         val p = CanvasPointer()
         p.update(true, race, mouse(100f, down = 1, kind = CanvasEvent.Kind.Press))
@@ -1275,6 +1286,38 @@ class OverlayStateTest {
         assertEquals(listOf<GameAction>(delta(4, 0)), p.update(true, race, touch(b(200f), a(104f))), "the first finger steers, in any order")
         assertEquals(emptyList(), p.update(true, race, touch(a(104f, down = false), b(200f))), "the second takes over where it is")
         assertEquals(listOf<GameAction>(delta(-5, 0)), p.update(true, race, touch(b(195f))))
+    }
+
+    @Test
+    fun Q_RACE_06_mouseAndFingerDoNotMixTheirMoves() {
+        val p = CanvasPointer()
+        p.update(true, race, touch(finger(1, 100f, down = true, was = false)))
+        assertEquals(emptyList(), p.update(true, race, mouse(300f)))
+        assertEquals(emptyList(), p.update(true, race, touch(finger(1, 100f, down = true, was = true))))
+        assertEquals(listOf<GameAction>(delta(-1, 0)), p.update(true, race, mouse(299f)))
+        assertEquals(listOf<GameAction>(delta(2, 0)), p.update(true, race, touch(finger(1, 102f, down = true, was = true))))
+    }
+
+    @Test
+    fun Q_RACE_06_aResizedCanvasIsNoMove() {
+        val p = CanvasPointer()
+        p.update(true, race, mouse(100f))
+        assertEquals(emptyList(), p.update(true, race, mouse(100f, w = 640f)))
+        assertEquals(listOf<GameAction>(delta(3, 0)), p.update(true, race, mouse(103f, w = 640f)))
+        p.update(true, race, touch(finger(1, 50f, down = true, was = false)))
+        assertEquals(emptyList(), p.update(true, race, touch(finger(1, 50f, down = true, was = true), w = 640f)))
+        assertEquals(listOf<GameAction>(delta(4, 0)), p.update(true, race, touch(finger(1, 54f, down = true, was = true), w = 640f)))
+    }
+
+    /** Q-INPUT-01: the game may have moved the pointer before the pause, and the click belongs there. */
+    @Test
+    fun aClickAfterAPauseLeavesThePointerWhereTheGamePutIt() {
+        for (context in listOf(InputContext.StrategicMap, race)) {
+            val p = CanvasPointer()
+            assertEquals(listOf<GameAction>(GameAction.PointerMove(100, 100)), p.update(false, context, mouse(100f)))
+            p.clear()
+            assertEquals(listOf<GameAction>(button(1, true)), p.update(false, context, mouse(100f, down = 1, kind = CanvasEvent.Kind.Press)), "$context")
+        }
     }
 
     @Test
@@ -1329,6 +1372,7 @@ class OverlayStateTest {
         init { s.onFrame(0) }
         fun ticks(n: Int) = repeat(n) { now += 14; s.onFrame(now) }
         fun key(ch: Char, down: Boolean) = s.hostKey(GameAction.Key(ScanCodes.of(ch)!!, if (down) ch.code else 0, down))
+        fun key(key: Key, ch: Char, down: Boolean) = s.hostKey((HostKeys.map(key, ch.code, down) as HostInput.Game).key)
     }
 
     @Test
@@ -1381,6 +1425,51 @@ class OverlayStateTest {
         assertEquals('d'.code, r.s.machine.keyboard.read(), "pressed anew it is a letter")
     }
 
+    /** NumLock digits, and letters pressed before the start, are held under their own scan code. */
+    @Test
+    fun Q_RACE_06_noKeyHeldOverTheFinishTypes() {
+        for ((key, ch) in listOf(Key.NumPad4 to '4', Key.D to 'd', Key.X to 'x', Key.Spacebar to ' ', Key.Enter to '\r')) {
+            val r = RaceSession()
+            r.key(key, ch, true)
+            r.ticks(1)
+            r.relative = true
+            r.ticks(1)
+            r.key(key, ch, true)
+            r.ticks(1)
+            r.s.machine.keyboard.flush()
+            r.relative = false
+            r.ticks(2)
+            repeat(3) { r.key(key, ch, true); r.ticks(1) }
+            assertEquals(listOf(0, 0), listOf(r.held, r.s.machine.keyboard.pending()), "$key")
+            r.key(key, ch, false)
+            r.key(key, ch, true)
+            r.ticks(2)
+            assertEquals(ch.code, r.s.machine.keyboard.read(), "$key pressed anew")
+        }
+    }
+
+    /** Help or Pause over the result box: the key goes on repeating after it, or comes up meanwhile. */
+    @Test
+    fun Q_RACE_06_aKeyHeldOverTheFinishAndAPauseTypesNothing() {
+        for (letGo in listOf(false, true)) {
+            val r = RaceSession()
+            r.relative = true
+            r.ticks(1)
+            r.key('d', true)
+            r.ticks(1)
+            r.relative = false
+            r.ticks(2)
+            r.s.machine.keyboard.flush()
+            r.s.setPaused(GameSession.Pause.HelpOpen, true)
+            if (letGo) r.key('d', false)
+            r.s.setPaused(GameSession.Pause.HelpOpen, false)
+            r.ticks(1)
+            r.key('d', true)
+            r.ticks(2)
+            assertEquals(if (letGo) 'd'.code else 0, r.s.machine.keyboard.read(), "let go: $letGo")
+        }
+    }
+
     /** Keys and buttons that are down when the track starts stay down until they are let go. */
     @Test
     fun Q_RACE_06_whatIsHeldAtTheStartStaysHeld() {
@@ -1401,8 +1490,9 @@ class OverlayStateTest {
     fun Q_RACE_06_chariotTouchButtonsEmitDirectionAndCancel() {
         assertEquals("Chariot race", contextLabel(race))
         val actions = listOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT, CANCEL)
-        assertEquals(actions, overlayActions(race, touch = true))
-        assertEquals(emptyList(), overlayActions(race, touch = false))
+        assertEquals(actions, overlayActions(race, touch = true, onTrack = true))
+        assertEquals(listOf(CANCEL), overlayActions(race, touch = true, onTrack = false))
+        for (onTrack in listOf(false, true)) assertEquals(emptyList(), overlayActions(race, touch = false, onTrack))
         assertEquals(listOf(2, 1, 4, 8, 10, 9, null), actions.map(::chariotRaceDirectionBits))
 
         val r = RaceSession()
@@ -1433,5 +1523,25 @@ class OverlayStateTest {
         r.s.post(GameAction.Direction(2, pressed = false))
         r.ticks(2)
         assertEquals(0, r.held)
+    }
+
+    /** As above with the keyboard on the steering: the arrow, the letter or the keypad is still down. */
+    @Test
+    fun Q_RACE_06_aLashButtonLetGoKeepsTheSteeringKeyHeld() {
+        for ((key, ch) in listOf(Key.DirectionLeft to '\u0000', Key.A to 'a', Key.NumPad4 to '4')) {
+            val r = RaceSession()
+            r.relative = true
+            r.ticks(1)
+            r.key(key, ch, true)
+            r.s.post(GameAction.Direction(10, pressed = true))
+            r.ticks(2)
+            assertEquals(10, r.held, "$key")
+            r.s.post(GameAction.Direction(10, pressed = false))
+            r.ticks(2)
+            assertEquals(2, r.held, "$key")
+            r.key(key, ch, false)
+            r.ticks(1)
+            assertEquals(0, r.held, "$key up")
+        }
     }
 }

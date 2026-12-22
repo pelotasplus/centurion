@@ -9,6 +9,7 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.pointer.PointerButtons as HostButtons
@@ -33,7 +34,9 @@ import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.MapOutcome
+import pl.pelotasplus.centurion.strategic.MenuDesc
 import pl.pelotasplus.centurion.text.FontLoader
+import pl.pelotasplus.centurion.text.TextLayout
 import pl.pelotasplus.centurion.util.findCaseInsensitive
 import java.io.File
 import kotlin.test.Test
@@ -66,7 +69,7 @@ class RaceInputTest {
 
     private val data by lazy(::ready)
 
-    private inner class Host(ready: LoadResult.Ready, val w: Int = 360, val h: Int = 640, density: Float = 1f) {
+    private inner class Host(ready: LoadResult.Ready, val w: Int, val h: Int, private val density: Float) {
         val s = GameSession(ready, BootOptions(biosTicks = 0), script = { m ->
             m.context = InputContext.StrategicMap
             m.display.dac.loadCmap(m.assets.cmap)
@@ -87,7 +90,7 @@ class RaceInputTest {
                         s.machine.display.screen, s.machine.display.dac.toPalette(),
                         Modifier.fillMaxSize().gamePointer(s, pointer), frameVersion = frame,
                     )
-                    ShellChrome(s.machine.context, true, false, pointer.touch, s::post, {}, {}, {}, {})
+                    ShellChrome(s.machine.context, true, false, pointer.touch, s.onTrack, s::post, {}, {}, {}, {})
                 }
             }
         }
@@ -148,14 +151,47 @@ class RaceInputTest {
             scene.render(now * 1_000_000)
         }
 
-        fun button(label: String): Offset {
+        /** Where the buttons are, by their text, once the scene has nothing left to draw. */
+        fun buttonRects(): Map<String, Rect> {
+            var n = 0
+            while (scene.hasInvalidations() && n++ < 10) scene.render(now * 1_000_000)
             fun all(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::all)
-            val node = scene.semanticsOwners.flatMap { all(it.rootSemanticsNode) }
-                .first { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true }
-            return node.boundsInRoot.center
+            return scene.semanticsOwners.flatMap { all(it.rootSemanticsNode) }
+                .mapNotNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.let { t -> t.joinToString("") { it.text } to n.boundsInRoot } }.toMap()
+        }
+
+        fun button(label: String): Offset = buttonRects().getValue(label).center
+
+        /** The touch buttons in view, without the shell's own three. */
+        fun touchButtons() = buttonRects().keys - setOf("Help", "Debug", "Settings")
+
+        /** Item [i] on the canvas, its mark and label; the box that takes the click goes on to the right. */
+        fun itemRect(d: MenuDesc, i: Int): Rect {
+            val image = CanvasMapping.destRect(w * density, h * density)
+            fun x(v: Int) = image.left + v * image.width / 320
+            fun y(v: Int) = image.top + v * image.height / 200
+            val left = d.x1 + d.boxX1(i)
+            val right = left + 0x0B + TextLayout.measure(s.machine.gfx.font(), d.label(i))
+            return Rect(x(left), y(d.y1 + d.boxY1(i)), x(right), y(d.y1 + d.boxY2(i) + 1))
         }
 
         fun key(key: Key, ch: Char, down: Boolean) = s.hostKey((HostKeys.map(key, ch.code, down) as HostInput.Game).key)
+
+        /** To the start wait: the gallery is cut, the track not on yet. */
+        fun toStartWait() = apply {
+            ticks(2)
+            type('l', 'x', 'r', 'y', ' ')
+            assertFalse(s.relativePointer)
+        }
+
+        fun toFinish() { ds.w16(0xC32C, 1) }
+
+        /** The player one step from the finish, the others still running. */
+        fun aboutToWin() {
+            val player = 0xC2BE + 3 * 0x12
+            ds.w8(0xC350, 2)
+            ds.w8(player + 6, 2); ds.w8(player + 0xB, 30); ds.w16(player, 368 * 75 - 1); ds.w16(0xC30A + 4 * 3 + 2, 367)
+        }
 
         fun endTrack() { ds.w16(0xC32C, 1); ticks(10); assertFalse(s.relativePointer) }
 
@@ -291,7 +327,9 @@ class RaceInputTest {
             finger(2, button(LASH_LEFT))
             ticks(2)
             assertEquals(10, held)
+            assertEquals(setOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT, CANCEL), touchButtons())
             endTrack()
+            assertEquals(setOf(CANCEL), touchButtons())
             assertNothingHeld("touch")
             finger(1, Offset(150f, 320f))
             ticks(60)
@@ -305,6 +343,123 @@ class RaceInputTest {
             ticks(6)
             assertNotNull(s.outcome, "a tap closes it")
         }
+    }
+
+    /** Pressed in the start wait and let go on the track without a move between. */
+    @Test
+    fun Q_RACE_06_aMouseButtonFromBeforeTheStartComesUp() = host {
+        toStartWait()
+        mouse(100)
+        mouse(100, down = 1, type = PointerEventType.Press)
+        while (!s.relativePointer) ticks(1)
+        frame()
+        assertEquals(1, buttons, "still down")
+        mouse(100, type = PointerEventType.Release)
+        frame(); frame()
+        assertNothingHeld("let go")
+    }
+
+    /** The key repeats on every tick, so one repeat is always in the last frame. */
+    @Test
+    fun Q_RACE_06_noKeyHeldOverTheFinishClosesTheBox() {
+        for ((key, ch) in listOf(Key.NumPad4 to '4', Key.D to 'd', Key.Spacebar to ' ')) for (early in listOf(false, true)) host {
+            val label = "$key, before the start: $early"
+            toStartWait()
+            if (early) key(key, ch, true)
+            while (!s.relativePointer) ticks(1)
+            frame()
+            repeat(20) { key(key, ch, true); ticks(1) }
+            toFinish()
+            repeat(40) { key(key, ch, true); ticks(1) }
+            assertNull(s.outcome, "$label: the box is closed")
+            assertEquals(2, depth, "$label: the box is up")
+            assertNothingHeld(label)
+            key(key, ch, false)
+            ticks(5)
+            assertNull(s.outcome, label)
+            key(key, ch, true)
+            ticks(6)
+            assertNotNull(s.outcome, "$label: pressed anew it closes the box")
+        }
+    }
+
+    /** The parade after a win ends at any key or click, but not at one held since the track. */
+    @Test
+    fun Q_RACE_06_whatIsHeldOverAWinDoesNotCutTheParade() = host {
+        toTrack()
+        mouse(100)
+        mouse(100, down = 1, type = PointerEventType.Press)
+        key(Key.NumPad6, '6', true)
+        aboutToWin()
+        var n = 0
+        while (s.relativePointer) { assertTrue(n++ < 30, "no finish"); key(Key.NumPad6, '6', true); ticks(1) }
+        repeat(20) { key(Key.NumPad6, '6', true); mouse(100, down = 1); ticks(1) }
+        assertEquals(2, depth, "the box is up")
+        s.post(GameAction.Char('x'.code))
+        ticks(4)
+        assertEquals(1, depth, "the parade")
+        repeat(300) { key(Key.NumPad6, '6', true); mouse(100 + it % 2, down = 1); ticks(1) }
+        assertNothingHeld("parade")
+        assertNull(s.outcome, "it runs on")
+        assertEquals(setOf(CANCEL), touchButtons())
+        key(Key.NumPad6, '6', false)
+        mouse(100, type = PointerEventType.Release)
+        ticks(20)
+        assertNull(s.outcome)
+        mouse(100, down = 1, type = PointerEventType.Press)
+        ticks(8) // it looks once a frame
+        mouse(100, type = PointerEventType.Release)
+        ticks(10)
+        assertNotNull(s.outcome, "a new click cuts it")
+    }
+
+    /** Whipped with a NumLock 8 until the driver falls, and held on. */
+    @Test
+    fun Q_RACE_06_escCutsTheMedicsWithAKeyHeld() = host {
+        toTrack()
+        fun hold(ticks: Int) = repeat(ticks) { key(Key.NumPad8, '8', true); ticks(1) }
+        var n = 0
+        while (s.relativePointer) { assertTrue(n++ < 5000, "no fall"); hold(1) }
+        hold(30)
+        assertNothingHeld("medics")
+        assertEquals(1, depth, "the medics are on")
+        assertEquals(setOf(CANCEL), touchButtons())
+        key(Key.Escape, '\u001B', true)
+        key(Key.Escape, '\u001B', false)
+        hold(20)
+        assertEquals(2, depth, "the box is up")
+        hold(40)
+        assertEquals(2, depth, "and stays")
+        assertNull(s.outcome)
+    }
+
+    /** At 640x360 the canvas's buttons lie over the picture; they must leave every menu item free. */
+    @Test
+    fun Q_RACE_06_noButtonCoversThePreparation() = host(640, 360) {
+        fun assertFree(at: Int, label: String) {
+            val menu = MenuDesc(ds, at)
+            assertTrue(menu.count >= 3, label)
+            assertEquals(setOf(CANCEL), touchButtons(), label)
+            for (i in 0 until menu.count) for ((name, rect) in buttonRects()) {
+                val item = itemRect(menu, i)
+                assertFalse(item.overlaps(rect), "$label: $name $rect over '${menu.label(i)}' $item")
+            }
+        }
+        ticks(4)
+        assertFree(0x88E6, "chariots")
+        // The middle of the first item, by finger.
+        val treasury = GameState(ds).treasury
+        val item = itemRect(MenuDesc(ds, 0x88E6), 0).center
+        finger(1, item)
+        finger(1, null)
+        ticks(8)
+        assertTrue(GameState(ds).treasury < treasury, "a tap buys the chariot")
+        type('x')
+        assertFree(0x88F8, "preparation")
+        type('b')
+        assertFree(0x890A, "bet")
+        type('d', 's')
+        assertFree(0x891C, "skulduggery")
     }
 
     @Test
@@ -355,12 +510,24 @@ class RaceInputTest {
     fun raceControlsPictures() {
         val dir = System.getenv("CENTURION_EVIDENCE_DIR")?.takeIf { it.isNotBlank() }?.let(::File) ?: return
         dir.mkdirs()
+        fun Host.save(name: String) {
+            val png = assertNotNull(scene.render(1_000_000_000_000).encodeToData(EncodedImageFormat.PNG))
+            File(dir, "task-10-race-$name-${w}x$h-after.png").writeBytes(png.bytes)
+        }
         for ((w, h) in listOf(360 to 640, 640 to 360)) host(w, h, density = 2f) {
             toTrack()
             repeat(20) { frame() }
             finger(1, button(WHIP))
-            val png = assertNotNull(scene.render(1_000_000_000_000).encodeToData(EncodedImageFormat.PNG))
-            File(dir, "task-10-race-touch-${w}x$h-after.png").writeBytes(png.bytes)
+            save("touch")
+        }
+        host(640, 360, density = 2f) {
+            ticks(4)
+            save("chariots")
+        }
+        host(640, 360, density = 2f) {
+            ticks(2)
+            type('l', 'x')
+            save("prep")
         }
     }
 }

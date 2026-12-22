@@ -52,12 +52,14 @@ class GameMachine(
     /**
      * True only during the live race loop (Q-RACE-06). While false, a posted `PointerDelta` is ignored;
      * switching it off drops the pending one, so a late delta cannot move the pointer in a menu. It also lets go of the
-     * mouse buttons and drops queued ones: a lash over the finish would close the result box on the same tick.
+     * mouse buttons and drops queued ones, queued key presses and the typed-ahead keys: any of them would close the
+     * result box on the same tick. Queued key releases stay.
      */
     var relativePointer: Boolean = false
         internal set(value) {
             if (field && !value) {
-                events.removeAll { it is GameAction.PointerButton }
+                events.removeAll { it is GameAction.PointerButton || it.isKeyPress }
+                keyboard.flush()
                 for (button in 0..2) mouse.hostButton(button, down = false)
             }
             field = value
@@ -150,5 +152,14 @@ class GameMachine(
         const val CURRENT_SONG_DS = 0x3EEE
     }
 }
+
+/** Whether it puts a key into the type-ahead ring. */
+private val GameAction.isKeyPress: Boolean
+    get() = when (this) {
+        is GameAction.Key -> pressed
+        is GameAction.Direction -> pressed
+        is GameAction.Char, is GameAction.Hotkey, GameAction.Confirm, GameAction.Skip, GameAction.Cancel, GameAction.Backspace -> true
+        GameAction.ToggleSound, is GameAction.PointerMove, is GameAction.PointerDelta, is GameAction.PointerButton -> false
+    }
 
 suspend fun GameScheduler.nextTick() = waitTicks(1)

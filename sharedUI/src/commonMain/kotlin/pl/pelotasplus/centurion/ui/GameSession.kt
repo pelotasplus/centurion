@@ -62,7 +62,7 @@ class GameSession(
     private val heldKeys = LinkedHashMap<Int, Int>()
     private val heldButtons = LinkedHashSet<Int>()
     private val heldDirections = LinkedHashSet<Int>()
-    /** Letters that steered when the track ended: their repeats must not type into the result box. */
+    /** Keys (raw scans) down when the track ended: silent until let go, as their repeats would close the result box. */
     private val spentKeys = HashSet<Int>()
 
     /** [GameMachine.relativePointer]; a test may set its own. */
@@ -70,7 +70,10 @@ class GameSession(
 
     /** On the race track (Q-RACE-06): the mouse and touch steer by their moves, and W/A/S/D steer. */
     internal val relativePointer: Boolean get() = relativePointerProvider()
-    private var wasRelative = false
+
+    /** [relativePointer] after the last tick, as Compose state for the touch buttons. */
+    var onTrack by mutableStateOf(false)
+        private set
 
     /** [totalMillis]: integer frame time from any fixed origin; only deltas are used. */
     fun onFrame(totalMillis: Long) {
@@ -91,14 +94,14 @@ class GameSession(
         val cur = machine.context
         val left = cur != lastContext && (lastContext == InputContext.SeaDuel || lastContext == InputContext.ChariotRace)
         val relative = relativePointer
-        val trackOver = wasRelative && !relative
-        if (trackOver) heldKeys.forEach { (raw, emitted) -> if (raw != emitted) spentKeys += raw }
+        val trackOver = onTrack && !relative
+        if (trackOver) spentKeys += heldKeys.keys
         if (left || trackOver) {
             releaseHeld()
             machine.clearPendingPointerDelta()
         }
         lastContext = cur
-        wasRelative = relative
+        onTrack = relative
     }
 
     fun setPaused(reason: Pause, on: Boolean) {
@@ -111,18 +114,19 @@ class GameSession(
         if (on) {
             releaseHeld()
             machine.clearPendingPointerDelta()
-            spentKeys.clear()
+            // Without the focus the releases go elsewhere.
+            if (reason == Pause.FocusLost) spentKeys.clear()
         }
     }
 
     fun togglePaused(reason: Pause) = setPaused(reason, reason !in pauses)
 
     fun hostKey(a: GameAction.Key) {
-        if (!accepting) return
         if (a.scan in spentKeys) {
-            if (!a.pressed) spentKeys -= a.scan
+            if (!a.pressed) spentKeys -= a.scan // also while paused
             return
         }
+        if (!accepting) return
         val mapped = wasdDirectionRemap(machine.context, relativePointer, a, heldKeys)
         if (a.pressed) {
             heldKeys[a.scan] = mapped.scan
@@ -156,8 +160,10 @@ class GameSession(
             }
         }
         machine.post(a)
-        // A diagonal key's release clears both its bits, also one that another button still holds.
+        // A diagonal key's release clears both its bits, also one that another button or key still holds.
         if (a is GameAction.Direction && !a.pressed) {
+            heldKeys.values.filter { machine.keyboard.keypadBits(it) and a.bits != 0 }.distinct()
+                .forEach { machine.post(GameAction.Key(it, 0, pressed = true)) }
             heldDirections.filter { it and a.bits != 0 }.forEach { machine.post(GameAction.Direction(it, pressed = true)) }
         }
     }

@@ -37,6 +37,11 @@ class PcKeyboard(private val ds: DsImage, val bufferCapacity: Int = 15) {
         it != ScanCodes.KP_MINUS && it != ScanCodes.KP_PLUS && ds.u8(TABLE + it - ScanCodes.KP7_HOME) == bits
     }
 
+    /** The `DS:00A2` bits [scan] holds down, by the `DS:00A6` table; 0 for other keys and KP-/KP+. */
+    fun keypadBits(scan: Int): Int = if (
+        scan !in ScanCodes.KP7_HOME..ScanCodes.KP3_PGDN || scan == ScanCodes.KP_MINUS || scan == ScanCodes.KP_PLUS
+    ) 0 else ds.u8(TABLE + scan - ScanCodes.KP7_HOME)
+
     private fun isr(raw: Int, flags: Int) {
         ds.w8(FLAGS, flags)
         if (raw == ScanCodes.S && flags and FLAG_CTRL != 0) {

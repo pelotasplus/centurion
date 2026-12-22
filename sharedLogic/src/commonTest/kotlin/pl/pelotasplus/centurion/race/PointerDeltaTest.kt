@@ -5,6 +5,7 @@ import pl.pelotasplus.centurion.input.ActionInjector
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.input.PcKeyboard
+import pl.pelotasplus.centurion.input.ScanCodes
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.MainStartup
@@ -98,14 +99,48 @@ class PointerDeltaTest {
     }
 
     @Test
-    fun switchingRelativePointerOffKeepsPendingMoveAndEvents() {
+    fun switchingRelativePointerOffKeepsPendingMoveAndReleases() {
         val m = machine()
+        m.keyboard.press(ScanCodes.KP4_LEFT, 0, 0)
         m.post(GameAction.PointerMove(50, 60))
-        m.post(GameAction.Confirm)
+        m.post(GameAction.Key(ScanCodes.KP4_LEFT, 0, pressed = false))
         m.relativePointer = false
         m.tick()
         assertEquals(50 to 60, m.mouse.at())
-        assertEquals(0x0D, m.keyboard.read())
+        assertEquals(0, m.ds.u8(0xA2))
+    }
+
+    /** What was typed on the track is not for the menu or box after it. */
+    @Test
+    fun switchingRelativePointerOffDropsKeysTypedAndQueued() {
+        val presses = listOf(
+            GameAction.Key(ScanCodes.of('d')!!, 'd'.code, pressed = true), GameAction.Direction(2, pressed = true),
+            GameAction.Char('x'.code), GameAction.Hotkey('X'), GameAction.Confirm, GameAction.Skip, GameAction.Cancel, GameAction.Backspace,
+        )
+        for (a in presses) {
+            val m = machine()
+            m.post(a)
+            m.tick()
+            m.post(a)
+            m.relativePointer = false
+            m.tick()
+            assertEquals(0, m.keyboard.pending(), "$a")
+            m.post(GameAction.Confirm)
+            m.tick()
+            assertEquals(0x0D, m.keyboard.read(), "after $a")
+        }
+    }
+
+    /** Off already: what is typed stays, so other screens are untouched. */
+    @Test
+    fun settingRelativePointerOffAgainKeepsKeys() {
+        val m = machine(relative = false)
+        m.post(GameAction.Char('x'.code))
+        m.post(GameAction.Confirm)
+        m.tick()
+        m.relativePointer = false
+        m.tick()
+        assertEquals(listOf('x'.code, 0x0D), List(2) { m.keyboard.read() })
     }
 
     @Test

@@ -205,6 +205,7 @@ private fun Shell(
             touchControls = state.touchControls,
             showTextEntry = showTextEntry,
             touchPress = pointer.touch,
+            onTrack = session.onTrack,
             post = session::post,
             onTypeAnswer = { textFocus.requestFocus() },
             onToggleHelp = state::toggleHelp,
@@ -233,6 +234,7 @@ internal fun BoxScope.ShellChrome(
     touchControls: Boolean,
     showTextEntry: Boolean,
     touchPress: TouchPress,
+    onTrack: Boolean,
     post: (GameAction) -> Unit,
     onTypeAnswer: () -> Unit,
     onToggleHelp: () -> Unit,
@@ -272,7 +274,7 @@ internal fun BoxScope.ShellChrome(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (showTextEntry) textEntry()
-                    TouchControls(context, touchControls, post, onTypeAnswer = onTypeAnswer, touchPress)
+                    TouchControls(context, touchControls, post, onTypeAnswer = onTypeAnswer, touchPress, onTrack)
                 }
                 Column(
                     Modifier.align(Alignment.BottomEnd).verticalScroll(rememberScrollState()),
