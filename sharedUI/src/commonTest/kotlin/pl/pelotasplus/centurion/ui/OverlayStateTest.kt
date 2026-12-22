@@ -11,6 +11,7 @@ import pl.pelotasplus.centurion.input.Binding
 import pl.pelotasplus.centurion.input.Bindings
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
+import pl.pelotasplus.centurion.input.ScanCodes
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.state.cstr
@@ -18,6 +19,7 @@ import pl.pelotasplus.centurion.strategic.MapOutcome
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -614,5 +616,261 @@ class OverlayStateTest {
                 touch = t2,
             ),
         )
+    }
+
+    @Test
+    fun seaDuelTouchActionsAndBindings() {
+        assertEquals("Sea duel", contextLabel(InputContext.SeaDuel))
+        val bindings = helpBindings(InputContext.SeaDuel)
+        assertTrue(Binding("F1", "help") in bindings)
+        assertTrue(Binding("Up / Down (W / S)", "increase / decrease oars") in bindings)
+        assertTrue(Binding("Left / Right (A / D)", "turn port / starboard") in bindings)
+        assertTrue(Binding("Space, Insert", "fire pot") in bindings)
+        assertTrue(Binding("Enter, +", "grapple & board") in bindings)
+        assertTrue(Binding("r (lowercase)", "retreat") in bindings)
+        assertTrue(Binding("T, Q, G / Y, N / Esc", "flagship menu / tides / cancel") in bindings)
+        assertTrue(Binding("click or any key", "skip intro / dismiss boxes") in bindings)
+
+        assertEquals(
+            listOf(OAR_UP, OAR_DOWN, TURN_LEFT, TURN_RIGHT, FIRE_POT, GRAPPLE, RETREAT),
+            overlayActions(InputContext.SeaDuel, touch = true),
+        )
+        assertEquals(emptyList(), overlayActions(InputContext.SeaDuel, touch = false))
+        assertFalse(touchUsesDirectDrag(InputContext.SeaDuel))
+
+        assertEquals(8, seaDuelDirectionBits(OAR_UP))
+        assertEquals(4, seaDuelDirectionBits(OAR_DOWN))
+        assertEquals(2, seaDuelDirectionBits(TURN_LEFT))
+        assertEquals(1, seaDuelDirectionBits(TURN_RIGHT))
+        assertNull(seaDuelDirectionBits(FIRE_POT))
+        assertNull(seaDuelDirectionBits(GRAPPLE))
+        assertNull(seaDuelDirectionBits(RETREAT))
+
+        // Context-scoped RETREAT: LandBattle stays Hotkey('R'), SeaDuel emits lowercase Char('r'.code) (Q-NAVAL-08).
+        assertEquals(GameAction.Hotkey('R'), landBattleTouchAction(RETREAT))
+        assertEquals(GameAction.Char(' '.code), seaDuelTapAction(FIRE_POT))
+        assertEquals(GameAction.Confirm, seaDuelTapAction(GRAPPLE))
+        assertEquals(GameAction.Char('r'.code), seaDuelTapAction(RETREAT))
+        assertNull(seaDuelTapAction(OAR_UP))
+        assertNull(seaDuelTapAction(COMMAND))
+    }
+
+    @Test
+    fun seaDuelTouchButtonsFlowThroughPostTick() {
+        val s = TestSessions.session(TestSessions::keypadDs)
+        s.machine.context = InputContext.SeaDuel
+        var nowMs = 0L
+        s.onFrame(nowMs)
+        fun tickOnce() {
+            nowMs += 14L
+            s.onFrame(nowMs)
+        }
+
+        // Holdable steering/oar buttons drive DS:00A2 strictly via post -> onFrame.
+        for ((label, expectedBit) in listOf(OAR_UP to 8, OAR_DOWN to 4, TURN_LEFT to 2, TURN_RIGHT to 1)) {
+            val bits = requireNotNull(seaDuelDirectionBits(label))
+            assertEquals(expectedBit, bits, label)
+            s.post(GameAction.Direction(bits, pressed = true))
+            assertEquals(0, s.machine.ds.u8(0xA2), "$label must not mutate DS:00A2 before tick")
+            tickOnce()
+            assertEquals(expectedBit, s.machine.ds.u8(0xA2), "$label press sets DS:00A2")
+            s.post(GameAction.Direction(bits, pressed = false))
+            tickOnce()
+            assertEquals(0, s.machine.ds.u8(0xA2), "$label release clears DS:00A2")
+        }
+
+        // Pausing drains heldDirections directly to machine.post even though post() ignores actions while paused.
+        s.post(GameAction.Direction(8, pressed = true))
+        s.post(GameAction.Direction(1, pressed = true))
+        tickOnce()
+        tickOnce()
+        assertEquals(9, s.machine.ds.u8(0xA2))
+        s.setPaused(GameSession.Pause.UserPaused, true)
+        // Ignored while paused:
+        s.post(GameAction.Direction(8, pressed = false))
+        s.post(GameAction.Char(' '.code))
+        s.setPaused(GameSession.Pause.UserPaused, false)
+        // Two held directions drain one event per tick on resume.
+        nowMs += 14L
+        s.onFrame(nowMs) // first unpaused frame resets lastMillis
+        tickOnce()
+        tickOnce()
+        assertEquals(0, s.machine.ds.u8(0xA2), "pause drained heldDirections and cleared DS:00A2")
+        assertEquals(0, s.machine.keyboard.read(), "action posted while paused was dropped")
+
+        // Context exit away from SeaDuel also drains heldDirections in onFrame.
+        s.post(GameAction.Direction(4, pressed = true))
+        tickOnce()
+        assertEquals(4, s.machine.ds.u8(0xA2))
+        s.machine.context = InputContext.StrategicMap
+        tickOnce()
+        assertEquals(0, s.machine.ds.u8(0xA2), "leaving SeaDuel drained heldDirections")
+
+        // Tap actions: Fire -> ' ', Grapple -> 0x0D, Retreat -> lowercase 'r' (0x72, NOT 0x52).
+        s.machine.keyboard.flush()
+        s.machine.context = InputContext.SeaDuel
+        val tapActions = listOf(FIRE_POT, GRAPPLE, RETREAT).map { requireNotNull(seaDuelTapAction(it)) }
+        tapActions.forEach(s::post)
+        assertEquals(0, s.machine.keyboard.pending(), "tap actions queued until tick")
+        repeat(tapActions.size) { tickOnce() }
+        assertEquals(' '.code, s.machine.keyboard.read())
+        assertEquals(0x0D, s.machine.keyboard.read())
+        val retreatKey = s.machine.keyboard.read()
+        assertEquals(0x72, retreatKey, "SeaDuel Retreat must queue lowercase 'r' (0x72)")
+        assertNotEquals(0x52, retreatKey, "SeaDuel Retreat must NOT queue uppercase 'R' (0x52)")
+        assertEquals(0, s.machine.keyboard.read())
+    }
+
+    @Test
+    fun seaDuelWasdRemapAndPauseAndContextExitRelease() {
+        val wScan = ScanCodes.of('w')!!
+        val sScan = ScanCodes.of('s')!!
+        val aScan = ScanCodes.of('a')!!
+        val dScan = ScanCodes.of('d')!!
+
+        // Pure helper checks: W/S/A/D map only in SeaDuel without Ctrl/Alt.
+        val wDown = GameAction.Key(wScan, 'w'.code, pressed = true)
+        val sDown = GameAction.Key(sScan, 's'.code, pressed = true)
+        val aDown = GameAction.Key(aScan, 'a'.code, pressed = true)
+        val dDown = GameAction.Key(dScan, 'd'.code, pressed = true)
+        assertEquals(GameAction.Key(ScanCodes.KP8_UP, 0, pressed = true), seaDuelWasdRemap(InputContext.SeaDuel, wDown))
+        assertEquals(GameAction.Key(ScanCodes.KP2_DOWN, 0, pressed = true), seaDuelWasdRemap(InputContext.SeaDuel, sDown))
+        assertEquals(GameAction.Key(ScanCodes.KP4_LEFT, 0, pressed = true), seaDuelWasdRemap(InputContext.SeaDuel, aDown))
+        assertEquals(GameAction.Key(ScanCodes.KP6_RIGHT, 0, pressed = true), seaDuelWasdRemap(InputContext.SeaDuel, dDown))
+
+        // Do NOT remap in StrategicMap or LandBattle.
+        for (ctx in listOf(InputContext.StrategicMap, InputContext.LandBattle)) {
+            assertEquals(wDown, seaDuelWasdRemap(ctx, wDown), "$ctx W")
+            assertEquals(sDown, seaDuelWasdRemap(ctx, sDown), "$ctx S")
+            assertEquals(aDown, seaDuelWasdRemap(ctx, aDown), "$ctx A")
+            assertEquals(dDown, seaDuelWasdRemap(ctx, dDown), "$ctx D")
+        }
+
+        // Do NOT intercept Ctrl+S / Alt+S or T/Q/G/Y/N/r.
+        val ctrlS = GameAction.Key(sScan, 0x13, pressed = true, biosFlags = HostKeys.FLAG_CTRL)
+        val altS = GameAction.Key(sScan, 0, pressed = true, biosFlags = HostKeys.FLAG_ALT)
+        assertEquals(ctrlS, seaDuelWasdRemap(InputContext.SeaDuel, ctrlS))
+        assertEquals(altS, seaDuelWasdRemap(InputContext.SeaDuel, altS))
+        for (ch in listOf('t', 'q', 'g', 'y', 'n', 'r')) {
+            val k = GameAction.Key(ScanCodes.of(ch)!!, ch.code, pressed = true)
+            assertEquals(k, seaDuelWasdRemap(InputContext.SeaDuel, k), "SeaDuel must not remap '$ch'")
+        }
+
+        // Key-up after leaving SeaDuel remaps to held keypad scan only when keypad scan is held and raw scan is not.
+        val wUp = GameAction.Key(wScan, 0, pressed = false)
+        assertEquals(
+            GameAction.Key(ScanCodes.KP8_UP, 0, pressed = false),
+            seaDuelWasdRemap(InputContext.StrategicMap, wUp, heldKeys = setOf(ScanCodes.KP8_UP)),
+        )
+        assertEquals(
+            wUp,
+            seaDuelWasdRemap(InputContext.StrategicMap, wUp, heldKeys = setOf(wScan)),
+        )
+
+        // End-to-end GameSession checks.
+        val session = TestSessions.session(TestSessions::keypadDs)
+        var nowMs = 0L
+        session.onFrame(nowMs)
+        fun tickOnce() {
+            nowMs += 14L
+            session.onFrame(nowMs)
+        }
+        fun hostKey(key: Key, cp: Int, pressed: Boolean, ctrl: Boolean = false, alt: Boolean = false) {
+            val mapped = HostKeys.map(key, cp, pressed, ctrl = ctrl, alt = alt) as HostInput.Game
+            session.hostKey(mapped.key)
+        }
+
+        // 1. In SeaDuel, W/S/A/D drive DS:00A2 bits 8/4/2/1 and leave no ASCII keys.
+        session.machine.context = InputContext.SeaDuel
+        for ((k, ch, bit) in listOf(
+            Triple(Key.W, 'w', 8),
+            Triple(Key.S, 's', 4),
+            Triple(Key.A, 'a', 2),
+            Triple(Key.D, 'd', 1),
+        )) {
+            hostKey(k, ch.code, pressed = true)
+            tickOnce()
+            assertEquals(bit, session.machine.ds.u8(0xA2), "SeaDuel $ch press -> bit $bit")
+            assertEquals(0, session.machine.keyboard.read(), "SeaDuel $ch has ascii=0")
+            hostKey(k, 0, pressed = false)
+            tickOnce()
+            assertEquals(0, session.machine.ds.u8(0xA2), "SeaDuel $ch release -> 0")
+        }
+
+        // 2. Ctrl+S toggles sound (DS:3EE9) and Alt+S does not set DS:00A2; T/Q/G/Y/N/r pass through intact.
+        val soundBefore = session.machine.ds.u8(0x3EE9)
+        hostKey(Key.S, 's'.code, pressed = true, ctrl = true)
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "Ctrl+S must not steer")
+        assertEquals(soundBefore xor 0xFF, session.machine.ds.u8(0x3EE9), "Ctrl+S toggled sound")
+        hostKey(Key.S, 0, pressed = false, ctrl = true)
+        tickOnce()
+
+        hostKey(Key.S, 's'.code, pressed = true, alt = true)
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "Alt+S must not steer")
+        hostKey(Key.S, 0, pressed = false, alt = true)
+        tickOnce()
+
+        for ((k, ch) in listOf(
+            Key.T to 't',
+            Key.Q to 'q',
+            Key.G to 'g',
+            Key.Y to 'y',
+            Key.N to 'n',
+            Key.R to 'r',
+        )) {
+            hostKey(k, ch.code, pressed = true)
+            tickOnce()
+            assertEquals(ch.code, session.machine.keyboard.read(), "SeaDuel $ch passes through")
+            hostKey(k, 0, pressed = false)
+            tickOnce()
+        }
+
+        // 3. In StrategicMap and LandBattle, W/A/S/D do NOT drive DS:00A2 and deliver ASCII.
+        for (ctx in listOf(InputContext.StrategicMap, InputContext.LandBattle)) {
+            session.machine.context = ctx
+            hostKey(Key.W, 'w'.code, pressed = true)
+            tickOnce()
+            assertEquals(0, session.machine.ds.u8(0xA2), "$ctx W must not set DS:00A2")
+            assertEquals('w'.code, session.machine.keyboard.read(), "$ctx W delivers ASCII")
+            hostKey(Key.W, 0, pressed = false)
+            tickOnce()
+        }
+
+        // 4. Pause releases remapped W cleanly.
+        session.machine.context = InputContext.SeaDuel
+        tickOnce()
+        hostKey(Key.W, 'w'.code, pressed = true)
+        tickOnce()
+        assertEquals(8, session.machine.ds.u8(0xA2))
+        session.setPaused(GameSession.Pause.FocusLost, true)
+        session.setPaused(GameSession.Pause.FocusLost, false)
+        nowMs += 14L
+        session.onFrame(nowMs)
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "pause released remapped W")
+
+        // 5a. Context exit from SeaDuel to StrategicMap BEFORE key-up: key-up still releases KP8_UP cleanly.
+        hostKey(Key.W, 'w'.code, pressed = true)
+        tickOnce()
+        assertEquals(8, session.machine.ds.u8(0xA2))
+        session.machine.context = InputContext.StrategicMap
+        hostKey(Key.W, 0, pressed = false)
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "W release after leaving SeaDuel cleared DS:00A2")
+
+        // 5b. Context exit from SeaDuel to StrategicMap while key is still held: onFrame drains releaseHeld().
+        session.machine.context = InputContext.SeaDuel
+        tickOnce()
+        hostKey(Key.A, 'a'.code, pressed = true)
+        tickOnce()
+        assertEquals(2, session.machine.ds.u8(0xA2))
+        session.machine.context = InputContext.StrategicMap
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "onFrame context exit cleared remapped A before key-up")
+        hostKey(Key.A, 0, pressed = false)
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2))
     }
 }

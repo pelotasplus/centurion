@@ -10,6 +10,8 @@ import pl.pelotasplus.centurion.boot.StrategicMapEntry
 import pl.pelotasplus.centurion.boot.play
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
+import pl.pelotasplus.centurion.input.InputContext
+import pl.pelotasplus.centurion.input.ScanCodes
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.MainStartup
@@ -55,16 +57,32 @@ class GameSession(
     private val accepting: Boolean get() = !paused && outcome == null
 
     private var lastMillis: Long? = null
+    private var lastContext: InputContext = machine.context
     private val heldKeys = LinkedHashSet<Int>()
     private val heldButtons = LinkedHashSet<Int>()
+    private val heldDirections = LinkedHashSet<Int>()
 
     /** [totalMillis]: integer frame time from any fixed origin; only deltas are used. */
     fun onFrame(totalMillis: Long) {
         if (outcome != null) return
+        checkContextExit()
         val delta = totalMillis - (lastMillis ?: totalMillis)
         lastMillis = totalMillis
-        repeat(clock.advanceMillis(delta)) { if (outcome == null) machine.tick() }
+        repeat(clock.advanceMillis(delta)) {
+            if (outcome == null) {
+                machine.tick()
+                checkContextExit()
+            }
+        }
         frameVersion = machine.ticks
+    }
+
+    private fun checkContextExit() {
+        val cur = machine.context
+        if (lastContext == InputContext.SeaDuel && cur != InputContext.SeaDuel) {
+            releaseHeld()
+        }
+        lastContext = cur
     }
 
     fun setPaused(reason: Pause, on: Boolean) {
@@ -81,8 +99,9 @@ class GameSession(
 
     fun hostKey(a: GameAction.Key) {
         if (!accepting) return
-        if (a.pressed) heldKeys += a.scan else if (!heldKeys.remove(a.scan)) return
-        machine.post(a)
+        val mapped = seaDuelWasdRemap(machine.context, a, heldKeys)
+        if (mapped.pressed) heldKeys += mapped.scan else if (!heldKeys.remove(mapped.scan)) return
+        machine.post(mapped)
     }
 
     /** [GameAction.PointerMove] or [GameAction.PointerButton]. */
@@ -96,7 +115,11 @@ class GameSession(
 
     /** Semantic actions (overlays, touch). */
     fun post(a: GameAction) {
-        if (accepting) machine.post(a)
+        if (!accepting) return
+        if (a is GameAction.Direction) {
+            if (a.pressed) heldDirections += a.bits else if (!heldDirections.remove(a.bits)) return
+        }
+        machine.post(a)
     }
 
     /** Releases are queued; [GameMachine.tick] applies one event per tick, so N held keys drain over N ticks. */
@@ -104,9 +127,11 @@ class GameSession(
         if (outcome == null) {
             heldKeys.forEach { machine.post(GameAction.Key(it, 0, pressed = false)) }
             heldButtons.forEach { machine.post(GameAction.PointerButton(it, pressed = false)) }
+            heldDirections.forEach { machine.post(GameAction.Direction(it, pressed = false)) }
         }
         heldKeys.clear()
         heldButtons.clear()
+        heldDirections.clear()
     }
 
     companion object {
@@ -120,4 +145,29 @@ class GameSession(
             return GameMachine(ds, GameAssets.boot(ready), strategic = GameAssets.strategic(ready), saves = saves)
         }
     }
+}
+
+private val SEA_DUEL_WASD_SCANS: Map<Int, Int> = mapOf(
+    ScanCodes.of('w')!! to ScanCodes.KP8_UP,
+    ScanCodes.of('s')!! to ScanCodes.KP2_DOWN,
+    ScanCodes.of('a')!! to ScanCodes.KP4_LEFT,
+    ScanCodes.of('d')!! to ScanCodes.KP6_RIGHT,
+)
+
+/**
+ * Remaps `W/A/S/D` to keypad direction scans with `ascii = 0` while in [InputContext.SeaDuel] (unless Ctrl/Alt is
+ * held, preserving `Ctrl+S` sound toggle), and ensures key-up after leaving `SeaDuel` still releases the held keypad scan.
+ */
+internal fun seaDuelWasdRemap(
+    context: InputContext,
+    a: GameAction.Key,
+    heldKeys: Set<Int> = emptySet(),
+): GameAction.Key {
+    val remappedScan = SEA_DUEL_WASD_SCANS[a.scan] ?: return a
+    val shouldRemap = if (a.pressed) {
+        context == InputContext.SeaDuel && (a.biosFlags and (HostKeys.FLAG_CTRL or HostKeys.FLAG_ALT)) == 0
+    } else {
+        remappedScan in heldKeys && a.scan !in heldKeys
+    }
+    return if (shouldRemap) a.copy(scan = remappedScan, ascii = 0) else a
 }
