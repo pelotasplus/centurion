@@ -24,6 +24,7 @@ import pl.pelotasplus.centurion.race.RACE_OVER
 import pl.pelotasplus.centurion.race.RaceAssets
 import pl.pelotasplus.centurion.race.RaceRenderer
 import pl.pelotasplus.centurion.race.RaceSim
+import pl.pelotasplus.centurion.race.raceOrder
 import pl.pelotasplus.centurion.race.raceState
 import pl.pelotasplus.centurion.race.setRaceAcc
 import pl.pelotasplus.centurion.race.setRaceAct
@@ -453,6 +454,20 @@ class ChariotRaceTest {
         }
     }
 
+    /** `CFA0..CFD5`, orders in `DS:C302`: the left button lashes left (2), the right one right (3), both whip (1). */
+    @Test
+    fun mouseButtonsLashAndWhipInTheLiveRace() {
+        for ((buttons, order) in listOf(listOf(1) to 2, listOf(2) to 3, listOf(1, 2) to 1)) {
+            // A race each: the order stands while the driver's arm is up.
+            val s = live()?.toStart() ?: return
+            s.tickTo(s.ticks + 18 + 7)
+            assertEquals(0, s.ds.raceOrder(3))
+            buttons.forEach { s.m.post(GameAction.PointerButton(it, true)) }
+            s.tickTo(s.ticks + 7)
+            assertEquals(order, s.ds.raceOrder(3), "buttons $buttons")
+        }
+    }
+
     // ------------------------------------------------------------------ cancellation
 
     @Test
@@ -460,6 +475,7 @@ class ChariotRaceTest {
         val gallery = listOf("play(2)", "stop")
         val stages: List<Triple<String, LiveScene.() -> Unit, List<String>>> = listOf(
             Triple("chariots", {}, emptyList()),
+            Triple("leave?", { type('e') }, emptyList()),
             Triple("gallery", { toGallery() }, gallery),
             Triple("start wait", { toStart() }, gallery + "play(3)" + "stop"),
             Triple("track", { toFrame(5) }, gallery + "play(3)" + "stop"),
@@ -468,9 +484,13 @@ class ChariotRaceTest {
             Triple("results", { toFrame(3); aboutToWin(); tickTo(ticks + 14) }, gallery + "play(3)" + "stop"),
             Triple("parade", { toFrame(3); aboutToWin(); tickTo(ticks + 14); type('x') }, gallery + "play(3)" + "stop" + gallery),
         )
+        // live() hid the pointer once; menus and boxes push it again.
+        val depth = 1
+        val pushed = mapOf("chariots" to 1, "leave?" to 2, "gallery" to 0, "track" to 0, "results" to 1)
         for ((label, run, events) in stages) {
             val s = live() ?: return
             s.run()
+            pushed[label]?.let { assertEquals(depth + it, s.ds.u8(SoftwareCursor.DEPTH), label) }
             if (label == "medics") {
                 assertTrue(s.m.display.target === s.m.display.back)
                 assertEquals(listOf(0, 61, 319, 170), s.ds.clip(SCREEN_CLIP))
@@ -482,6 +502,8 @@ class ChariotRaceTest {
             assertTrue(s.m.scheduler.isFinished, label)
             assertEquals(events, s.music.events, label)
             assertEquals(if (events.isEmpty()) 1 else 0xFF, s.song, label)
+            assertEquals(depth, s.ds.u8(SoftwareCursor.DEPTH), "$label: pointer depth")
+            assertFalse(s.m.cursor.visible, "$label: pointer")
             s.assertLeft(label)
         }
     }
@@ -532,6 +554,14 @@ class ChariotRaceTest {
         assertEquals("Only One Race Per Turn", m.ds.cstr(0x15DC))
         m.char('x')
         assertEquals(InputContext.StrategicMap, m.context)
+
+        // The turn is all that closes it (3481..348D).
+        s.turn++
+        toRace()
+        assertEquals(InputContext.ChariotRace, m.context, "open again on the next turn")
+        m.char('e'); m.char('y')
+        assertEquals(InputContext.StrategicMap, m.context)
+        assertEquals(s.turn - 1, m.ds.u16(LAST_RACE))
         m.esc()
         assertEquals(depth, m.ds.u8(SoftwareCursor.DEPTH), "back on the map")
         assertTrue(m.cursor.visible)

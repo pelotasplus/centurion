@@ -7,6 +7,7 @@ import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.input.MouseDriver
+import pl.pelotasplus.centurion.input.SoftwareCursor
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.picture.Picture
 import pl.pelotasplus.centurion.race.F_CDMG
@@ -537,8 +538,11 @@ class RaceReplayTest {
 
     /**
      * The 12 races that have their `entry.bin`, played through [GameHooks.race] with input only: the preparation, the
-     * recorded keys and mouse, the medics, the result box and the parade. Every record and `after.bin` as
+     * recorded input, the medics, the result box and the parade. Every record and `after.bin` as
      * [all13RacesReplayWithoutADifference] compares them, and the ticks and the last picture besides.
+     *
+     * The recorded input is keys only, and of those only up, down and up+right (`DS:00A2` 8, 4 and 9): no recording
+     * presses a button, moves the mouse or steers with left or right alone. `ChariotRaceTest` covers those.
      */
     @Test
     fun liveRacesMatchTheRecordings() {
@@ -559,6 +563,7 @@ class RaceReplayTest {
             m.context = InputContext.StrategicMap
             m.mouse.hostMove(ds.s16(MouseDriver.POS_X), ds.s16(MouseDriver.POS_Y))
             var done = false
+            val cursorDepth = ds.u8(SoftwareCursor.DEPTH)
             m.start { with(GameHooks()) { race(m) }; done = true }
             m.playPrep(c, frame0)
             m.post(GameAction.Char(' '.code))
@@ -588,9 +593,10 @@ class RaceReplayTest {
             val last = 7 * maxOf(1, spec.medics)
             val skill = ds.s8(RACE_SKILL_BASE)
             repeat(last - 1) { m.tick() }
-            assertEquals(false, m.cursor.visible, "${spec.dir}: still racing")
+            assertEquals(cursorDepth, ds.u8(SoftwareCursor.DEPTH), "${spec.dir}: no box yet")
             assertEquals(spec.skill.first, skill, spec.dir)
             m.tick()
+            assertEquals(cursorDepth + 1, ds.u8(SoftwareCursor.DEPTH), "${spec.dir}: the box is up")
             assertEquals(spec.skill.second, ds.s8(RACE_SKILL_BASE), "${spec.dir}: results")
             assertEquals(false, m.relativePointer, spec.dir)
             m.post(GameAction.PointerMove(155, 92))

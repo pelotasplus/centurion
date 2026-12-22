@@ -1,6 +1,7 @@
 package pl.pelotasplus.centurion.race
 
 import pl.pelotasplus.centurion.input.InputContext
+import pl.pelotasplus.centurion.input.SoftwareCursor
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.nextTick
 import pl.pelotasplus.centurion.state.GameState
@@ -20,11 +21,12 @@ private const val ESC = 0x1B
  * `ov4:D08A..D179`, the chariot race from the opponents' cards to the results. The caller (`017f:3457`) has checked
  * the turn and the treasury, and hidden the pointer.
  *
- * What it changes for the machine it puts back whichever way it ends; the song, font, clip rects and pictures only when
- * it is cancelled or fails, as the original's own way out takes care of them otherwise.
+ * What it changes for the machine it puts back whichever way it ends; the song, font, clip rects, pictures and pointer
+ * stack only when it is cancelled or fails, as the original's own way out takes care of them otherwise.
  */
 suspend fun GameScheduler.race(m: GameMachine) {
     val prevContext = m.context
+    val entryCursorDepth = m.ds.u8(SoftwareCursor.DEPTH)
     val sim = RaceSim(m.ds, m.rng, m.mouse, m.keyboard)
     var finished = false
     m.context = InputContext.ChariotRace
@@ -41,6 +43,8 @@ suspend fun GameScheduler.race(m: GameMachine) {
             m.gfx.selectFont(FontLoader.FONT0_DESCRIPTOR_DS)
             sim.medicsEnd()
             freeGallery(m.ds)
+            // An open menu or box has pushed the pointer; popping redraws, so after the target and clips are back.
+            while (m.ds.u8(SoftwareCursor.DEPTH) > entryCursorDepth) m.cursor.pop()
         }
     }
 }
