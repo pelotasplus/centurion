@@ -98,30 +98,75 @@ class RaceGoldenProvenanceTest {
         }
     }
 
+    private fun extractH2Section(text: String, heading: String, fileLabel: String): String {
+        val headingRegex = Regex("(?m)^${Regex.escape(heading)}$")
+        val matches = headingRegex.findAll(text).toList()
+        assertEquals(1, matches.size, "$fileLabel must contain exactly one '$heading' section (found ${matches.size})")
+        val start = matches.single().range.first
+        val afterHeading = matches.single().range.last + 1
+        val nextH2 = text.indexOf("\n## ", afterHeading)
+        return if (nextH2 >= 0) text.substring(start, nextH2) else text.substring(start)
+    }
+
     @Test
     fun goldenReadmeDocumentsAllSixteenAndUncapturedScreens() {
         val readme = File(goldenDir, "README.md")
         assertTrue(readme.isFile, "Missing golden/README.md")
-        val text = readme.readText()
+        val plan4cSection = extractH2Section(
+            readme.readText(),
+            "## Chariot race & victory parade (Plan 4c)",
+            "golden/README.md",
+        )
+
+        val dataRows = plan4cSection.lines()
+            .map { it.trim() }
+            .filter { it.startsWith("|") && it.endsWith("|") }
+            .map { line -> line.split("|").drop(1).dropLast(1).map { it.trim() } }
+            .filter { cells ->
+                cells.isNotEmpty() &&
+                    cells[0] != "golden" &&
+                    !cells.all { cell -> cell.isNotEmpty() && cell.all { ch -> ch == '-' || ch == ':' } }
+            }
+        assertEquals(
+            specs.size,
+            dataRows.size,
+            "golden/README.md Plan 4c table should have exactly ${specs.size} provenance rows (found ${dataRows.size})",
+        )
 
         for (spec in specs) {
             val stem = spec.goldenName.removeSuffix(".png")
-            assertTrue(
-                text.contains("`$stem`") || text.contains("`${spec.goldenName}`"),
-                "golden/README.md missing provenance row for ${spec.goldenName}",
-            )
-            assertTrue(
-                text.contains(spec.reRelativePath),
-                "golden/README.md missing RE source path ${spec.reRelativePath}",
+            val matchingRows = dataRows.filter { cells ->
+                cells.size >= 2 &&
+                    (cells[0] == "`$stem`" || cells[0] == "`${spec.goldenName}`") &&
+                    cells[1].contains(spec.reRelativePath)
+            }
+            assertEquals(
+                1,
+                matchingRows.size,
+                "golden/README.md Plan 4c table must bind ${spec.goldenName} and ${spec.reRelativePath} in the same row (found ${matchingRows.size})",
             )
         }
 
         for (captureId in listOf("C-46", "C-47", "C-48", "C-49", "C-50", "C-51")) {
-            assertTrue(text.contains(captureId), "golden/README.md missing uncaptured note for $captureId")
+            assertTrue(plan4cSection.contains(captureId), "golden/README.md Plan 4c section missing uncaptured note for $captureId")
         }
-        assertTrue(text.contains("01-key-phase1.png"), "golden/README.md missing slice69 exclusion note (01-key-phase1.png)")
-        assertTrue(text.contains("02-mouse-phase1.png"), "golden/README.md missing slice69 exclusion note (02-mouse-phase1.png)")
-        assertTrue(text.contains("320×240") || text.contains("320x240"), "golden/README.md missing 320x240 exclusion reason")
+
+        val exclStart = plan4cSection.indexOf("Excluded non-raw captures")
+        assertTrue(exclStart >= 0, "golden/README.md Plan 4c section missing 'Excluded non-raw captures' block")
+        val exclEnd = plan4cSection.indexOf("\n\n", exclStart)
+        val exclBlock = if (exclEnd >= 0) plan4cSection.substring(exclStart, exclEnd) else plan4cSection.substring(exclStart)
+        assertTrue(
+            exclBlock.contains("captures/slice69/screens/01-key-phase1.png"),
+            "golden/README.md Plan 4c exclusion block missing 01-key-phase1.png",
+        )
+        assertTrue(
+            exclBlock.contains("captures/slice69/screens/02-mouse-phase1.png"),
+            "golden/README.md Plan 4c exclusion block missing 02-mouse-phase1.png",
+        )
+        assertTrue(
+            exclBlock.contains("320×240") || exclBlock.contains("320x240"),
+            "golden/README.md Plan 4c exclusion block missing 320x240 exclusion reason",
+        )
     }
 
     @Test
@@ -151,9 +196,7 @@ class RaceGoldenProvenanceTest {
         val pendingPart = text.substring(pendingIdx)
 
         val plan4cHeading = "## Chariot race & victory parade (Plan 4c)"
-        val plan4cIdx = decidedPart.indexOf(plan4cHeading)
-        assertTrue(plan4cIdx > 0, "docs/quirks.md missing section '$plan4cHeading'")
-        val plan4cPart = decidedPart.substring(plan4cIdx)
+        val plan4cPart = extractH2Section(decidedPart, plan4cHeading, "docs/quirks.md")
 
         val decidedIds = listOf(
             "Q-RACE-01",
@@ -171,10 +214,21 @@ class RaceGoldenProvenanceTest {
                 pendingPart.contains("#### $id") || pendingPart.contains("### $id"),
                 "$id must not remain under ## Pending",
             )
-            val entryHeader = "### $id "
-            val entryStart = plan4cPart.indexOf(entryHeader)
-            assertTrue(entryStart >= 0, "$id missing under '$plan4cHeading'")
-            val nextEntry = plan4cPart.indexOf("\n### ", entryStart + entryHeader.length)
+            val headingRegex = Regex("(?m)^### ${Regex.escape(id)}(?:\\s|$)")
+            val decidedMatches = headingRegex.findAll(decidedPart).toList()
+            assertEquals(
+                1,
+                decidedMatches.size,
+                "$id must appear exactly once as a ### heading in decided sections (found ${decidedMatches.size})",
+            )
+            val plan4cMatches = headingRegex.findAll(plan4cPart).toList()
+            assertEquals(
+                1,
+                plan4cMatches.size,
+                "$id must appear exactly once under '$plan4cHeading' (found ${plan4cMatches.size})",
+            )
+            val entryStart = plan4cMatches.single().range.first
+            val nextEntry = plan4cPart.indexOf("\n### ", plan4cMatches.single().range.last + 1)
             val entryBody = if (nextEntry >= 0) plan4cPart.substring(entryStart, nextEntry) else plan4cPart.substring(entryStart)
             assertTrue(entryBody.contains("- Status: decided"), "$id must have '- Status: decided'")
             assertTrue(
