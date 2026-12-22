@@ -136,6 +136,61 @@ data class NavalPassResult(
     val redrew: Boolean,
 )
 
+/** Post-pass branch decision (`ov5:B376..B418`). */
+sealed interface PassDecision {
+    /** Continue the combat pass loop (`ov5:B414`). */
+    data class Continue(val edge: Int) : PassDecision
+
+    /** Enter boarding (`ov5:B388..B39A`) with non-zero [boardBits], then exit loop. */
+    data class Board(val boardBits: Int, val edge: Int) : PassDecision
+
+    /** Prompt `"tides of battle"` (`ov5:B3B4..B40B`); caller passes answer to [NavalSim.applyTidesChoice]. */
+    data class Tides(val edge: Int) : PassDecision
+
+    /** Exit the combat pass loop (`ov5:B37B`, `B382`, `B3A8..B3B1`, `B417`) with resulting [edge]. */
+    data class End(val edge: Int) : PassDecision
+}
+
+/**
+ * Shared empty-fleet writeback (`ov5:B4C6..B55A`, `B618`) used by both [NavalSim.resolveOutcome]
+ * and the `Q-NAVAL-05` zero-ship entry short-circuit (which runs before `NavalAssets` are loaded).
+ */
+internal fun resolveZeroShipOutcome(ds: DsImage, player: Int, ai: Int): Int {
+    val gs = GameState(ds)
+    val playerTotal = (0 until SHIP_KINDS).sumOf { gs.ships(player, it) } and 0xFFFF
+    val aiTotal = (0 until SHIP_KINDS).sumOf { gs.ships(ai, it) } and 0xFFFF
+    val emptyRome = playerTotal == 0
+    val emptyAi = aiTotal == 0
+
+    val outcome = if (!emptyRome && !emptyAi) {
+        4
+    } else {
+        var r = 0
+        if (emptyRome) {
+            gs.setFleetStatus(player, NONE)
+            val leg = gs.fleetLegion(player)
+            if (leg != NONE) {
+                gs.disbandLegion(leg)
+            }
+            r = 1
+        }
+        if (emptyAi) {
+            gs.setFleetStatus(ai, NONE)
+            val army = gs.fleetLegion(ai)
+            if (army != NONE) {
+                gs.clearArmy(army)
+            }
+            r = r or 2
+        }
+        r
+    }
+
+    if (outcome == 2) {
+        ds.w16(CAREER_FLEET_WON, (ds.u16(CAREER_FLEET_WON) + 1) and 0xFFFF)
+    }
+    return outcome
+}
+
 /**
  * Pure, headless simulation core for Overlay 5 sea duels (`ov5:B248..B375`, `B6A0..DF79`).
  *
@@ -263,6 +318,7 @@ class NavalSim(
     private fun playSong(song: Int) {
         val s = song and 0xFF
         if (ds.u8(GameMachine.CURRENT_SONG_DS) == s) return
+        // Call onPlaySong before writing DS:3EEE so GameMachine.playSong does not dedup the new song away.
         onPlaySong(s)
         ds.w8(GameMachine.CURRENT_SONG_DS, s)
     }
@@ -1030,6 +1086,21 @@ class NavalSim(
         )
     }
 
+    /**
+     * `ov5:B376..B418`: decides what follows a combat pass given [keyResult] (`[bp-2]`),
+     * [edge] (`[bp-8]`), and [boardBits] (`SI` after ram and redraw grapples).
+     */
+    fun classifyPassEnd(keyResult: Int, edge: Int, boardBits: Int): PassDecision {
+        if (ds.navalHull(1) != 0 && ds.navalHull(0) != 0) {
+            if (boardBits != 0) return PassDecision.Board(boardBits = boardBits, edge = edge)
+            if (keyResult != 0) return PassDecision.End(edge = keyResult)
+            if ((edge and 4) != 0) return PassDecision.Tides(edge = edge)
+            if ((edge and 8) != 0) return PassDecision.End(edge = edge)
+            return PassDecision.Continue(edge = edge)
+        }
+        return PassDecision.End(edge = edge)
+    }
+
     // --------------------------------------------------------- Fleet rolls
 
     /**
@@ -1741,37 +1812,7 @@ class NavalSim(
         if (!shortCircuitZeroShip) {
             applyEnemyFlight(edgeBits)
         }
-        val playerTotal = (0 until SHIP_KINDS).sumOf { gs.ships(player, it) } and 0xFFFF
-        val aiTotal = (0 until SHIP_KINDS).sumOf { gs.ships(ai, it) } and 0xFFFF
-        val emptyRome = playerTotal == 0
-        val emptyAi = aiTotal == 0
-
-        val outcome = if (!emptyRome && !emptyAi) {
-            4
-        } else {
-            var r = 0
-            if (emptyRome) {
-                gs.setFleetStatus(player, NONE)
-                val leg = gs.fleetLegion(player)
-                if (leg != NONE) {
-                    gs.disbandLegion(leg)
-                }
-                r = 1
-            }
-            if (emptyAi) {
-                gs.setFleetStatus(ai, NONE)
-                val army = gs.fleetLegion(ai)
-                if (army != NONE) {
-                    gs.clearArmy(army)
-                }
-                r = r or 2
-            }
-            r
-        }
-
-        if (outcome == 2) {
-            ds.w16(CAREER_FLEET_WON, (ds.u16(CAREER_FLEET_WON) + 1) and 0xFFFF)
-        }
+        val outcome = resolveZeroShipOutcome(ds, player, ai)
         if (!shortCircuitZeroShip) {
             buildResultText(duelBits = duelBits, edgeBits = edgeBits, outcome = outcome)
         }

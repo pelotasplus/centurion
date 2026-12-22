@@ -64,5 +64,14 @@ object Bindings {
             Binding("no mouse: Space", "select unit / clear orders"),
             Binding("no mouse: Enter, Esc", "commit order"),
         )
+        InputContext.SeaDuel -> listOf(
+            Binding("Up / Down (W / S)", "increase / decrease oars"),
+            Binding("Left / Right (A / D)", "turn port / starboard"),
+            Binding("Space, Insert", "fire pot"),
+            Binding("Enter, +", "grapple & board"),
+            Binding("r (lowercase)", "retreat"),
+            Binding("T, Q, G / Y, N / Esc", "flagship menu / tides / cancel"),
+            Binding("click or any key", "skip intro / dismiss boxes"),
+        )
     }
 }

@@ -2,6 +2,7 @@ package pl.pelotasplus.centurion.strategic
 
 import pl.pelotasplus.centurion.battle.landBattle as runLandBattle
 import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.naval.seaDuel as runSeaDuel
 import pl.pelotasplus.centurion.timing.GameScheduler
 
 /** The hooks implemented so far; later sub-plans subclass or extend it. */
@@ -37,4 +38,7 @@ open class GameHooks : StrategicHooks {
 
     override suspend fun GameScheduler.landBattle(m: GameMachine, p: Int, legion: Int, enemy: Int): Boolean =
         runLandBattle(m, p, legion, enemy)
+
+    override suspend fun GameScheduler.seaDuel(m: GameMachine, player: Int, ai: Int): Int =
+        runSeaDuel(m, player, ai)
 }

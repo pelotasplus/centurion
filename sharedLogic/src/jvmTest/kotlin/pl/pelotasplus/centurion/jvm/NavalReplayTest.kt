@@ -8,6 +8,7 @@ import pl.pelotasplus.centurion.naval.NAVAL_RESULT_PTRS
 import pl.pelotasplus.centurion.naval.NavalAssets
 import pl.pelotasplus.centurion.naval.NavalRamEvent
 import pl.pelotasplus.centurion.naval.NavalSim
+import pl.pelotasplus.centurion.naval.PassDecision
 import pl.pelotasplus.centurion.naval.SHARK_FRAME
 import pl.pelotasplus.centurion.naval.WreckTurnState
 import pl.pelotasplus.centurion.naval.navalHull
@@ -617,20 +618,25 @@ class NavalReplayTest {
         var modelRedrewSinceHost = false
         var prevHostSlot0 = dsU32(ds, 0x46)
 
-        fun classifyPassEnd(keyResult: Int, nextEdge: Int, bits: Int): Pair<String, Int> {
-            edge = nextEdge
-            if (ds.navalHull(1) != 0 && ds.navalHull(0) != 0) {
-                if (bits != 0) return "board" to bits
-                if (keyResult != 0) {
-                    edge = keyResult
-                    return "end" to 0
+        fun classifyPassEnd(keyResult: Int, nextEdge: Int, bits: Int): Pair<String, Int> =
+            when (val d = sim.classifyPassEnd(keyResult, nextEdge, bits)) {
+                is PassDecision.Continue -> {
+                    edge = d.edge
+                    "pass" to 0
                 }
-                if ((edge and 4) != 0) return "tides" to 0
-                if ((edge and 8) != 0) return "end" to 0
-                return "pass" to 0
+                is PassDecision.Board -> {
+                    edge = d.edge
+                    "board" to d.boardBits
+                }
+                is PassDecision.Tides -> {
+                    edge = d.edge
+                    "tides" to 0
+                }
+                is PassDecision.End -> {
+                    edge = d.edge
+                    "end" to 0
+                }
             }
-            return "end" to 0
-        }
 
         // Combat pass loop (ov5:B248..B418)
         while (clock.cur < log.size && what == "pass") {
