@@ -10,11 +10,15 @@ import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.picture.Picture
 import pl.pelotasplus.centurion.race.F_CDMG
+import pl.pelotasplus.centurion.race.F_HORSE
 import pl.pelotasplus.centurion.race.F_LAPS
+import pl.pelotasplus.centurion.race.F_SPD
 import pl.pelotasplus.centurion.race.GalleryAssets
 import pl.pelotasplus.centurion.race.MedicsFrameSnapshot
 import pl.pelotasplus.centurion.race.RACE_FRAMES
+import pl.pelotasplus.centurion.race.RACE_GALLERY_LOADED
 import pl.pelotasplus.centurion.race.RACE_OVER
+import pl.pelotasplus.centurion.race.RACE_SHEET_PTR
 import pl.pelotasplus.centurion.race.RACE_SKILL_BASE
 import pl.pelotasplus.centurion.race.RACE_STACK_GARBAGE
 import pl.pelotasplus.centurion.race.RaceAssets
@@ -29,6 +33,7 @@ import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.state.u16le
 import pl.pelotasplus.centurion.render.toArgb
 import pl.pelotasplus.centurion.strategic.FILL_COLOUR
+import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.HELD
 import pl.pelotasplus.centurion.strategic.LEVELS
 import pl.pelotasplus.centurion.strategic.TEXT_COLOUR
@@ -502,6 +507,112 @@ class RaceReplayTest {
             assertEquals(if (spec.paradeCut != null) listOf(18) else (36..76 step 5).toList(), fits, spec.dir)
         }
         assertEquals(3, wins)
+    }
+
+    // ------------------------------------------------------------------ the live race
+
+    /** The keyboard handler's last bit, flags and press counter: the recorder wrote `DS:00A2` itself, the port gets keys. */
+    private val keyboard = 0xA3..0xA5
+
+    /** The panel's flags: cleared at the frame head, but here the frame is looked at before its wait and panel. */
+    private val panelFlags = listOf(F_SPD, F_HORSE, F_LAPS, F_CDMG).flatMap { listOf(it, it + 1) }
+
+    /** What the player does to go from [from]'s input to [to]'s: at most one key and two buttons, and the pointer. */
+    private fun GameMachine.play(from: Record?, to: Record): Int {
+        val events = buildList {
+            val held = from?.held ?: 0
+            if (held != to.held) {
+                if (held != 0) add(GameAction.Direction(held, false))
+                if (to.held != 0) add(GameAction.Direction(to.held, true))
+            }
+            for (b in 0..1) {
+                val down = to.u16(MouseDriver.BUTTONS) shr b and 1 != 0
+                if (down != ((from?.u16(MouseDriver.BUTTONS) ?: 0) shr b and 1 != 0)) add(GameAction.PointerButton(b + 1, down))
+            }
+        }
+        post(GameAction.PointerMove(to.u16(MouseDriver.POS_X), to.u16(MouseDriver.POS_Y)))
+        events.forEach(::post)
+        return events.size
+    }
+
+    /**
+     * The 12 races that have their `entry.bin`, played through [GameHooks.race] with input only: the preparation, the
+     * recorded keys and mouse, the medics, the result box and the parade. Every record and `after.bin` as
+     * [all13RacesReplayWithoutADifference] compares them, and the ticks and the last picture besides.
+     */
+    @Test
+    fun liveRacesMatchTheRecordings() {
+        val re = TestData.reDirOrSkip() ?: return
+        val ready = ready() ?: return
+        var records = 0
+        var pictures = 0
+        for (c in PREP_CAPTURES) {
+            val (spec, rec) = recording(c.path) ?: return
+            val frame0 = DsImage(rec.frame0)
+            val ds = DsImage(File(re, "captures/${c.path}/entry.bin").readBytes())
+            ds.w16(RACE_SHEET_PTR, frame0.u16(RACE_SHEET_PTR))
+            val m = GameMachine(ds, GameAssets.boot(ready), strategic = GameAssets.strategic(ready))
+            // What the preparation leaves out of DS is left out here too; `frame0.bin` gives it to the other replays.
+            val skipped = PREP_NOT_MODELLED + keyboard
+            m.display.dac.loadCmap(m.assets.cmap)
+            m.cursor.setSprite(m.assets.init[0], ds.u16(0x684)) // the capture's
+            m.context = InputContext.StrategicMap
+            m.mouse.hostMove(ds.s16(MouseDriver.POS_X), ds.s16(MouseDriver.POS_Y))
+            var done = false
+            m.start { with(GameHooks()) { race(m) }; done = true }
+            m.playPrep(c, frame0)
+            m.post(GameAction.Char(' '.code))
+            m.tick()
+
+            var wait = 18
+            var before: Record? = null
+            for (n in 0 until spec.records) {
+                val input = rec.log[n]
+                assertTrue(m.play(before, input) <= wait, "${spec.dir} record $n: too many keys for one frame")
+                before = input
+                repeat(1 + spec.missed.count { it == n }) {
+                    assertEquals(0, ds.u16(RACE_OVER), "${spec.dir}: over before record ${n + 1}")
+                    repeat(wait) { m.tick() }
+                    wait = 7
+                }
+                val next = rec.log[n + 1]
+                // The medics' first frame is on already.
+                if (spec.medics > 0 && next.kind == "end") break
+                assertEquals(emptyList(), ds.diff(next, hostBytes + skipped + panelFlags), "${spec.dir} record ${n + 1}")
+                assertTrue(m.relativePointer, "${spec.dir} record ${n + 1}")
+                records++
+            }
+            assertEquals(0xFFFF, ds.u16(RACE_OVER), "${spec.dir}: over")
+
+            // The result box is up after the last frame's wait, or the medics' last one's: not a tick sooner.
+            val last = 7 * maxOf(1, spec.medics)
+            val skill = ds.s8(RACE_SKILL_BASE)
+            repeat(last - 1) { m.tick() }
+            assertEquals(false, m.cursor.visible, "${spec.dir}: still racing")
+            assertEquals(spec.skill.first, skill, spec.dir)
+            m.tick()
+            assertEquals(spec.skill.second, ds.s8(RACE_SKILL_BASE), "${spec.dir}: results")
+            assertEquals(false, m.relativePointer, spec.dir)
+            m.post(GameAction.PointerMove(155, 92))
+            m.tick()
+            for (shot in shots.getValue(spec.dir).filter { it.step == null }) {
+                assertEquals(emptyList(), m.differencesFrom(assertNotNull(scaledShot("${shot.name}.png"))), shot.name)
+                pictures++
+            }
+
+            m.post(GameAction.Char('x'.code))
+            var ticks = 0
+            while (!done) { assertTrue(ticks++ < 2000, "${spec.dir} does not end"); m.tick() }
+            assertEquals(spec.won, ticks >= 7 * (PARADE_GALLOP + PARADE_POSES), "${spec.dir}: win parade")
+            assertEquals(InputContext.StrategicMap, m.context)
+
+            // The record is from D174, just before the gallery is freed (C2D7).
+            assertEquals(0xFFFF to 0, DsImage(rec.after).u16(RACE_GALLERY_LOADED) to ds.u16(RACE_GALLERY_LOADED), spec.dir)
+            val left = skipped + RACE_GALLERY_LOADED + (RACE_GALLERY_LOADED + 1)
+            assertEquals(emptyList(), ds.diff(rec.log.last(), hostBytes + left), "${spec.dir}: result record")
+            assertEquals(emptyList(), ds.differences(DsImage(rec.after), afterAddresses(spec, rec) - left), "${spec.dir}: after.bin")
+        }
+        assertEquals(listOf(13_909, 13), listOf(records, pictures))
     }
 
     // ------------------------------------------------------------------ the screen

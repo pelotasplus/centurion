@@ -73,5 +73,14 @@ object Bindings {
             Binding("T, Q, G / Y, N / Esc", "flagship menu / tides / cancel"),
             Binding("click or any key", "skip intro / dismiss boxes"),
         )
+        InputContext.ChariotRace -> listOf(
+            Binding("Mouse move / touch drag", "steer left / right, brake (down)"),
+            Binding("Left / Right click / Both", "lash left / lash right / whip"),
+            Binding("Left / Right / Down (A / D / S)", "steer left / right / brake"),
+            Binding("Up (W) / Up+Left / Up+Right", "whip / lash left / lash right"),
+            Binding("L, M, H / R, S, B / +, -, L, D", "chariot / prep / bet / skulduggery"),
+            Binding("click or any key", "skip gallery / parade / boxes"),
+            Binding("Esc", "exit menu / skip medics"),
+        )
     }
 }

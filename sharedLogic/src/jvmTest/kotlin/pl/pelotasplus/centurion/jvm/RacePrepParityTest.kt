@@ -8,10 +8,6 @@ import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.nextTick
-import pl.pelotasplus.centurion.race.F_CDMG
-import pl.pelotasplus.centurion.race.F_HORSE
-import pl.pelotasplus.centurion.race.F_LAPS
-import pl.pelotasplus.centurion.race.F_SPD
 import pl.pelotasplus.centurion.race.MENU_BET
 import pl.pelotasplus.centurion.race.MENU_CHARIOT
 import pl.pelotasplus.centurion.race.MENU_PREP
@@ -22,21 +18,19 @@ import pl.pelotasplus.centurion.race.MSG_QUIT_PREP
 import pl.pelotasplus.centurion.race.RACE_AVAIL
 import pl.pelotasplus.centurion.race.RACE_BET
 import pl.pelotasplus.centurion.race.RACE_BRIBES
-import pl.pelotasplus.centurion.race.RACE_DUST
 import pl.pelotasplus.centurion.race.RACE_GALLERY_LOADED
 import pl.pelotasplus.centurion.race.RACE_GODS_DONE
 import pl.pelotasplus.centurion.race.RACE_LAST_ROLL_TURN
 import pl.pelotasplus.centurion.race.RACE_LEAD
 import pl.pelotasplus.centurion.race.RACE_MSG_PTRS
-import pl.pelotasplus.centurion.race.RACE_OVER
 import pl.pelotasplus.centurion.race.RACE_PHYS_DONE
 import pl.pelotasplus.centurion.race.RACE_SHEET_PTR
 import pl.pelotasplus.centurion.race.RACE_SKILL
 import pl.pelotasplus.centurion.race.RACE_SKILL_BASE
 import pl.pelotasplus.centurion.race.RACE_TEMPER
 import pl.pelotasplus.centurion.race.RaceAssets
-import pl.pelotasplus.centurion.race.RaceRenderer
 import pl.pelotasplus.centurion.race.TrackTable
+import pl.pelotasplus.centurion.race.race
 import pl.pelotasplus.centurion.race.raceCdmg
 import pl.pelotasplus.centurion.race.raceHorse
 import pl.pelotasplus.centurion.race.raceLat
@@ -72,64 +66,6 @@ class RacePrepParityTest {
         return assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir)))
     }
 
-    /**
-     * [paw] frames of the pawing loop before the key, or 0 when the key fell in the gallop, at frame [gallop].
-     *
-     * [gallop] is fitted to the brazier (`DS:8418`), so it is known only mod 5; the RNG agrees that no pawing frame
-     * ran. The shots of the gallery put slice61 and slice62 at 36 or 41 and slice59 near 27. `tools/race.py prep`
-     * writes slice61/62 as `--paw 0`, which cannot be literal: the last gallop frame reads no key (`ov4:BEA2`), so a
-     * pawing frame and its rand(25) always follow it.
-     */
-    private class Capture(
-        val path: String, val chariot: Char, val bet: Int, val skulduggery: List<String>, val paw: Int = 0, val gallop: Int = 0,
-    )
-
-    /** The arguments `tools/race.py prep` was proven with, but for the gallop of slice61/62. */
-    private val captures = listOf(
-        Capture("slice7/race1", 'm', 30, listOf("bribe"), paw = 372),
-        Capture("slice7/race2", 'h', 20, listOf("gods"), paw = 68),
-        Capture("slice19/race4", 'h', 0, listOf("physician", "physician"), paw = 16),
-        Capture("slice19/race5", 'l', 100, listOf(), gallop = 45),
-        Capture("slice19/race6", 'm', 0, listOf(), paw = 67),
-        Capture("slice19/race7", 'm', 0, listOf(), paw = 67),
-        Capture("slice55/second", 'm', 0, listOf(), paw = 14),
-        Capture("slice58/lash", 'm', 0, listOf(), paw = 14),
-        Capture("slice59/third", 'm', 0, listOf(), gallop = 2),
-        Capture("slice60/second", 'm', 0, listOf(), paw = 1310),
-        Capture("slice61/legion", 'm', 0, listOf(), gallop = 41),
-        Capture("slice62/senator", 'm', 0, listOf(), gallop = 41),
-    )
-
-    /**
-     * What the port does not keep in DS, or what this test stops short of:
-     * - 0042..0043, 0046..0047: low words of the tick clock and of mark 0, wall time.
-     * - 008A: sound ISR divider (`017f:0019`).
-     * - 008C..0090, 0092: block codec, output far pointer, read index, bytes read (`017f:01E8..02D6`).
-     * - 0252 + 8k, slots 0..3: picture cache age (`017f:1413/1420`); the load flag at 0254 + 8k is compared.
-     * - 9B4F: height of the last glyph (`017f:8D81`), scratch of the text routine; 6, the dashboard's small font.
-     * - A088: plot routine of the line drawer (`017f:97C1`), scratch too; 82DE, the dashboard's lines. The port draws
-     *   both ([RaceRenderer.drawStaticRaceScreen]), but its text and lines keep neither.
-     * - A3C9, A3CC..A3CD, A3CF: C heap size, rover and end (record A3C4, `017f:A58F..A5B6`).
-     * - A6B4..A6B7, A6BB: song cache, segment/used/number of slots 1..2 (`017f:5D73`); slot 0 and the current song 3EEE are compared.
-     * - AC9B..C05F: codec read buffer AC60 (400h) and ring B060 (1000h), past the longest text at AC60.
-     * - C0B8..C0BC: decoded picture header of cache slot 3 (`RACEEST`).
-     * - C0CE: file loader's byte count (`017f:167D`).
-     * - C306..C309, C352..C357, C35C..C35D, C35F..C360, C362..C363: far pointers of the race's pictures and track, and the gallery's picture header.
-     * - CA3C..CBC3: the stack, as deep as the captures differ (SP = CBC0 at the frame head).
-     * - CC0A..FFFF: C heap (A3CA = CC0A).
-     *
-     * The gaps in these fields are bytes that are equal in all 12 captures, so they are compared.
-     *
-     * Compared, but only with themselves, as [prepMatchesAll12Captures] takes them from `frame0.bin`: C2BC..C2BD, the
-     * `RACE` sheet's heap address (the sprite pointers built on it are tested by their offsets only), and 0680..0683,
-     * where the pointer was drawn.
-     */
-    private val notModelled: Set<Int> = listOf(
-        0x42..0x43, 0x46..0x47, 0x8A..0x8A, 0x8C..0x90, 0x92..0x92, 0x9B4F..0x9B4F, 0xA088..0xA089, 0xA3C9..0xA3C9, 0xA3CC..0xA3CD, 0xA3CF..0xA3CF,
-        0xA6B4..0xA6B7, 0xA6BB..0xA6BB, 0xAC9B..0xC05F, 0xC0B8..0xC0BC, 0xC0CE..0xC0CE, 0xC306..0xC309, 0xC352..0xC357,
-        0xC35C..0xC35D, 0xC35F..0xC360, 0xC362..0xC363, 0xCA3C..0xCBC3, 0xCC0A..0xFFFF,
-    ).flatten().toSet() + (0..3).map { 0x252 + 8 * it }
-
     private fun machine(ready: LoadResult.Ready, ds: DsImage) =
         GameMachine(ds, GameAssets.boot(ready), strategic = GameAssets.strategic(ready)).also {
             it.context = InputContext.StrategicMap
@@ -140,47 +76,21 @@ class RacePrepParityTest {
     fun prepMatchesAll12Captures() {
         val re = TestData.reDirOrSkip() ?: return
         val ready = ready() ?: return
-        val files = captures.map { c -> listOf("entry.bin", "frame0.bin").map { File(re, "captures/${c.path}/$it") } }
+        val files = PREP_CAPTURES.map { c -> listOf("entry.bin", "frame0.bin").map { File(re, "captures/${c.path}/$it") } }
         files.flatten().forEach { assertTrue(it.isFile, "missing $it") }
         var compared = 0
-        for ((c, f) in captures.zip(files)) {
+        for ((c, f) in PREP_CAPTURES.zip(files)) {
             val ds = DsImage(f[0].readBytes())
             val frame0 = DsImage(f[1].readBytes())
             ds.w16(RACE_SHEET_PTR, frame0.u16(RACE_SHEET_PTR))
             val m = machine(ready, ds)
-            var track: TrackTable? = null
-            m.start {
-                // ov4:D08A..D094, the caller before the prep.
-                ds.w8(RACE_LEAD, 0xFF)
-                for (k in 0 until 10) {
-                    ds.w16(RACE_DUST + 6 * k, m.rng.next(0x4D) * 4 + 5)
-                    ds.w16(RACE_DUST + 6 * k + 2, m.rng.next(0x6D) + 0x2D)
-                    ds.w16(RACE_DUST + 6 * k + 4, m.rng.next(0xFFFF))
-                }
-                val a = RaceAssets.load(m)
-                track = racePrep(m, a, a.gallery) { RaceRenderer.drawStaticRaceScreen(m.gfx, a) }
-                // ov4:D09E..D0C5, the caller up to the first frame.
-                ds.w16(LAST_RACE, GameState(ds).turn)
-                for (at in listOf(F_SPD, F_CDMG, F_HORSE, F_LAPS, RACE_OVER)) ds.w16(at, 0)
-                m.playSong(3)
-            }
-            m.char(c.chariot); m.char('x')
-            if (c.bet != 0) { m.char('b'); repeat(c.bet / 10) { m.char('+') }; m.char('d') }
-            for (s in c.skulduggery) {
-                m.char('s'); m.char(when (s) { "bribe" -> 'b'; "gods" -> 'i'; else -> 'h' }); m.char('x'); m.char('d')
-            }
-            fun tapTick(ch: Char) { m.post(GameAction.Char(ch.code)); m.tick() }
-            // Where the player's mouse last was: its drawn position stays in DS:0680.
-            m.moveTo(frame0.s16(0x680), frame0.s16(0x682))
-            tapTick('r')
-            if (c.bet == 0) tapTick('y')
-            assertEquals(2, ds.u8(GameMachine.CURRENT_SONG_DS), "${c.path}: gallery")
-            val frames = if (c.paw == 0) c.gallop else 45 + c.paw
-            repeat(7 * frames - 1) { m.tick() }
-            assertNull(track, c.path)
-            tapTick(' ')
-            assertNotNull(track, c.path)
-            assertEquals(emptyList(), ds.differences(frame0, (0..0xFFFF).filter { it !in notModelled }), c.path)
+            m.start { race(m) }
+            m.playPrep(c, frame0)
+            m.post(GameAction.Char(' '.code))
+            m.tick()
+            // The race has set up and waits its 18 ticks for the first frame: `ov4:D0C2`.
+            assertEquals(3, ds.u8(GameMachine.CURRENT_SONG_DS), c.path)
+            assertEquals(emptyList(), ds.differences(frame0, (0..0xFFFF).filter { it !in PREP_NOT_MODELLED }), c.path)
             compared++
         }
         assertEquals(12, compared)

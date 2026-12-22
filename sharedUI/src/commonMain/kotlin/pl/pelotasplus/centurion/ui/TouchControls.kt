@@ -61,6 +61,7 @@ fun overlayActions(context: InputContext, touch: Boolean): List<String> = if (!t
     InputContext.SaveDescription -> listOf(TYPE_DESCRIPTION, OK, CANCEL)
     InputContext.LandBattle -> listOf(COMMAND, ORDERS, MELEE, RETREAT, DONE)
     InputContext.SeaDuel -> listOf(OAR_UP, OAR_DOWN, TURN_LEFT, TURN_RIGHT, FIRE_POT, GRAPPLE, RETREAT)
+    InputContext.ChariotRace -> listOf(CANCEL)
 }
 
 /** Semantic [GameAction] emitted by a LandBattle touch button, or null for non-battle buttons. */

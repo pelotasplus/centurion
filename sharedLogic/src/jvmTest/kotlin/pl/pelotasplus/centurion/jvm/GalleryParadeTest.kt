@@ -1,6 +1,5 @@
 package pl.pelotasplus.centurion.jvm
 
-import pl.pelotasplus.centurion.audio.MusicSink
 import pl.pelotasplus.centurion.boot.GameAssets
 import pl.pelotasplus.centurion.data.GameDataLoader
 import pl.pelotasplus.centurion.data.LoadResult
@@ -29,11 +28,8 @@ import pl.pelotasplus.centurion.strategic.CLIP_RECT
 import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.strategic
 import pl.pelotasplus.centurion.strategic.victory
-import pl.pelotasplus.centurion.timing.GameScheduler
 import java.io.File
-import kotlin.coroutines.Continuation
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.coroutines.resumeWithException
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -44,54 +40,8 @@ import kotlin.test.assertTrue
 
 /** `ov4:BE10` the gallery entrance and `ov4:BF6A` the parades: cadence, cuts, music, cancellation, pixels. */
 class GalleryParadeTest {
-    private class Music : MusicSink {
-        val events = mutableListOf<String>()
-        override fun play(song: Int) { events += "play($song)" }
-        override fun stop() { events += "stop" }
-    }
-
-    /** One scene on its own machine; [ticks] counts from its start. */
-    private class Scene(val m: GameMachine, val music: Music) {
+    private class Scene(m: GameMachine, music: SceneMusic) : LiveScene(m, music) {
         val assets: GalleryAssets = loadGallery(m)
-        var ticks = 0
-            private set
-        var done = false
-            private set
-        var failure: Throwable? = null
-            private set
-
-        fun start(block: suspend GameScheduler.() -> Unit) = apply {
-            m.start {
-                try {
-                    block()
-                    done = true
-                } catch (e: Throwable) {
-                    failure = e
-                    throw e
-                }
-            }
-        }
-
-        fun tickTo(n: Int) {
-            while (ticks < n) { m.tick(); ticks++ }
-        }
-
-        /** [a] is applied on tick [n], before the scene runs in it. */
-        fun postAt(n: Int, a: GameAction) { tickTo(n - 1); m.post(a); tickTo(n) }
-
-        fun finish(limit: Int = 5000): Int {
-            while (!done) { assertTrue(ticks < limit, "still running after $limit ticks"); m.tick(); ticks++ }
-            return ticks
-        }
-
-        /** Resumes the suspended scene with a cancellation, as a cancelled job does. */
-        fun cancel() {
-            val field = GameScheduler::class.java.getDeclaredField("tickWaiter").apply { isAccessible = true }
-            @Suppress("UNCHECKED_CAST")
-            val waiter = field.get(m.scheduler) as Continuation<Unit>
-            field.set(m.scheduler, null)
-            waiter.resumeWithException(CancellationException("cancelled"))
-        }
     }
 
     private fun ready(): LoadResult.Ready? {
@@ -100,7 +50,7 @@ class GalleryParadeTest {
     }
 
     private fun scene(ready: LoadResult.Ready, ds: DsImage): Scene {
-        val music = Music()
+        val music = SceneMusic()
         val m = GameMachine(ds, GameAssets.boot(ready), music, GameAssets.strategic(ready))
         m.context = InputContext.StrategicMap
         return Scene(m, music)
