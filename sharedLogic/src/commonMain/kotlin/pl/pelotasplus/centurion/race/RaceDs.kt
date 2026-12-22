@@ -63,7 +63,7 @@ internal const val RACE_FIN = 0xC31A
 /** Frame counter (u16; `ov4:B19E`). */
 internal const val RACE_FRAMES = 0xC322
 
-/** Frame of the last whip or horse recovery (4 × u16; `ov4:B661`, `D105`). */
+/** Frame of the last whip or horse recovery (4 × u16; `ov4:B661`, `D105`), set to [RACE_FRAMES] (0) by the prep (`C3A0`). */
 internal const val RACE_REGEN = 0xC324
 
 /** Nonzero ends the race loop (u16; `ov4:D144`). */
@@ -177,12 +177,20 @@ internal const val RACE_BRAZIER = 0x8418
 /** Colour by chariot (4 × u16; `ov4:B3FC`, `CE24`). */
 internal const val RACE_COLORS = 0x87DE
 
-/** By chariot type (3 × u8): horses, ram chance %, odds to 1 (changed by results, saved), cost, chariot condition. */
+/**
+ * By chariot type (3 × u8): horses, ram chance %, odds to 1 (changed by results, saved), cost, `RACE` sprite on the
+ * prep card (`ov4:CEA8`), chariot condition.
+ */
 internal const val T_HORSE = 0x87E6
 internal const val T_RAM = 0x87EA
 internal const val T_ODDS = 0x87EE
 internal const val T_COST = 0x87F2
+internal const val T_CARD_SPRITE = 0x87F6
 internal const val T_C = 0x87FA
+
+/** Chariot names by type and temper names (3 pointers each; `ov4:CE86`, `CE65`). */
+internal const val RACE_TYPE_NAMES = 0x87FE
+internal const val RACE_TEMPER_NAMES = 0x8804
 
 /** "You Have Not Bet\nRace Anyway?" (`ov4:C58B`). */
 internal const val RACE_YESNO_BET = 0x87BA
@@ -192,6 +200,21 @@ internal const val RACE_YESNO_BET = 0x87BA
  * names (3, `8818`), driver paid, physician, gods, only once.
  */
 internal const val RACE_MSG_PTRS = 0x880A
+internal const val MSG_NO_TALENTS = 0
+internal const val MSG_QUIT_PREP = 5
+internal const val MSG_OPPONENT = 7
+internal const val MSG_BRIBED = 10
+internal const val MSG_PHYSICIAN = 11
+internal const val MSG_GODS = 12
+internal const val MSG_ONLY_ONCE = 13
+
+/** "All Opponents Bribed" (`ov4:C7A0`). */
+internal const val RACE_ALL_BRIBED = 0x8930
+
+/** "Your Bet: ", " Talents\nOdds: ", " to 1" (`ov4:C8B7`, `C8E0`, `C912`). */
+internal const val BET_YOURS = 0x8945
+internal const val BET_ODDS = 0x8950
+internal const val BET_TO_ONE = 0x8960
 
 /** 18-byte menu descriptors: chariot type, preparation, bet, skulduggery. */
 internal const val MENU_CHARIOT = 0x88E6

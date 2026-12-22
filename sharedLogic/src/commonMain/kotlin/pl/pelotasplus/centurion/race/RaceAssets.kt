@@ -81,3 +81,18 @@ internal fun assignSprites(ds: DsImage) {
         walk(ds.u16(RACE_TREES + 2 * i))
     }
 }
+
+/**
+ * `ov4:BBAD`: chariot [i] becomes a type [type]: its first node after the root shows the body, the next holds the
+ * wreck, hidden.
+ */
+internal fun setChariotSprites(ds: DsImage, i: Int, type: Int) {
+    val sheet = ds.u16(RACE_SHEET_PTR)
+    val body = ds.u16(ds.u16(RACE_TREES + 2 * i) + NODE_NEXT)
+    val wreck = ds.u16(body + NODE_NEXT)
+    ds.w16(body + NODE_SPRITE, sheet + SPRITE_SIZE * ds.u8(T_BODY_SPRITE + type))
+    ds.w16(wreck + NODE_SPRITE, sheet + SPRITE_SIZE * ds.u8(T_WRECK_SPRITE + type))
+    ds.w16(wreck + NODE_OFFS, ds.u16(T_WRECK_OFFS + 2 * type))
+    ds.w16(body + NODE_VISIBLE, 0xFFFF)
+    ds.w16(wreck + NODE_VISIBLE, 0)
+}
