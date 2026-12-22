@@ -994,11 +994,11 @@ This file is the source of truth for tests and debug behaviour.
 
 ### Q-ARENA-02 Cats are not saved and have no visible generation
 - Subsystem: gladiator show / roster (`DS:7E3E`, 13 records of 10 bytes)
-- Proof: records 10..12 (`DS:7EA2..7EBF`) are outside save chunk 7 (`DS:7E3E`, 100 bytes; `Q-SAVE-01`). A death (`ov3:C0F9`) clears won and lost (`C10C`, `C110`), counts up the generation (`C114`) and clears the status (`C13E`), but skips the new body and personality of a cat (`C118..C11D`). A cat is picked by `rand(3)` alone (`B57E..B58A`), whatever its status. A card shows no generation for a cat (`B73B..B740`)
-- Observed: a cat's record lasts for the session, not in the save. An Escape leaves a cat's status at 1, without effect
+- Proof: records 10..12 (`DS:7EA2..7EBF`) are outside save chunk 7 (`DS:7E3E`, 100 bytes; `Q-SAVE-01`). A death (`ov3:C0F9`) clears won and lost (`C10C`, `C110`), counts up the generation (`C114`) and clears the status (`C13E`), but skips the new body and personality of a cat (`C118..C11D`). A cat is picked by `rand(3)` alone (`B57E..B58A`), whatever its status. A card shows no generation for a cat (`B73B..B740`), but it does show "Bouts Won" (`B771..B7A1`, no test for a cat), and a cat that wins gets its win (`BE86`)
+- Observed: a cat's record lasts for the session, not in the save: its "Bouts Won" is lost when the game is restarted and a save is loaded (the Snow Leopard, record 12, has 1 in `captures/slice8/show2/after.bin`). An Escape leaves a cat's status at 1, without effect
 - Test vector: on `captures/slice63/gap/setup.bin` (RNG `1057/7DB9`): `death(12)` → generation 0 → 1, won, lost and status 0, body 4 and personality 4 kept, RNG unchanged. `death(4)` → generation 2 → 3, body 1, personality 0, RNG `72B1/7469`
 - Decision: faithful
-- Rationale: no visible effect; saves stay byte-compatible
+- Rationale: original behaviour; saves stay byte-compatible
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
 - Tests: planned in Plan 4d Task 6 (`ShowEndTest.Q_ARENA_02_catsDieWithoutANewBody`)
 - Status: decided
@@ -1061,19 +1061,19 @@ This file is the source of truth for tests and debug behaviour.
 
 ### Q-ARENA-08 Length of a pass and of the crowd's cooling
 - Subsystem: gladiator show / bout (`ov3:B8B9..BB2A`, host timing)
-- Proof: a pass waits until `elapsed0() >= 4` (`ov3:BAD3..BAD9`), a step of the end walk likewise (`BF91..BF97`). The crowd cools by 1 when `elapsed(1) > 216` (`BADF..BAE5`), then timer 1 starts again (`BAF2`); a hit or block starts it too (`BC42`)
+- Proof: a pass waits until `elapsed0() >= 4` (`ov3:BAD3..BAD9`), a step of the end walk likewise (`BF91..BF97`). The crowd cools by 1 when `elapsed(1) > 216` (`BADF..BAE5`), then timer 1 starts again (`BAF2`). It also starts before the first pass (`B883`) and at a hit or block (`BC42`). `BC42` comes before the wait of its own pass (`BAD3`), `BAF2` after it, so the pass of a hit or block counts and the pass of a cooling does not
 - Observed: **Measured** in the 17 recorded bouts: 17,396 of 17,574 intervals between two passes are 4 ticks, 142 are 8 (mostly a pass the recorder missed). A cooling falls at 217..220 ticks, mostly 220
-- Test vector: **Chosen:** 55 idle passes → exactly one cooling, on tick 220. The five scripted bouts of `ArenaSimTest` with their exact number of passes and ticks
+- Test vector: **Chosen:** (1) 55 idle passes → exactly one cooling, on pass 55, tick 220. (2) `captures/slice63/up/entry.bin`, P slot 0 level 3, O slot 4 level 0; orders: Left (2) until `|xP - xO| < 0x14`, then short attack (6) until the first hit, then step back (1). In 300 passes: one hit, on pass 96 (tick 380, before that pass waits), and coolings on passes 55, 150, 205, 260 (ticks 220, 600, 820, 1040). (3) The five scripted bouts of `ArenaSimTest` with their exact number of passes and ticks
 - Decision: deterministic-default
-- Rationale: exactly 4 ticks a pass, so a cooling on the 55th pass (220 ticks) after the last hit, block or cooling
+- Rationale: exactly 4 ticks a pass, so the crowd cools 220 ticks after timer 1 last started: on the 55th pass after the start of the bout or a cooling, on the 54th after the pass of a hit or block. A hit or block on the pass where a cooling is due comes first, so there is no cooling
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: planned in Plan 4d Tasks 5, 8 (`ArenaSimTest.Q_ARENA_08_theCrowdCoolsOnThe55thPass`, `ArenaShowTest.Q_ARENA_08_fourTicksAPass`)
+- Tests: planned in Plan 4d Tasks 5, 8 (`ArenaSimTest.Q_ARENA_08_theCrowdCoolsOnThe55thPass`, `ArenaSimTest.Q_ARENA_08_theCrowdCoolsOnThe54thPassAfterAHit`, `ArenaShowTest.Q_ARENA_08_fourTicksAPass`)
 - Status: decided
 
 ### Q-ARENA-09 Fixed `ov3` oddities
 - Subsystem: gladiator show (`ov3:B0E0..C38F`)
 - Proof: (1) The bout ends only when a man has fallen (state `0xFF`, `ov3:B8BF..B8CD`, `BAF5..BB1F`); keys are read and dropped (`B8B9`). (2) Far from the player, personality 1 retreats (`BD10`) and 2 and 3 guard (`BD32..BD51`). (3) The high guard works from state 0 only and is 6 or 7 by `rand(2)` (`B962..B97E`). (4) The opponent's reaction counter `DS:800D` (`BC82..BC90`) is never reset between shows and is not saved (`Q-SAVE-01`). (5) Escape does nothing on the cards: `B505` compares `DS:C07F` with `0x1B` only after a click, and `017f:359B` has then cleared it (`35BF`), so `B50C` is never reached. (6) A right click takes a card too (`35CE..35D5`). (7) The last-show turn `DS:154C` is set only after a bout (`B313..B316`). (8) Won, lost and generation are bytes (`BE39`, `BE71`, `BE86`, `BEC3`, `C114`)
-- Observed: no key leaves a bout; against personality 1, 2 or 3 a player who does nothing is never attacked and the bout never ends; backing out of the cards allows another try in the same turn; the three counters wrap at 256
+- Observed: no key leaves a bout; against personality 1, 2 or 3 a player who does nothing is never attacked and the bout never ends; leaving the buying without a bout allows another try in the same turn; the three counters wrap at 256
 - Test vector: idle against man 9, personality 2 → no end in 20,000 passes, HP 19 and 10 unchanged. `DS:800D`: 21 left by `captures/slice8/show1`, 21 at the start of `show2`
 - Decision: faithful
 - Rationale: original gameplay, deterministic

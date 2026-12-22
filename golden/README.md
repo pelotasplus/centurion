@@ -332,7 +332,7 @@ from a 64,000-byte `*-vga.bin` dump of video memory. The DS dumps are in `captur
 | `arena-two-gladiators` | raw shot `captures/slice19/amph/two-gladiators-raw.png` | Title with the box "You Cannot Afford Two Gladiators." (`DS:7CC2`), no pointer; `slice19/amph/after-poor-buy.bin` (taken later, back in Italia: `DS:0686` is FFFF there) | DAC |
 | `arena-buy-cards` | video memory `captures/slice17/screens/13-arena-buy-cards-vga.png` | Six cards to buy from; `slice17/panels/arena-buy-cards.bin`, `arena-buy-cards-vga.bin` | DAC / VGA idx |
 | `arena-buy` | raw shot `captures/slice17/screens/07-arena-buy-raw.png` | The same with the box "Select a Gladiator for You to Control" (`DS:7CE4`); `slice17/panels/arena-buy.bin` | DAC |
-| `arena-training` | raw shot `captures/slice18/screens/09-arena-training-raw.png` | Menu "How Much Training?" (`DS:7CB0`) over the cards, pointer at (48,46); `slice18/panels/arena-training.bin` | DAC |
+| `arena-training` | raw shot `captures/slice18/screens/09-arena-training-raw.png` | Menu "How Much Training?" (`DS:7CB0`) over the cards, pointer at (48,46); `slice18/panels/arena-training.bin`. Slot 0 there (`DS:CB9A`) is already 12, the cat; the picture still shows man 4 | DAC |
 | `arena-pick-cards` | video memory `captures/slice17/screens/14-arena-pick-cards-vga.png` | Six opponents, pointer at (136,111); `slice17/panels/arena-pick-cards.bin`, `arena-pick-cards-vga.bin` | DAC / VGA idx |
 | `arena-pick` | raw shot `captures/slice17/screens/08-arena-pick-raw.png` | The same with the box "Select a Gladiator To Fight Against" (`DS:7D59`), no pointer; `slice17/panels/arena-pick.bin` | DAC |
 | `arena-versus` | raw shot `captures/slice16/screens/15-versus-raw.png` | The two men before the bout, with an empty box (`DS:7BC6`); `slice16/panels/versus.bin` | DAC |
@@ -346,7 +346,7 @@ No capture at all, so read from the listing only and tested without a recording:
 - A missed click on the cards, a click on the title, and fewer than six free men (`Q-ARENA-03`, `Q-ARENA-04`, `Q-ARENA-05`)
 - A guard held into the vote (`Q-ARENA-06`), and a press between two orders (`Q-ARENA-07`)
 - Any part of the show without a mouse
-- A cat at the wall (`ov3:BDDD`), which cannot happen in play: a cat that far right is always close to the player and attacks
+- The wall clamp of a cat (`ov3:BDDD`), which cannot run in play. Right wall (x > `0x122`): a cat there is always close to the player, so it never advances. Left wall (x < `0x1E`): a cat steps back only from x >= `0x1E` (`BD6C..BD77`). A cat at the left wall is recorded (`captures/slice52/wall`, x 27, `BD73`)
 - Difficulty 1 (0, 2 and 3 are recorded)
 - Which song is heard: the recordings hold `DS:3EEE` only
 
