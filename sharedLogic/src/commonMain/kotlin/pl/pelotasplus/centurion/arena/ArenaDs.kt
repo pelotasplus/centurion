@@ -87,6 +87,22 @@ internal const val ARENA_O_TABLES = 0x7FEC
 internal const val ARENA_P_DEAD = 0x7ED0
 internal const val ARENA_O_DEAD = 0x7ED2
 
+// OVL0 tables and texts of the pictures.
+
+/** Background of the cards: 16 lines {u16 colour, u8 y, pad} (`ov3:B69A`), then 14 sprites {s16 x, s16 y, u8 frame, pad} (`B6BD`). */
+internal const val SHOW_LINES = 0x7BDA
+internal const val SHOW_LINE_SIZE = 4
+internal const val SHOW_SPRITES = 0x7C1A
+internal const val SHOW_SPRITE_SIZE = 6
+internal const val SHOW_SPRITES_END = 0x7C6E
+
+/** "VERSUS" (`ov3:B20E`) and "Bouts Won" (`B778`). */
+internal const val VERSUS_TEXT = 0x7BBF
+internal const val BOUTS_WON_TEXT = 0x7DAD
+
+/** Where the arena's floor goes (s16 x, y: 0, 126; `ov3:B2C2`, `C1B2`). */
+internal const val ARENA_BTM_POS = 0x7BC8
+
 /**
  * The four labels of "How Much Training?" (`ov3:B5AC`, `B5F2`): DOS builds them on the stack, at this address in
  * `arena-training.bin`. They end at `CB7C`, below the race's `CBAA`.

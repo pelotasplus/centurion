@@ -321,7 +321,7 @@ DS-, text-, and unit-level or against scaled shots, as above:
 
 ## Gladiator show (Plan 4d)
 
-Tests: `ArenaGoldenProvenanceTest`, and `ArenaGoldenTest` (planned, Plan 4d Task 3). The 11 PNGs are byte-for-byte copies of
+Tests: `ArenaGoldenProvenanceTest`, and `ArenaGoldenTest`. The 11 PNGs are byte-for-byte copies of
 320×200 captures in the read-only RE repo: 8 raw shots, 8-bit RGBA with alpha 255 everywhere, and 3 `*-vga.png` in RGB, drawn
 from a 64,000-byte `*-vga.bin` dump of video memory. The DS dumps are in `captures/`. "Pointer": the picture shows it
 (`DS:0686` = FFFF).
