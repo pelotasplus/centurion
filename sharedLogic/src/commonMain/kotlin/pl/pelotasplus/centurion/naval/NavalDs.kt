@@ -155,6 +155,9 @@ internal const val WATER_CYCLE_PHASE1 = 0x9816
 /** Water DAC cycle phase 2 (`0..4`, u8, persists across duels; `ov5:C1EE..C1FC`). */
 internal const val WATER_CYCLE_PHASE2 = 0x9817
 
+/** Back-buffer clip bottom `y2` word (`DS:C1DA + 16`; `ov5:B242`, `C722`, `C83D`, `DCDD`, `DD21`, `B64F`). */
+internal const val BACK_CLIP_Y2 = 0xC1EA
+
 // OVL0.OVL read-only tables (read directly from DS, never duplicated).
 
 /** Zero-initialized `(x, y)` accumulator template (`2 × u16`; `ov5:BE3D..BE4E`). */

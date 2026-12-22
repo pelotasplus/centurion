@@ -1429,11 +1429,13 @@ class NavalSim(
 
     /** `ov5:D97C..DA4C`: union of hull sprite rect and resting oar sprite rect (frame 6) for [side]. */
     fun shipAndOarsRect(side: Int): NavalRect {
+        require(oarBounds.size >= 2 && oarBounds[0].size >= 56 && oarBounds[1].size >= 56) {
+            "oarBounds must provide 2 sheets of 56 entries for shipAndOarsRect (ov5:D97C)"
+        }
         val h = ds.navalHeading(side)
         val x = ds.navalShipX(side)
         val y = ds.navalShipY(side)
         val hull = spriteRect(hullBounds[ds.navalKind(side)][h], x, y)
-        if (oarBounds.size < 2) return hull
         val base = ds.s8(NAVAL_OAR_BASE_BY_HEADING + h)
         val oar = if (h < 8) {
             oarBounds[0][base + 6]
