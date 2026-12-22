@@ -74,10 +74,38 @@ class PictureCacheTest {
         assertFalse(cache.loaded(1))
     }
 
+    /** `ov3:B103`: slot 4 (`DS:0270`) is `MGLAD/ARENABTM.CBM`; loading it clears the other handles (`13DA..13EC`). */
+    @Test
+    fun slot4LoadsAndEvictsTheOthers() {
+        val asked = mutableListOf<String>()
+        val src = object : StrategicAssets {
+            override val mapCbm = CBM_2X1
+            override val newGame: ByteArray get() = error("unused")
+            override fun mglad(name: String) = cbm2x1(0x8A).also { asked += name }
+        }
+        val ds = DsImage()
+        val cache = PictureCache(ds, tables, src)
+        assertFailsWith<IllegalStateException> { cache.arenaBtm }
+        cache.ensure(0)
+        for (k in 1..3) ds.w16(0x0254 + 8 * k, 0x1111)
+        cache.ensure(4)
+        assertTrue(cache.loaded(4))
+        assertFalse(cache.loaded(0))
+        assertEquals(listOf(0, 0, 0, 0, 0xFFFF), List(5) { ds.u16(0x0254 + 8 * it) })
+        assertFailsWith<IllegalStateException> { cache.map }
+        // Q-GFX-01, as in the other slots.
+        assertContentEquals(listOf(t[8], t[t[8] and 15]), cache.arenaBtm.pixels.map { it.toInt() and 0xFF })
+        cache.ensure(0)
+        assertFailsWith<IllegalStateException> { cache.arenaBtm }
+        cache.ensure(4)
+        assertEquals(listOf("ARENABTM.CBM"), asked)
+    }
+
     @Test
     fun missingThrows() {
         assertFailsWith<IllegalStateException> { StrategicAssets.Missing.mapCbm }
         assertFailsWith<IllegalStateException> { StrategicAssets.Missing.newGame }
+        assertFailsWith<IllegalStateException> { StrategicAssets.Missing.mglad("ARENABTM.CBM") }
         assertFailsWith<IllegalStateException> { PictureCache(DsImage(), tables, Src(cbm)).map }
     }
 }

@@ -142,6 +142,9 @@ internal const val CAREER_BETS = 0xC096
 internal const val CAREER_RACES = 0xC102
 internal const val CAREER_RACES_WON = 0xC104
 
+/** Turn of the last gladiator show (u16, `017f:34E7`, `ov3:B316`). */
+internal const val LAST_SHOW = 0x154C
+
 /** Turn of the last chariot race (u16, `017f:3484`, `ov4:D0A1`). */
 internal const val LAST_RACE = 0x154E
 

@@ -43,9 +43,6 @@ private const val ITALIA_GAMES_MENU = 0x15C2
 private const val RACE = 0
 private const val SHOW = 1
 
-/** Turn of the last show (u16); the last race is [LAST_RACE], the amphitheatre is [AMPHITHEATRE]. */
-private const val LAST_SHOW = 0x154C
-
 /** u16 treasury floors of the race (`jb`) and the amphitheatre ([AMPHITHEATRE_COST], `jnb`). */
 private const val RACE_COST = 5
 

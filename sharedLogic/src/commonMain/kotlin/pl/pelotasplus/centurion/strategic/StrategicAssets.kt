@@ -63,6 +63,16 @@ interface StrategicAssets {
     fun mraceSprites(prefix: String): List<Picture> =
         SpriteSheetDecoder.decode(mraceBlock("${prefix}HDR.LZW"), mraceBlock("${prefix}DAT.LZW"))
 
+    /** MGLAD stored block [name] (CBM or packed LZW, case-insensitive). */
+    fun mglad(name: String): ByteArray = error("no MGLAD")
+
+    /** MGLAD block [name] unpacked (`*HDR.LZW`, `*DAT.LZW`, `CN4?.LZW`). */
+    fun mgladBlock(name: String): ByteArray = BlockCodec.decodePacked(mglad(name))
+
+    /** `163B`: MGLAD sprite set `<prefix>HDR.LZW` + `<prefix>DAT.LZW`. */
+    fun mgladSprites(prefix: String): List<Picture> =
+        SpriteSheetDecoder.decode(mgladBlock("${prefix}HDR.LZW"), mgladBlock("${prefix}DAT.LZW"))
+
     /** No strategic data (boot-only machines); any access throws. */
     object Missing : StrategicAssets {
         override val mapCbm: ByteArray get() = error("no strategic assets")
@@ -79,6 +89,7 @@ fun GameAssets.strategic(ready: LoadResult.Ready): StrategicAssets {
     val mnaval = archive("MNAVAL")
     val navl = archive("NAVL")
     val mrace = archive("MRACE")
+    val mglad = archive("MGLAD")
     return object : StrategicAssets {
         override val mapCbm = map
         override val newGame = newGame
@@ -87,5 +98,6 @@ fun GameAssets.strategic(ready: LoadResult.Ready): StrategicAssets {
         override fun mnaval(name: String) = mnaval.stored(name)
         override fun navl(name: String) = navl.stored(name)
         override fun mrace(name: String) = mrace.stored(name)
+        override fun mglad(name: String) = mglad.stored(name)
     }
 }

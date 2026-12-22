@@ -475,7 +475,6 @@ class RacePrimitivesTest {
         // Unmodelled slots still reject cleanly.
         assertFailsWith<IllegalArgumentException> { cacheEga.ensure(1) }
         assertFailsWith<IllegalArgumentException> { cacheEga.ensure(2) }
-        assertFailsWith<IllegalArgumentException> { cacheEga.ensure(4) }
     }
 
     @Test
