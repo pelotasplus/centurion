@@ -77,6 +77,30 @@ data class RaceOutcome(
     val resultMessagePtr: Int,
 )
 
+/** Rule paths a replay counts, in [RaceSim.onEvent]. */
+internal enum class RaceEvent {
+    /** A frame of a chariot without its driver. */
+    WRECK,
+
+    /** A crash order for damage; every further hit before the crash counts again. */
+    CRASH_BY_DAMAGE,
+    CRASH_IN_TURN,
+    LASH_ON_CHARIOT,
+    LASH_ON_HORSES,
+
+    /** A ram at an empty rect (Q-RACE-02). */
+    EMPTY_BUMP,
+
+    /** A rect with more than two contacts (Q-RACE-01). */
+    CONTACT_SPILL,
+    AI_TURN,
+    AI_TURN_STEERS_IN,
+
+    /** The race ends with the player alone still running (Q-RACE-04). */
+    PLAYER_ALONE,
+    RESULT_TIE,
+}
+
 private const val PLAYER = 3
 
 // CH_STATE and CH_ORDER values. 2 and 3 lash inwards and outwards, 5 is a driver on the ground, 7 is out or finished.
@@ -145,6 +169,9 @@ class RaceSim(
     val keyboard: PcKeyboard,
     var downStackWord: Int = 0x0FE2,
 ) {
+    /** Told of each [RaceEvent] and its chariot; for tests. */
+    internal var onEvent: (RaceEvent, Int) -> Unit = { _, _ -> }
+
     private fun contact(rect: Int, entry: Int = 0) = ds.u8(RACE_CONT + 2 * rect + entry)
 
     /** [k] nodes below chariot [i]'s root: 0 horses, 1 body, 2 wreck, 3 thrown driver. */
@@ -221,6 +248,7 @@ class RaceSim(
                 if (touches(T_RECTS + 8 * rect, i, T_HIT_H, j)) ds.w8(RACE_CONT + 2 * rect + n++, j or HORSES_BIT)
                 if (touches(T_RECTS + 8 * rect, i, T_HIT_C, j)) ds.w8(RACE_CONT + 2 * rect + n++, j or CHARIOT_BIT)
             }
+            if (n > 2) onEvent(RaceEvent.CONTACT_SPILL, i)
         }
     }
 
@@ -324,6 +352,7 @@ class RaceSim(
      * roll fails. The target and speed are u8.
      */
     private fun aiTurn(i: Int, limit: Int) {
+        onEvent(RaceEvent.AI_TURN, i)
         val roll = rng.next(100) - ds.u8(RACE_SKILL + i)
         val difficulty = ds.u8(LEVELS + 1)
         if (difficulty <= 1) {
@@ -348,7 +377,10 @@ class RaceSim(
             3 -> 4
             else -> 0
         }
-        if (inwards != 0 && rng.next(inwards) == 0) ds.setRaceOrder(i, STEER_IN)
+        if (inwards != 0 && rng.next(inwards) == 0) {
+            onEvent(RaceEvent.AI_TURN_STEERS_IN, i)
+            ds.setRaceOrder(i, STEER_IN)
+        }
         ds.setRaceSpd(i, maxOf(minOf(ds.u8(RACE_AITGT + i), ds.raceSpd(i)), MIN_SPEED))
     }
 
@@ -441,7 +473,10 @@ class RaceSim(
         if (ds.raceSkid(i) < 0) ds.setRaceSkid(i, 0)
         if (spare < 0) {
             slide = s8(-spare)
-            if (turning && rng.next(15) < slide) ds.setRaceOrder(i, CRASH)
+            if (turning && rng.next(15) < slide) {
+                onEvent(RaceEvent.CRASH_IN_TURN, i)
+                ds.setRaceOrder(i, CRASH)
+            }
         }
         if (turning && slide > 8) slideOut(i, lane, slide)
         ds.w8(node(i, 1) + NODE_DX, minOf(ds.raceSkid(i), 15))
@@ -529,6 +564,7 @@ class RaceSim(
         if (ds.raceAct(PLAYER) == 0 || state == GONE) {
             ds.w16(RACE_OVER, FLAG)
         } else if (running == 1 && state != DOWN && state != CRASH) {
+            onEvent(RaceEvent.PLAYER_ALONE, PLAYER)
             ds.w16(RACE_OVER, FLAG)
             ds.setRaceFin(PLAYER, ds.u16(RACE_FRAMES) + 1)
         }
@@ -701,8 +737,10 @@ class RaceSim(
         if (ds.raceAct(i) == 0) return
         val picked = pick(rect, HORSES_BIT, CHARIOT_BIT)
         if (picked and CHARIOT_BIT != 0) {
+            onEvent(RaceEvent.LASH_ON_CHARIOT, i)
             hitChariot(picked and 0xF, 1)
         } else if (picked and HORSES_BIT != 0) {
+            onEvent(RaceEvent.LASH_ON_HORSES, i)
             ds.setRaceSpd(picked, maxOf((ds.raceSpd(picked) + rng.next(10)) and 0xFF, MIN_SPEED))
             ds.setRaceRegen(picked, ds.u16(RACE_FRAMES))
             hitHorses(picked and 0xF, 1)
@@ -713,6 +751,7 @@ class RaceSim(
     internal fun bump(i: Int, rect: Int) {
         if (ds.raceAct(i) == 0) return
         val picked = pick(rect, CHARIOT_BIT, HORSES_BIT)
+        if (picked == 0) onEvent(RaceEvent.EMPTY_BUMP, i)
         ram(i, picked and 0xF, chariot = picked and CHARIOT_BIT != 0)
     }
 
@@ -728,7 +767,10 @@ class RaceSim(
     internal fun hitChariot(i: Int, by: Int) {
         ds.setRaceCdmg(i, if (ds.raceCdmg(i) > by) ds.raceCdmg(i) - by else 0)
         if (i == PLAYER) ds.w16(F_CDMG, FLAG)
-        if (ds.raceCdmg(i) <= 0 && ds.raceState(i) != CRASH) ds.setRaceOrder(i, CRASH)
+        if (ds.raceCdmg(i) <= 0 && ds.raceState(i) != CRASH) {
+            onEvent(RaceEvent.CRASH_BY_DAMAGE, i)
+            ds.setRaceOrder(i, CRASH)
+        }
     }
 
     /** `ov4:D590`: horses s8, speed u8 and back to the top speed. */
@@ -744,6 +786,7 @@ class RaceSim(
      * nobody else in view, the race stops for the medics: their ending, 0 or 1, rolled here and only here (`D748`).
      */
     internal fun wreck(i: Int): Int? {
+        onEvent(RaceEvent.WRECK, i)
         show(node(i, 2), false)
         show(node(i, 3), true)
         if (ds.u16(RACE_VIS) == 0) leaveRace(i)
@@ -944,7 +987,7 @@ class RaceSim(
                 val swap = when {
                     ds.raceFin(a) != ds.raceFin(b) -> ds.raceFin(a) > ds.raceFin(b)
                     ds.raceAcc(a) != ds.raceAcc(b) -> ds.raceAcc(b) > ds.raceAcc(a)
-                    else -> rng.next(1) == 0
+                    else -> (rng.next(1) == 0).also { onEvent(RaceEvent.RESULT_TIE, a) }
                 }
                 if (swap) {
                     order[o] = b
