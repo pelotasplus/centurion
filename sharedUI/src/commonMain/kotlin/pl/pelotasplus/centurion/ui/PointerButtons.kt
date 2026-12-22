@@ -22,6 +22,9 @@ class PointerButtons {
         return out
     }
 
+    /** Takes [now] as already known: what is down is no new press. */
+    fun adopt(now: Int) { down = now }
+
     /** Releases may be missed while paused. */
     fun clear() { down = 0 }
 }
@@ -84,6 +87,138 @@ class PointerMoves {
         last = at
         return GameAction.PointerMove(at.first, at.second)
     }
+
+    /** The next move goes out even to the same pixel. */
+    fun clear() { last = null }
+}
+
+/** Q-RACE-06: positions in game pixels -> whole-pixel moves; the fraction left over counts towards the next one. */
+class PointerDeltaTracker {
+    private var last: Pair<Float, Float>? = null
+    private var restX = 0f
+    private var restY = 0f
+
+    /** Moves count from here. */
+    fun anchor(gx: Float, gy: Float) {
+        clear()
+        last = gx to gy
+    }
+
+    fun move(gx: Float, gy: Float): GameAction.PointerDelta? {
+        val (x, y) = last ?: run { anchor(gx, gy); return null }
+        last = gx to gy
+        restX += gx - x
+        restY += gy - y
+        val dx = restX.toInt()
+        val dy = restY.toInt()
+        restX -= dx
+        restY -= dy
+        return if (dx != 0 || dy != 0) GameAction.PointerDelta(dx, dy) else null
+    }
+
+    /** The next position is the anchor. */
+    fun clear() {
+        last = null
+        restX = 0f
+        restY = 0f
+    }
+}
+
+/** One host pointer event over a [width]x[height] canvas, in host pixels; [buttons] as in [PointerButtons]. */
+internal class CanvasEvent(
+    val kind: Kind,
+    val mouse: Boolean,
+    val buttons: Int,
+    val uptime: Long,
+    val width: Float,
+    val height: Float,
+    val pointers: List<Pointer>,
+) {
+    enum class Kind { Press, Enter, Exit, Other }
+
+    class Pointer(val id: Long, val x: Float, val y: Float, val pressed: Boolean, val wasPressed: Boolean)
+}
+
+/**
+ * The canvas's pointer -> game input. In menus and all other screens: the pixel under the pointer, clicks and taps
+ * (Q-INPUT-01, Q-INPUT-03). While `relative`, on the race track (Q-RACE-06): moves only. The mouse steers by its
+ * moves anywhere on the canvas and its buttons lash; a finger steers by dragging and never clicks.
+ *
+ * `relative` changes on the game's tick, so every call compares it with the last one.
+ */
+internal class CanvasPointer {
+    val touch = TouchPress()
+    private val buttons = PointerButtons()
+    private val moves = PointerMoves()
+    private val deltas = PointerDeltaTracker()
+    private var wasRelative = false
+
+    /** The finger that steers. */
+    private var finger: Long? = null
+
+    fun update(relative: Boolean, context: InputContext, e: CanvasEvent): List<GameAction> {
+        if (follow(relative) && e.kind != CanvasEvent.Kind.Press) buttons.adopt(e.buttons)
+        if (relative) return if (e.mouse) steer(e) else drag(e)
+        val c = e.pointers.first()
+        val at = CanvasMapping.toGame(c.x, c.y, e.width, e.height)
+        val edges = if (e.mouse) {
+            buttons.update(e.buttons, inside = at != null)
+        } else {
+            routeTouchPointer(context, c.pressed, c.wasPressed, at != null, e.uptime, buttons, touch)
+        }
+        return listOfNotNull(moves.update(at)) + edges
+    }
+
+    /** [TouchPress.dueAt] has passed without an event. */
+    fun timeout(relative: Boolean, context: InputContext, due: Long): List<GameAction> {
+        follow(relative)
+        return if (relative) emptyList() else pollTouchTimeout(context, due, touch)
+    }
+
+    /** Pause and focus loss. */
+    fun clear() {
+        buttons.clear()
+        touch.clear()
+        dropMoves()
+    }
+
+    /**
+     * On a change, true: drops the held-back tap and the anchors. [buttons] stay known, so that one still down is not
+     * pressed again; the session has released it.
+     */
+    private fun follow(relative: Boolean): Boolean {
+        if (relative == wasRelative) return false
+        wasRelative = relative
+        touch.clear()
+        dropMoves()
+        return true
+    }
+
+    private fun dropMoves() {
+        moves.clear()
+        deltas.clear()
+        finger = null
+    }
+
+    private fun steer(e: CanvasEvent): List<GameAction> {
+        // Coming back elsewhere is no move.
+        if (e.kind == CanvasEvent.Kind.Enter || e.kind == CanvasEvent.Kind.Exit) deltas.clear()
+        val c = e.pointers.first()
+        val move = if (e.kind == CanvasEvent.Kind.Exit) null else gameAt(c, e)?.let { (x, y) -> deltas.move(x, y) }
+        return listOfNotNull(move) + buttons.update(e.buttons, inside = true)
+    }
+
+    /** The first finger steers; when it goes, one still down takes over from where it is. */
+    private fun drag(e: CanvasEvent): List<GameAction> {
+        val down = e.pointers.filter { it.pressed }
+        val c = down.firstOrNull { it.id == finger } ?: down.firstOrNull()
+        if (c?.id != finger) deltas.clear()
+        finger = c?.id
+        val (x, y) = c?.let { gameAt(it, e) } ?: return emptyList()
+        return listOfNotNull(deltas.move(x, y))
+    }
+
+    private fun gameAt(c: CanvasEvent.Pointer, e: CanvasEvent) = CanvasMapping.toGameFloat(c.x, c.y, e.width, e.height)
 }
 
 /** Direct touch-drag bypasses [TouchPress]'s 500 ms right-click hold so cohort drag / unit hold react at once. */

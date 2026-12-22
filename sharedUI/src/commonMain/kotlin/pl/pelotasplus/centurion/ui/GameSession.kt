@@ -62,6 +62,15 @@ class GameSession(
     private val heldKeys = LinkedHashMap<Int, Int>()
     private val heldButtons = LinkedHashSet<Int>()
     private val heldDirections = LinkedHashSet<Int>()
+    /** Letters that steered when the track ended: their repeats must not type into the result box. */
+    private val spentKeys = HashSet<Int>()
+
+    /** [GameMachine.relativePointer]; a test may set its own. */
+    internal var relativePointerProvider: () -> Boolean = { machine.relativePointer }
+
+    /** On the race track (Q-RACE-06): the mouse and touch steer by their moves, and W/A/S/D steer. */
+    internal val relativePointer: Boolean get() = relativePointerProvider()
+    private var wasRelative = false
 
     /** [totalMillis]: integer frame time from any fixed origin; only deltas are used. */
     fun onFrame(totalMillis: Long) {
@@ -80,10 +89,16 @@ class GameSession(
 
     private fun checkContextExit() {
         val cur = machine.context
-        if (lastContext == InputContext.SeaDuel && cur != InputContext.SeaDuel) {
+        val left = cur != lastContext && (lastContext == InputContext.SeaDuel || lastContext == InputContext.ChariotRace)
+        val relative = relativePointer
+        val trackOver = wasRelative && !relative
+        if (trackOver) heldKeys.forEach { (raw, emitted) -> if (raw != emitted) spentKeys += raw }
+        if (left || trackOver) {
             releaseHeld()
+            machine.clearPendingPointerDelta()
         }
         lastContext = cur
+        wasRelative = relative
     }
 
     fun setPaused(reason: Pause, on: Boolean) {
@@ -93,26 +108,33 @@ class GameSession(
         clock.paused(paused)
         // Paused wall time never counts; the clock remainder holds only running time.
         if (was != paused) lastMillis = null
-        if (on) releaseHeld()
+        if (on) {
+            releaseHeld()
+            machine.clearPendingPointerDelta()
+            spentKeys.clear()
+        }
     }
 
     fun togglePaused(reason: Pause) = setPaused(reason, reason !in pauses)
 
     fun hostKey(a: GameAction.Key) {
         if (!accepting) return
+        if (a.scan in spentKeys) {
+            if (!a.pressed) spentKeys -= a.scan
+            return
+        }
+        val mapped = wasdDirectionRemap(machine.context, relativePointer, a, heldKeys)
         if (a.pressed) {
-            val mapped = seaDuelWasdRemap(machine.context, a, heldKeys)
             heldKeys[a.scan] = mapped.scan
             machine.post(mapped)
         } else {
             if (a.scan !in heldKeys) return
-            val mapped = seaDuelWasdRemap(machine.context, a, heldKeys)
             heldKeys.remove(a.scan)
             if (!isScanHeld(mapped.scan)) machine.post(mapped)
         }
     }
 
-    /** [GameAction.PointerMove] or [GameAction.PointerButton]. */
+    /** [GameAction.PointerMove], [GameAction.PointerDelta] or [GameAction.PointerButton]. */
     fun hostPointer(a: GameAction) {
         if (!accepting) return
         if (a is GameAction.PointerButton) {
@@ -134,6 +156,10 @@ class GameSession(
             }
         }
         machine.post(a)
+        // A diagonal key's release clears both its bits, also one that another button still holds.
+        if (a is GameAction.Direction && !a.pressed) {
+            heldDirections.filter { it and a.bits != 0 }.forEach { machine.post(GameAction.Direction(it, pressed = true)) }
+        }
     }
 
     private fun isScanHeld(scan: Int): Boolean =
@@ -174,7 +200,7 @@ class GameSession(
     }
 }
 
-private val SEA_DUEL_WASD_SCANS: Map<Int, Int> = mapOf(
+private val WASD_SCANS: Map<Int, Int> = mapOf(
     ScanCodes.of('w')!! to ScanCodes.KP8_UP,
     ScanCodes.of('s')!! to ScanCodes.KP2_DOWN,
     ScanCodes.of('a')!! to ScanCodes.KP4_LEFT,
@@ -185,12 +211,14 @@ private val SEA_DUEL_WASD_SCANS: Map<Int, Int> = mapOf(
  * Resolves the emitted key action for a physical key event [a]:
  * - If [a.scan] is already held in [heldKeys] (raw scan -> emitted scan), reuses its initial emitted scan
  *   (with `ascii = 0` when remapped), regardless of later Ctrl/Alt or context changes.
- * - On a first press in [InputContext.SeaDuel] without Ctrl/Alt, remaps `W/A/S/D` to keypad direction scans
+ * - On a first press in [InputContext.SeaDuel], or on the race track ([InputContext.ChariotRace] while
+ *   [relativePointer]; its menus need `S` and `D`), without Ctrl/Alt, remaps `W/A/S/D` to keypad direction scans
  *   with `ascii = 0` (preserving `Ctrl+S` sound toggle).
  * - Otherwise returns [a] unchanged.
  */
-internal fun seaDuelWasdRemap(
+internal fun wasdDirectionRemap(
     context: InputContext,
+    relativePointer: Boolean,
     a: GameAction.Key,
     heldKeys: Map<Int, Int> = emptyMap(),
 ): GameAction.Key {
@@ -198,8 +226,9 @@ internal fun seaDuelWasdRemap(
     if (existing != null) {
         return if (existing != a.scan) a.copy(scan = existing, ascii = 0) else a
     }
-    if (!a.pressed || context != InputContext.SeaDuel) return a
+    val steering = context == InputContext.SeaDuel || (context == InputContext.ChariotRace && relativePointer)
+    if (!a.pressed || !steering) return a
     if ((a.biosFlags and (HostKeys.FLAG_CTRL or HostKeys.FLAG_ALT)) != 0) return a
-    val remappedScan = SEA_DUEL_WASD_SCANS[a.scan] ?: return a
+    val remappedScan = WASD_SCANS[a.scan] ?: return a
     return a.copy(scan = remappedScan, ascii = 0)
 }

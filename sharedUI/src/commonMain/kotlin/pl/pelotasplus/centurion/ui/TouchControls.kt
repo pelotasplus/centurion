@@ -52,6 +52,10 @@ const val TURN_LEFT = "Left"
 const val TURN_RIGHT = "Right"
 const val FIRE_POT = "Fire"
 const val GRAPPLE = "Grapple"
+const val BRAKE = "Brake"
+const val WHIP = "Whip"
+const val LASH_LEFT = "Lash L"
+const val LASH_RIGHT = "Lash R"
 
 /** Touch buttons for [context]; none unless the touch-controls setting is on. */
 fun overlayActions(context: InputContext, touch: Boolean): List<String> = if (!touch) emptyList() else when (context) {
@@ -61,7 +65,7 @@ fun overlayActions(context: InputContext, touch: Boolean): List<String> = if (!t
     InputContext.SaveDescription -> listOf(TYPE_DESCRIPTION, OK, CANCEL)
     InputContext.LandBattle -> listOf(COMMAND, ORDERS, MELEE, RETREAT, DONE)
     InputContext.SeaDuel -> listOf(OAR_UP, OAR_DOWN, TURN_LEFT, TURN_RIGHT, FIRE_POT, GRAPPLE, RETREAT)
-    InputContext.ChariotRace -> listOf(CANCEL)
+    InputContext.ChariotRace -> listOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT, CANCEL)
 }
 
 /** Semantic [GameAction] emitted by a LandBattle touch button, or null for non-battle buttons. */
@@ -80,6 +84,17 @@ internal fun seaDuelDirectionBits(action: String): Int? = when (action) {
     OAR_DOWN -> 4
     TURN_LEFT -> 2
     TURN_RIGHT -> 1
+    else -> null
+}
+
+/** `DS:00A2` bits for a holdable ChariotRace button (`ov4:CFF6..D04F`), or null for [CANCEL]. */
+internal fun chariotRaceDirectionBits(action: String): Int? = when (action) {
+    TURN_LEFT -> 2
+    TURN_RIGHT -> 1
+    BRAKE -> 4
+    WHIP -> 8
+    LASH_LEFT -> 8 or 2
+    LASH_RIGHT -> 8 or 1
     else -> null
 }
 
@@ -112,7 +127,11 @@ fun TouchControls(
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         actions.forEach { a ->
-            val dirBits = if (context == InputContext.SeaDuel) seaDuelDirectionBits(a) else null
+            val dirBits = when (context) {
+                InputContext.SeaDuel -> seaDuelDirectionBits(a)
+                InputContext.ChariotRace -> chariotRaceDirectionBits(a)
+                else -> null
+            }
             if (dirBits != null) {
                 HoldableDirectionButton(a, dirBits, post)
             } else {

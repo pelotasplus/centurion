@@ -734,46 +734,46 @@ class OverlayStateTest {
         val sDown = GameAction.Key(sScan, 's'.code, pressed = true)
         val aDown = GameAction.Key(aScan, 'a'.code, pressed = true)
         val dDown = GameAction.Key(dScan, 'd'.code, pressed = true)
-        assertEquals(GameAction.Key(ScanCodes.KP8_UP, 0, pressed = true), seaDuelWasdRemap(InputContext.SeaDuel, wDown))
-        assertEquals(GameAction.Key(ScanCodes.KP2_DOWN, 0, pressed = true), seaDuelWasdRemap(InputContext.SeaDuel, sDown))
-        assertEquals(GameAction.Key(ScanCodes.KP4_LEFT, 0, pressed = true), seaDuelWasdRemap(InputContext.SeaDuel, aDown))
-        assertEquals(GameAction.Key(ScanCodes.KP6_RIGHT, 0, pressed = true), seaDuelWasdRemap(InputContext.SeaDuel, dDown))
+        assertEquals(GameAction.Key(ScanCodes.KP8_UP, 0, pressed = true), wasdDirectionRemap(InputContext.SeaDuel, false, wDown))
+        assertEquals(GameAction.Key(ScanCodes.KP2_DOWN, 0, pressed = true), wasdDirectionRemap(InputContext.SeaDuel, false, sDown))
+        assertEquals(GameAction.Key(ScanCodes.KP4_LEFT, 0, pressed = true), wasdDirectionRemap(InputContext.SeaDuel, false, aDown))
+        assertEquals(GameAction.Key(ScanCodes.KP6_RIGHT, 0, pressed = true), wasdDirectionRemap(InputContext.SeaDuel, false, dDown))
 
         // Do NOT remap in StrategicMap or LandBattle.
         for (ctx in listOf(InputContext.StrategicMap, InputContext.LandBattle)) {
-            assertEquals(wDown, seaDuelWasdRemap(ctx, wDown), "$ctx W")
-            assertEquals(sDown, seaDuelWasdRemap(ctx, sDown), "$ctx S")
-            assertEquals(aDown, seaDuelWasdRemap(ctx, aDown), "$ctx A")
-            assertEquals(dDown, seaDuelWasdRemap(ctx, dDown), "$ctx D")
+            assertEquals(wDown, wasdDirectionRemap(ctx, false, wDown), "$ctx W")
+            assertEquals(sDown, wasdDirectionRemap(ctx, false, sDown), "$ctx S")
+            assertEquals(aDown, wasdDirectionRemap(ctx, false, aDown), "$ctx A")
+            assertEquals(dDown, wasdDirectionRemap(ctx, false, dDown), "$ctx D")
         }
 
         // Do NOT intercept Ctrl+S / Alt+S or T/Q/G/Y/N/r.
         val ctrlS = GameAction.Key(sScan, 0x13, pressed = true, biosFlags = HostKeys.FLAG_CTRL)
         val altS = GameAction.Key(sScan, 0, pressed = true, biosFlags = HostKeys.FLAG_ALT)
-        assertEquals(ctrlS, seaDuelWasdRemap(InputContext.SeaDuel, ctrlS))
-        assertEquals(altS, seaDuelWasdRemap(InputContext.SeaDuel, altS))
+        assertEquals(ctrlS, wasdDirectionRemap(InputContext.SeaDuel, false, ctrlS))
+        assertEquals(altS, wasdDirectionRemap(InputContext.SeaDuel, false, altS))
         for (ch in listOf('t', 'q', 'g', 'y', 'n', 'r')) {
             val k = GameAction.Key(ScanCodes.of(ch)!!, ch.code, pressed = true)
-            assertEquals(k, seaDuelWasdRemap(InputContext.SeaDuel, k), "SeaDuel must not remap '$ch'")
+            assertEquals(k, wasdDirectionRemap(InputContext.SeaDuel, false, k), "SeaDuel must not remap '$ch'")
         }
 
         // Held physical key reuses its first-press mapping on repeats and key-up regardless of context or Ctrl/Alt.
         val wUp = GameAction.Key(wScan, 0, pressed = false)
         assertEquals(
             GameAction.Key(ScanCodes.KP8_UP, 0, pressed = false),
-            seaDuelWasdRemap(InputContext.StrategicMap, wUp, heldKeys = mapOf(wScan to ScanCodes.KP8_UP)),
+            wasdDirectionRemap(InputContext.StrategicMap, false, wUp, heldKeys = mapOf(wScan to ScanCodes.KP8_UP)),
         )
         assertEquals(
             wUp,
-            seaDuelWasdRemap(InputContext.StrategicMap, wUp, heldKeys = mapOf(wScan to wScan)),
+            wasdDirectionRemap(InputContext.StrategicMap, false, wUp, heldKeys = mapOf(wScan to wScan)),
         )
         assertEquals(
             GameAction.Key(ScanCodes.KP2_DOWN, 0, pressed = true, biosFlags = HostKeys.FLAG_CTRL),
-            seaDuelWasdRemap(InputContext.SeaDuel, ctrlS, heldKeys = mapOf(sScan to ScanCodes.KP2_DOWN)),
+            wasdDirectionRemap(InputContext.SeaDuel, false, ctrlS, heldKeys = mapOf(sScan to ScanCodes.KP2_DOWN)),
         )
         assertEquals(
             sDown,
-            seaDuelWasdRemap(InputContext.SeaDuel, sDown, heldKeys = mapOf(sScan to sScan)),
+            wasdDirectionRemap(InputContext.SeaDuel, false, sDown, heldKeys = mapOf(sScan to sScan)),
         )
 
         // End-to-end GameSession checks.
@@ -1164,5 +1164,274 @@ class OverlayStateTest {
         nowMs2 += 14L
         session2.onFrame(nowMs2) // tick 3 drains the queued release
         assertEquals(0, session2.machine.ds.u8(0xA2))
+    }
+
+    // ------------------------------------------------------------------ Q-RACE-06, the chariot race
+
+    private fun delta(x: Int, y: Int) = GameAction.PointerDelta(x, y)
+    private fun button(b: Int, down: Boolean) = GameAction.PointerButton(b, down)
+    private val race = InputContext.ChariotRace
+
+    /** Host pixels are game pixels here: a 320x240 canvas shows the image 1:1 across and 1.2:1 down. */
+    private fun mouse(
+        x: Float, y: Float = 120f, down: Int = 0, kind: CanvasEvent.Kind = CanvasEvent.Kind.Other, w: Float = 320f,
+    ) = CanvasEvent(kind, mouse = true, buttons = down, uptime = 0, w, 240f, listOf(CanvasEvent.Pointer(0, x, y, down != 0, down != 0)))
+
+    private fun finger(id: Long, x: Float, down: Boolean, was: Boolean, y: Float = 120f) = CanvasEvent.Pointer(id, x, y, down, was)
+
+    private fun touch(vararg p: CanvasEvent.Pointer, at: Long = 0) =
+        CanvasEvent(CanvasEvent.Kind.Other, mouse = false, buttons = 0, uptime = at, 320f, 240f, p.toList())
+
+    @Test
+    fun Q_RACE_06_toGameFloatCoversTheWholeCanvas() {
+        // 640x240: the image is 320 wide, with 160 on each side.
+        assertEquals(0f to 0f, CanvasMapping.toGameFloat(160f, 0f, 640f, 240f))
+        assertEquals(-160f to 100f, CanvasMapping.toGameFloat(0f, 120f, 640f, 240f))
+        assertEquals(480f to 200f, CanvasMapping.toGameFloat(640f, 240f, 640f, 240f))
+        assertEquals(10.5f to 50f, CanvasMapping.toGameFloat(10.5f, 60f, 320f, 240f))
+        assertNull(CanvasMapping.toGameFloat(0f, 0f, 0f, 0f))
+    }
+
+    @Test
+    fun Q_RACE_06_pointerDeltaTrackerMouseAndTouchDragAndReset() {
+        val t = PointerDeltaTracker()
+        assertNull(t.move(100f, 50f), "the first position is the anchor")
+        assertEquals(delta(-4, 3), t.move(96f, 53f))
+        assertNull(t.move(96f, 53f))
+        // Fractions add up, either way.
+        assertEquals(listOf(null, null, delta(1, 0), null), listOf(96.4f, 96.8f, 97.2f, 97.6f).map { t.move(it, 53f) })
+        t.anchor(200f, 50f)
+        assertNull(t.move(200.7f, 50f), "the anchor drops the fraction")
+        assertEquals(delta(-1, 0), t.move(199f, 50f))
+        t.clear()
+        assertNull(t.move(10f, 10f))
+        assertEquals(delta(1, 0), t.move(11f, 10f))
+    }
+
+    @Test
+    fun Q_RACE_06_mouseIsRelativeOnTheTrack() {
+        val p = CanvasPointer()
+        assertEquals(listOf<GameAction>(GameAction.PointerMove(100, 100)), p.update(false, race, mouse(100f)))
+        assertEquals(emptyList(), p.update(true, race, mouse(130f)), "no jump when the track starts")
+        assertEquals(listOf<GameAction>(delta(5, 0)), p.update(true, race, mouse(135f)))
+        assertEquals(listOf(delta(1, 0), button(1, true)), p.update(true, race, mouse(136f, down = 1)))
+        assertEquals(listOf<GameAction>(button(2, true)), p.update(true, race, mouse(136f, down = 3)))
+        assertEquals(listOf<GameAction>(button(1, false), button(2, false)), p.update(true, race, mouse(136f)))
+
+        // Leaving and coming back elsewhere is no move.
+        assertEquals(emptyList(), p.update(true, race, mouse(320f, kind = CanvasEvent.Kind.Exit)))
+        assertEquals(emptyList(), p.update(true, race, mouse(0f, kind = CanvasEvent.Kind.Enter)))
+        assertEquals(listOf<GameAction>(delta(2, 0)), p.update(true, race, mouse(2f)))
+
+        // The bars beside the image steer and take clicks too.
+        p.clear()
+        assertEquals(emptyList(), p.update(true, race, mouse(20f, w = 640f)))
+        assertEquals(listOf(delta(-10, 0), button(1, true)), p.update(true, race, mouse(10f, down = 1, w = 640f)))
+
+        // Back in a menu, the pointer goes to where the mouse is, even if that is where it was before the race.
+        assertEquals(listOf<GameAction>(GameAction.PointerMove(100, 100)), p.update(false, race, mouse(100f, down = 1)))
+        assertEquals(listOf<GameAction>(button(1, false)), p.update(false, race, mouse(100f)))
+    }
+
+    /** `relativePointer` changes between two events with a mouse button down. */
+    @Test
+    fun Q_RACE_06_aHeldMouseButtonIsNotPressedAgainWhenTheTrackStartsOrEnds() {
+        for (start in listOf(false, true)) {
+            val p = CanvasPointer()
+            p.update(start, race, mouse(100f))
+            assertTrue(button(1, true) in p.update(start, race, mouse(100f, down = 1, kind = CanvasEvent.Kind.Press)))
+            assertFalse(button(1, true) in p.update(!start, race, mouse(101f, down = 1)), "$start: held")
+            assertEquals(listOf<GameAction>(button(1, false)), p.update(!start, race, mouse(101f)).filter { it is GameAction.PointerButton })
+            assertTrue(button(1, true) in p.update(!start, race, mouse(101f, down = 1, kind = CanvasEvent.Kind.Press)))
+        }
+        // Held through a pause, which forgets the buttons, and then the end of the track.
+        val p = CanvasPointer()
+        p.update(true, race, mouse(100f, down = 1, kind = CanvasEvent.Kind.Press))
+        p.clear()
+        assertEquals(listOf<GameAction>(GameAction.PointerMove(100, 100)), p.update(false, race, mouse(100f, down = 1)))
+        // A new press may be the first event after the change.
+        p.update(true, race, mouse(100f))
+        assertTrue(button(1, true) in p.update(false, race, mouse(100f, down = 1, kind = CanvasEvent.Kind.Press)))
+    }
+
+    @Test
+    fun Q_RACE_06_touchDragSteersWithoutClicks() {
+        val p = CanvasPointer()
+        assertEquals(emptyList(), p.update(true, race, touch(finger(1, 100f, down = true, was = false))))
+        assertNull(p.touch.dueAt, "no long press on the track")
+        assertEquals(listOf<GameAction>(delta(-6, 0)), p.update(true, race, touch(finger(1, 94f, down = true, was = true))))
+        assertEquals(emptyList(), p.update(true, race, touch(finger(1, 80f, down = false, was = true), at = 900)))
+        assertEquals(emptyList(), p.update(true, race, touch(finger(2, 300f, down = true, was = false))), "each stroke anchors")
+        assertEquals(listOf<GameAction>(delta(3, 0)), p.update(true, race, touch(finger(2, 303f, down = true, was = true))))
+    }
+
+    @Test
+    fun Q_RACE_06_aSecondFingerOnTheCanvasMakesNoJump() {
+        val p = CanvasPointer()
+        fun a(x: Float, down: Boolean = true) = finger(1, x, down, was = true)
+        fun b(x: Float, down: Boolean = true) = finger(2, x, down, was = true)
+        p.update(true, race, touch(finger(1, 100f, down = true, was = false)))
+        assertEquals(emptyList(), p.update(true, race, touch(a(100f), finger(2, 250f, down = true, was = false))))
+        assertEquals(listOf<GameAction>(delta(4, 0)), p.update(true, race, touch(b(200f), a(104f))), "the first finger steers, in any order")
+        assertEquals(emptyList(), p.update(true, race, touch(a(104f, down = false), b(200f))), "the second takes over where it is")
+        assertEquals(listOf<GameAction>(delta(-5, 0)), p.update(true, race, touch(b(195f))))
+    }
+
+    @Test
+    fun Q_RACE_06_aFingerDownWhenTheTrackStartsOrEndsDoesNotClick() {
+        // Starts: the tap held back since the start wait is dropped, by the next event or by its own deadline.
+        for (timeout in listOf(false, true)) {
+            val p = CanvasPointer()
+            p.update(false, race, touch(finger(1, 100f, down = true, was = false)))
+            val due = requireNotNull(p.touch.dueAt)
+            if (timeout) assertEquals(emptyList(), p.timeout(true, race, due))
+            assertEquals(emptyList(), p.update(true, race, touch(finger(1, 110f, down = true, was = true), at = due + 1)))
+            assertNull(p.touch.dueAt)
+            assertEquals(listOf<GameAction>(delta(1, 0)), p.update(true, race, touch(finger(1, 111f, down = true, was = true), at = due + 2)))
+            assertEquals(emptyList(), p.update(true, race, touch(finger(1, 111f, down = false, was = true), at = due + 3)))
+        }
+        // Ends: however long the finger stays, no click.
+        val p = CanvasPointer()
+        p.update(true, race, touch(finger(1, 100f, down = true, was = false)))
+        val after = p.update(false, race, touch(finger(1, 101f, down = true, was = true), at = 5_000)) +
+            p.update(false, race, touch(finger(1, 101f, down = false, was = true), at = 6_000))
+        assertEquals(emptyList(), after.filterIsInstance<GameAction.PointerButton>())
+        // The next tap works.
+        p.update(false, race, touch(finger(2, 101f, down = true, was = false), at = 7_000))
+        assertEquals(
+            listOf<GameAction>(button(1, true), button(1, false)),
+            p.update(false, race, touch(finger(2, 101f, down = false, was = true), at = 7_050)),
+        )
+    }
+
+    @Test
+    fun Q_RACE_06_wasdRemapOnlyActiveDuringLiveTrackNotPrepMenus() {
+        val steer = mapOf('w' to ScanCodes.KP8_UP, 'a' to ScanCodes.KP4_LEFT, 's' to ScanCodes.KP2_DOWN, 'd' to ScanCodes.KP6_RIGHT)
+        for ((ch, scan) in steer) {
+            val key = GameAction.Key(ScanCodes.of(ch)!!, ch.code, pressed = true)
+            assertEquals(key, wasdDirectionRemap(race, false, key), "prep '$ch'")
+            assertEquals(GameAction.Key(scan, 0, pressed = true), wasdDirectionRemap(race, true, key), "track '$ch'")
+            assertEquals(key, wasdDirectionRemap(InputContext.StrategicMap, true, key), "map '$ch'")
+        }
+        val ctrlS = GameAction.Key(ScanCodes.of('s')!!, 0x13, pressed = true, biosFlags = HostKeys.FLAG_CTRL)
+        assertEquals(ctrlS, wasdDirectionRemap(race, true, ctrlS))
+    }
+
+    /** A session in the race whose track the test turns on and off. */
+    private inner class RaceSession {
+        var relative = false
+        val s = TestSessions.session(TestSessions::keypadDs).also {
+            it.machine.context = race
+            it.relativePointerProvider = { relative }
+        }
+        private var now = 0L
+        val held get() = s.machine.ds.u8(0xA2)
+        init { s.onFrame(0) }
+        fun ticks(n: Int) = repeat(n) { now += 14; s.onFrame(now) }
+        fun key(ch: Char, down: Boolean) = s.hostKey(GameAction.Key(ScanCodes.of(ch)!!, if (down) ch.code else 0, down))
+    }
+
+    @Test
+    fun Q_RACE_06_focusLossPauseAndRelativeExitReleaseHeldAndClearDelta() {
+        val ways = mapOf<String, RaceSession.() -> Unit>(
+            "pause" to { s.setPaused(GameSession.Pause.UserPaused, true); s.setPaused(GameSession.Pause.UserPaused, false); ticks(1) },
+            "focus" to { s.setPaused(GameSession.Pause.FocusLost, true); s.setPaused(GameSession.Pause.FocusLost, false); ticks(1) },
+            "track over" to { relative = false },
+            "race left" to { s.machine.context = InputContext.StrategicMap },
+        )
+        for ((label, leave) in ways) {
+            val r = RaceSession()
+            r.relative = true
+            r.ticks(1)
+            r.key('a', true)
+            r.s.hostPointer(button(1, true))
+            r.s.hostPointer(button(2, true))
+            r.s.post(GameAction.Direction(8, pressed = true))
+            r.ticks(4)
+            assertEquals(listOf(10, 3), listOf(r.held, r.s.machine.mouse.buttons), label)
+            r.leave()
+            r.ticks(6)
+            assertEquals(listOf(0, 0), listOf(r.held, r.s.machine.mouse.buttons), label)
+            // The real releases come later and do nothing.
+            r.s.machine.keyboard.flush()
+            r.key('a', false)
+            r.s.hostPointer(button(1, false))
+            r.s.post(GameAction.Direction(8, pressed = false))
+            assertTrue(r.s.machine.inputIdle, label)
+        }
+    }
+
+    /** The key repeats while D is held over the finish; as a letter it would close the result box. */
+    @Test
+    fun Q_RACE_06_aSteeringLetterHeldOverTheFinishTypesNothing() {
+        val r = RaceSession()
+        r.relative = true
+        r.ticks(1)
+        r.key('d', true)
+        r.ticks(1)
+        r.s.machine.keyboard.flush()
+        r.relative = false
+        r.ticks(2)
+        r.key('d', true)
+        r.ticks(2)
+        assertEquals(listOf(0, 0), listOf(r.held, r.s.machine.keyboard.read()))
+        r.key('d', false)
+        r.key('d', true)
+        r.ticks(2)
+        assertEquals('d'.code, r.s.machine.keyboard.read(), "pressed anew it is a letter")
+    }
+
+    /** Keys and buttons that are down when the track starts stay down until they are let go. */
+    @Test
+    fun Q_RACE_06_whatIsHeldAtTheStartStaysHeld() {
+        val r = RaceSession()
+        r.s.post(GameAction.Direction(2, pressed = true))
+        r.s.hostPointer(button(1, true))
+        r.ticks(2)
+        r.relative = true
+        r.ticks(2)
+        assertEquals(listOf(2, 1), listOf(r.held, r.s.machine.mouse.buttons))
+        r.s.post(GameAction.Direction(2, pressed = false))
+        r.s.hostPointer(button(1, false))
+        r.ticks(2)
+        assertEquals(listOf(0, 0), listOf(r.held, r.s.machine.mouse.buttons))
+    }
+
+    @Test
+    fun Q_RACE_06_chariotTouchButtonsEmitDirectionAndCancel() {
+        assertEquals("Chariot race", contextLabel(race))
+        val actions = listOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT, CANCEL)
+        assertEquals(actions, overlayActions(race, touch = true))
+        assertEquals(emptyList(), overlayActions(race, touch = false))
+        assertEquals(listOf(2, 1, 4, 8, 10, 9, null), actions.map(::chariotRaceDirectionBits))
+
+        val r = RaceSession()
+        val scans = listOf(ScanCodes.KP4_LEFT, ScanCodes.KP6_RIGHT, ScanCodes.KP2_DOWN, ScanCodes.KP8_UP, ScanCodes.KP7_HOME, ScanCodes.KP9_PGUP)
+        for ((label, scan) in actions.dropLast(1) zip scans) {
+            val bits = requireNotNull(chariotRaceDirectionBits(label))
+            assertEquals(scan, r.s.machine.keyboard.keypadScanFor(bits), label)
+            r.s.post(GameAction.Direction(bits, pressed = true))
+            r.ticks(1)
+            assertEquals(bits, r.held, label)
+            r.s.post(GameAction.Direction(bits, pressed = false))
+            r.ticks(1)
+            assertEquals(0, r.held, label)
+        }
+    }
+
+    /** Home clears the bits of Up and Left when it comes up; a finger still on Left must keep steering. */
+    @Test
+    fun Q_RACE_06_aLashButtonLetGoKeepsTheSteeringButtonHeld() {
+        val r = RaceSession()
+        r.s.post(GameAction.Direction(2, pressed = true))
+        r.s.post(GameAction.Direction(10, pressed = true))
+        r.ticks(2)
+        assertEquals(10, r.held)
+        r.s.post(GameAction.Direction(10, pressed = false))
+        r.ticks(2)
+        assertEquals(2, r.held)
+        r.s.post(GameAction.Direction(2, pressed = false))
+        r.ticks(2)
+        assertEquals(0, r.held)
     }
 }

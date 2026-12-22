@@ -51,10 +51,15 @@ class GameMachine(
 
     /**
      * True only during the live race loop (Q-RACE-06). While false, a posted `PointerDelta` is ignored;
-     * switching it off drops the pending one, so a late delta cannot move the pointer in a menu.
+     * switching it off drops the pending one, so a late delta cannot move the pointer in a menu. It also lets go of the
+     * mouse buttons and drops queued ones: a lash over the finish would close the result box on the same tick.
      */
     var relativePointer: Boolean = false
         internal set(value) {
+            if (field && !value) {
+                events.removeAll { it is GameAction.PointerButton }
+                for (button in 0..2) mouse.hostButton(button, down = false)
+            }
             field = value
             if (!value) clearPendingPointerDelta()
         }

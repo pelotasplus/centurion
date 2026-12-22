@@ -243,19 +243,27 @@ class TouchControlsLayoutTest {
     }
 
     @Test
-    fun seaDuelTouchButtonsWrapVisibleSingleLineAndNeverOverlapShellRow() {
-        val actions = overlayActions(InputContext.SeaDuel, touch = true)
-        val holdables = setOf(OAR_UP, OAR_DOWN, TURN_LEFT, TURN_RIGHT)
-        val evidenceDir = System.getenv("CENTURION_EVIDENCE_DIR")?.takeIf { it.isNotBlank() }?.let(::File)
+    fun seaDuelTouchButtonsWrapVisibleSingleLineAndNeverOverlapShellRow() = assertHoldableLayout(
+        InputContext.SeaDuel, setOf(OAR_UP, OAR_DOWN, TURN_LEFT, TURN_RIGHT), densities = listOf(1f), evidence = "task-9-touch",
+    )
 
-        for ((widthDp, heightDp) in phoneSizes) {
-            val density = if (evidenceDir != null) 2f else 1f
-            val ctx = "SeaDuel ${widthDp}x${heightDp}dp"
+    @Test
+    fun chariotRaceTouchButtonsWrapVisibleSingleLineAndNeverOverlapShellRow() = assertHoldableLayout(
+        InputContext.ChariotRace, setOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT), densities = listOf(1f, 2f), evidence = null,
+    )
+
+    private fun assertHoldableLayout(context: InputContext, holdables: Set<String>, densities: List<Float>, evidence: String?) {
+        val actions = overlayActions(context, touch = true)
+        assertEquals(7, actions.size)
+        val evidenceDir = System.getenv("CENTURION_EVIDENCE_DIR")?.takeIf { it.isNotBlank() && evidence != null }?.let(::File)
+
+        for ((widthDp, heightDp) in phoneSizes) for (density in if (evidenceDir != null) listOf(2f) else densities) {
+            val ctx = "$context x$density ${widthDp}x${heightDp}dp"
             withChromeScene(
                 widthDp = widthDp,
                 heightDp = heightDp,
                 density = density,
-                context = InputContext.SeaDuel,
+                context = context,
                 touchControls = true,
             ) { scene, img ->
                 val widthPx = widthDp * density
@@ -291,7 +299,7 @@ class TouchControlsLayoutTest {
                 }
 
                 assertHorizontallyCentered(
-                    "SeaDuel touch buttons",
+                    "$context touch buttons",
                     unionRect(touchBounds.map { it.second }),
                     widthPx,
                     density,
@@ -322,7 +330,7 @@ class TouchControlsLayoutTest {
                 if (evidenceDir != null) {
                     evidenceDir.mkdirs()
                     val png = assertNotNull(img.encodeToData(EncodedImageFormat.PNG))
-                    File(evidenceDir, "task-9-touch-${widthDp}x${heightDp}-after.png").writeBytes(png.bytes)
+                    File(evidenceDir, "$evidence-${widthDp}x${heightDp}-after.png").writeBytes(png.bytes)
                 }
             }
         }
@@ -449,7 +457,13 @@ class TouchControlsLayoutTest {
     }
 
     @Test
-    fun openPanelSitsAboveShellRowDrawsOnTopAndStaysUsableWithTouchControls() {
+    fun openPanelSitsAboveShellRowDrawsOnTopAndStaysUsableWithTouchControls() = assertPanelsOnTop(InputContext.SeaDuel, RETREAT)
+
+    @Test
+    fun openPanelsDrawOnTopOfTheChariotRaceButtons() = assertPanelsOnTop(InputContext.ChariotRace, CANCEL)
+
+    /** [covered]: the last touch button, which open panels cover. */
+    private fun assertPanelsOnTop(context: InputContext, covered: String) {
         val noData = object : DataSource {
             override fun read(name: String): ByteArray? = null
             override fun list(): List<String> = emptyList()
@@ -461,15 +475,15 @@ class TouchControlsLayoutTest {
             // Verify all four real panels (Paused, Help, Debug, Settings) keep shell bar at BottomEnd and sit above it.
             val panelSpecs = listOf<Pair<String, @Composable () -> Unit>>(
                 "Paused" to { Panel("Paused", "Press Pause to continue.") },
-                "Keys: Sea duel" to { KeyboardHelpOverlay(InputContext.SeaDuel) },
-                "Debug" to { Panel("Debug", "tick 0\ncontext SeaDuel") },
+                "Keys: ${contextLabel(context)}" to { KeyboardHelpOverlay(context) },
+                "Debug" to { Panel("Debug", "tick 0\ncontext $context") },
             )
             for ((title, panelContent) in panelSpecs) {
-                val ctx = "SeaDuel+$title ${widthDp}x${heightDp}dp"
+                val ctx = "$context+$title ${widthDp}x${heightDp}dp"
                 withChromeScene(
                     widthDp = widthDp,
                     heightDp = heightDp,
-                    context = InputContext.SeaDuel,
+                    context = context,
                     touchControls = true,
                     panels = panelContent,
                 ) { scene, _ ->
@@ -484,42 +498,42 @@ class TouchControlsLayoutTest {
                 }
             }
 
-            // Real SettingsPanel covering SeaDuel touch buttons: draws on top, and its Touch controls Switch
+            // Real SettingsPanel covering the touch buttons: draws on top, and its Touch controls Switch
             // stays usable without triggering covered touch buttons.
             var baselineImg: Image? = null
-            var retreatRect = Rect.Zero
+            var coveredRect = Rect.Zero
             withChromeScene(
                 widthDp = widthDp,
                 heightDp = heightDp,
-                context = InputContext.SeaDuel,
+                context = context,
                 touchControls = true,
             ) { scene, img ->
-                retreatRect = assertNotNull(findButtonByText(scene, RETREAT)).boundsInRoot
+                coveredRect = assertNotNull(findButtonByText(scene, covered)).boundsInRoot
                 baselineImg = img
             }
 
             // Non-interactive Debug panel drawn over covered touch button region: draws on top and blocks pointer events.
             val debugPosted = mutableListOf<GameAction>()
-            val debugCtx = "SeaDuel+DebugCover ${widthDp}x${heightDp}dp"
+            val debugCtx = "$context+DebugCover ${widthDp}x${heightDp}dp"
             withChromeScene(
                 widthDp = widthDp,
                 heightDp = heightDp,
-                context = InputContext.SeaDuel,
+                context = context,
                 touchControls = true,
                 post = { debugPosted += it },
-                panels = { Panel("Debug", "tick 0\ncontext SeaDuel") },
+                panels = { Panel("Debug", "tick 0\ncontext $context") },
             ) { scene, img ->
                 val debugPanelRect = assertNotNull(
                     findByText(scene, "Debug", merged = false)?.parent,
                     "$debugCtx: missing Debug panel node",
                 ).boundsInRoot
-                if (overlaps(debugPanelRect, retreatRect)) {
-                    val intersection = debugPanelRect.intersect(retreatRect)
+                if (overlaps(debugPanelRect, coveredRect)) {
+                    val intersection = debugPanelRect.intersect(coveredRect)
                     val coveredPixels = readRegionPixels(img, intersection)
                     val baselineIntersectionPixels = readRegionPixels(assertNotNull(baselineImg), intersection)
                     assertFalse(
                         baselineIntersectionPixels.contentEquals(coveredPixels),
-                        "$debugCtx: Debug panel must draw on top of covered '$RETREAT' region $intersection",
+                        "$debugCtx: Debug panel must draw on top of covered '$covered' region $intersection",
                     )
                     val hitPoint = Offset(
                         (intersection.left + intersection.right) / 2f,
@@ -531,18 +545,18 @@ class TouchControlsLayoutTest {
                     assertEquals(
                         emptyList(),
                         debugPosted,
-                        "$debugCtx: tapping Debug panel surface over '$RETREAT' ($hitPoint) must not trigger touch button",
+                        "$debugCtx: tapping Debug panel surface over '$covered' ($hitPoint) must not trigger touch button",
                     )
                 }
             }
 
             val state = ShellState(noData, "test-data", touchControls = true) { LoadResult.Ready(emptyMap()) }
             val posted = mutableListOf<GameAction>()
-            val settingsCtx = "SeaDuel+Settings ${widthDp}x${heightDp}dp"
+            val settingsCtx = "$context+Settings ${widthDp}x${heightDp}dp"
             withChromeScene(
                 widthDp = widthDp,
                 heightDp = heightDp,
-                context = InputContext.SeaDuel,
+                context = context,
                 touchControls = true,
                 post = { posted += it },
                 panels = { SettingsPanel(state) },
@@ -561,13 +575,13 @@ class TouchControlsLayoutTest {
                 assertInsideViewport("Settings", settingsPanelRect, widthPx, heightPx, settingsCtx)
                 assertAbove("Settings", settingsPanelRect, "Help/Debug/Settings", shellRect, settingsCtx)
 
-                if (overlaps(settingsPanelRect, retreatRect)) {
-                    val intersection = settingsPanelRect.intersect(retreatRect)
+                if (overlaps(settingsPanelRect, coveredRect)) {
+                    val intersection = settingsPanelRect.intersect(coveredRect)
                     val coveredPixels = readRegionPixels(img, intersection)
                     val baselineIntersectionPixels = readRegionPixels(assertNotNull(baselineImg), intersection)
                     assertFalse(
                         baselineIntersectionPixels.contentEquals(coveredPixels),
-                        "$settingsCtx: Settings panel must draw on top of covered '$RETREAT' region $intersection",
+                        "$settingsCtx: Settings panel must draw on top of covered '$covered' region $intersection",
                     )
                 }
 

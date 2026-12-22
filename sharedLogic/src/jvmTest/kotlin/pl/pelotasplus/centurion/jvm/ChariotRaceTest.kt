@@ -436,6 +436,28 @@ class ChariotRaceTest {
         assertFalse(s.m.relativePointer)
     }
 
+    /** A lash in the last frame's wait, still down or still queued when the track ends, must not close the result box. */
+    @Test
+    fun Q_RACE_06_aButtonDownOverTheFinishDoesNotCloseTheBox() {
+        val s = live()?.toFrame(3) ?: return
+        s.aboutToWin()
+        s.tickTo(s.ticks + 7)
+        assertEquals(0xFFFF, s.ds.u16(RACE_OVER))
+        s.tickTo(s.ticks + 6)
+        s.m.post(GameAction.PointerButton(1, true))
+        s.m.post(GameAction.PointerButton(2, true))
+        s.tickTo(s.ticks + 1)
+        assertFalse(s.m.relativePointer)
+        s.tickTo(s.ticks + 50)
+        assertEquals(0, s.m.mouse.buttons)
+        s.m.assertBox(s.message(MSG_PLACES))
+        // A click of its own does.
+        s.postAt(s.ticks + 1, GameAction.PointerButton(1, true))
+        s.postAt(s.ticks + 1, GameAction.PointerButton(1, false))
+        s.tickTo(s.ticks + 2)
+        assertEquals("play(2)", s.music.events.last(), "the parade")
+    }
+
     /** The keypad steers with a mouse and without one. */
     @Test
     fun heldKeysSteerTheLiveRace() {

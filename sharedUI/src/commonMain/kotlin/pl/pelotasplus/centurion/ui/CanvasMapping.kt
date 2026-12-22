@@ -26,6 +26,13 @@ object CanvasMapping {
         return x to y
     }
 
+    /** As [toGame] with fractions, and over the whole canvas: the bars around the image too. Null when too small. */
+    fun toGameFloat(px: Float, py: Float, w: Float, h: Float): Pair<Float, Float>? {
+        val r = destRect(w, h)
+        if (r.isEmpty) return null
+        return (px - r.left) * WIDTH / r.width to (py - r.top) * HEIGHT / r.height
+    }
+
     private const val WIDTH = 320
     private const val HEIGHT = 200
 }

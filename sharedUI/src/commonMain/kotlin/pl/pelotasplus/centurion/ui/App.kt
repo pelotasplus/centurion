@@ -36,6 +36,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
@@ -151,21 +152,19 @@ private fun Shell(
         if (!showTextEntry) textFocused = false
         focus.requestFocus()
     }
-    val buttons = remember(session) { PointerButtons() }
-    val touch = remember(session) { TouchPress() }
+    val pointer = remember(session) { CanvasPointer() }
     // Paused sessions release held buttons; releases missed meanwhile must not swallow the next press.
     // Pausing disables the field, which drops focus entirely: hand it back to the shell so Pause/F-keys still work.
     LaunchedEffect(session, session.paused) {
         if (session.paused) {
-            buttons.clear()
-            touch.clear()
+            pointer.clear()
             textFocused = false
             focus.requestFocus()
         }
     }
     // Entering a direct-drag context drops any pending map long-press so it cannot fire into LandBattle.
     LaunchedEffect(session, context) {
-        if (touchUsesDirectDrag(context)) touch.clear()
+        if (touchUsesDirectDrag(context)) pointer.touch.clear()
     }
 
     fun onKey(e: KeyEvent): Boolean {
@@ -198,14 +197,14 @@ private fun Shell(
         GameCanvas(
             machine.display.screen,
             palette,
-            Modifier.fillMaxSize().pointerHoverIcon(pointerIcon).gamePointer(session, buttons, touch),
+            Modifier.fillMaxSize().pointerHoverIcon(pointerIcon).gamePointer(session, pointer),
             frameVersion = frame,
         )
         ShellChrome(
             context = context,
             touchControls = state.touchControls,
             showTextEntry = showTextEntry,
-            touchPress = touch,
+            touchPress = pointer.touch,
             post = session::post,
             onTypeAnswer = { textFocus.requestFocus() },
             onToggleHelp = state::toggleHelp,
@@ -288,49 +287,46 @@ internal fun BoxScope.ShellChrome(
     }
 }
 
-/**
- * Canvas pointer -> game pixels and buttons; non-mouse presses go through [TouchPress] (Q-INPUT-03) except in
- * direct-drag contexts ([touchUsesDirectDrag]), where they drive [PointerButtons] immediately.
- */
-private fun Modifier.gamePointer(session: GameSession, buttons: PointerButtons, touch: TouchPress): Modifier =
-    pointerInput(session, buttons, touch) {
-        val moves = PointerMoves()
+/** Feeds [pointer] and passes on what it makes of the canvas's pointer events. */
+internal fun Modifier.gamePointer(session: GameSession, pointer: CanvasPointer): Modifier =
+    pointerInput(session, pointer) {
         var lastUptime = 0L
         awaitPointerEventScope {
             while (true) {
-                val due = touch.dueAt
+                val due = pointer.touch.dueAt
                 val e = if (due == null) {
                     awaitPointerEvent()
                 } else {
                     withTimeoutOrNull((due - lastUptime).coerceAtLeast(1)) { awaitPointerEvent() }
                 }
+                // Read for every event: it changes on the game's tick and is no Compose state.
+                val relative = session.relativePointer
+                val context = session.machine.context
                 if (e == null) {
                     // Held without events until the long-press deadline.
                     lastUptime = due!!
-                    pollTouchTimeout(session.machine.context, due, touch).forEach(session::hostPointer)
+                    pointer.timeout(relative, context, due).forEach(session::hostPointer)
                     continue
                 }
                 val c = e.changes.firstOrNull() ?: continue
                 lastUptime = c.uptimeMillis
-                val at = CanvasMapping.toGame(c.position.x, c.position.y, size.width.toFloat(), size.height.toFloat())
-                moves.update(at)?.let(session::hostPointer)
-                val edges = if (c.type == PointerType.Mouse) {
-                    buttons.update(
-                        (if (e.buttons.isPrimaryPressed) 1 else 0) or (if (e.buttons.isSecondaryPressed) 2 else 0),
-                        inside = at != null,
-                    )
-                } else {
-                    routeTouchPointer(
-                        context = session.machine.context,
-                        pressed = c.pressed,
-                        previousPressed = c.previousPressed,
-                        inside = at != null,
-                        uptimeMillis = c.uptimeMillis,
-                        buttons = buttons,
-                        touch = touch,
-                    )
-                }
-                edges.forEach(session::hostPointer)
+                val event = CanvasEvent(
+                    kind = when (e.type) {
+                        PointerEventType.Press -> CanvasEvent.Kind.Press
+                        PointerEventType.Enter -> CanvasEvent.Kind.Enter
+                        PointerEventType.Exit -> CanvasEvent.Kind.Exit
+                        else -> CanvasEvent.Kind.Other
+                    },
+                    mouse = c.type == PointerType.Mouse,
+                    buttons = (if (e.buttons.isPrimaryPressed) 1 else 0) or (if (e.buttons.isSecondaryPressed) 2 else 0),
+                    uptime = c.uptimeMillis,
+                    width = size.width.toFloat(),
+                    height = size.height.toFloat(),
+                    pointers = e.changes.map {
+                        CanvasEvent.Pointer(it.id.value, it.position.x, it.position.y, it.pressed, it.previousPressed)
+                    },
+                )
+                pointer.update(relative, context, event).forEach(session::hostPointer)
             }
         }
     }
