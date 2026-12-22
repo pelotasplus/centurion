@@ -38,6 +38,7 @@ import pl.pelotasplus.centurion.strategic.NAVIES
 import pl.pelotasplus.centurion.strategic.NONE
 import pl.pelotasplus.centurion.strategic.SEA_WEIGHTS
 import pl.pelotasplus.centurion.strategic.anchor
+import pl.pelotasplus.centurion.strategic.locationAt
 import pl.pelotasplus.centurion.strategic.neighbours
 import pl.pelotasplus.centurion.strategic.redrawMap
 import kotlin.test.Test
@@ -91,6 +92,14 @@ class NavalEndToEndTest {
             val idx = ds.u16(WATER_DAC_INDICES + 2 * i)
             idx to display.dac.get(idx)
         }
+
+    /** Clicks a pixel inside [loc] off its anchor and asserts the pointer moved off-anchor before the duel. */
+    private fun GameMachine.clickOffAnchor(loc: Int) {
+        val off = offAnchor(loc)
+        assertNotEquals(anchor(ds, loc), off, "offAnchor($loc) differs from anchor($loc)")
+        click(off.first, off.second)
+        assertNotEquals(anchor(ds, loc), pointer(), "pointer off loc $loc anchor before duel")
+    }
 
     /** Sends a single ASCII key press and advances 1 tick (for sea duel prompts/intro/boxes). */
     private fun GameMachine.sendChar(ch: Char) {
@@ -179,7 +188,9 @@ class NavalEndToEndTest {
                         resultMessage = msg
                         assertBox(msg)
                     }
-                    post(GameAction.Char(' '.code))
+                    if (inputIdle) {
+                        post(GameAction.Char(' '.code))
+                    }
                 }
                 // Boarding result box (clip stays 0xB9, Font 0 selected, cursor hidden).
                 !sawBoardingBox && !cursor.visible && msg.contains("board", ignoreCase = true) -> {
@@ -255,10 +266,11 @@ class NavalEndToEndTest {
 
         m.clickAnchor(SEA_NOSTRUM_WEST)
         assertEquals(31, m.ds.u16(0x1B52), "Fleet I move box shown")
-        m.clickAnchor(SEA_TYRRHENUM)
+        m.clickOffAnchor(SEA_TYRRHENUM)
         m.tickUntil(100, "enter SeaDuel at flagship menu") {
             m.context == InputContext.SeaDuel && m.cursor.visible
         }
+        assertNotEquals(anchor(m.ds, SEA_TYRRHENUM), m.pointer(), "Path B pointer off sea 32 anchor in SeaDuel")
         assertEquals(3, m.ds.u8(NAVAL_FLAGSHIP_MENU + 0x0E), "3-item flagship menu")
 
         // Pick Galleon ('g'), wait in intro, dismiss with Space (Q-NAVAL-10 button already released).
@@ -274,6 +286,7 @@ class NavalEndToEndTest {
         assertEquals(0, m.ds.navalKind(0), "Enemy flagship is Trireme")
 
         val trace = m.fightLiveToMapReturn()
+        assertEquals(anchor(m.ds, SEA_TYRRHENUM), m.pointer(), "Q-MOVE-01: pointer warped to clicked sea 32")
         return r to trace
     }
 
@@ -299,13 +312,14 @@ class NavalEndToEndTest {
         assertEquals(0, mA.ds.u16(CAREER_FLEET_WON), "0.CSV precondition: DS:C0FE == 0")
         val waterDacBefore = mA.waterDacSnapshot()
 
-        // Click sea 33 (Fleet I) -> click sea 32 (Carthaginian navy 3) -> SeaDuel flagship menu.
+        // Click sea 33 (Fleet I) -> click off-anchor in sea 32 (Carthaginian navy 3) -> SeaDuel flagship menu.
         mA.clickAnchor(SEA_NOSTRUM_WEST)
         assertEquals(31, mA.ds.u16(0x1B52), "Fleet I move box opened")
-        mA.clickAnchor(SEA_TYRRHENUM)
+        mA.clickOffAnchor(SEA_TYRRHENUM)
         mA.tickUntil(100, "Path A enter SeaDuel flagship menu") {
             mA.context == InputContext.SeaDuel && mA.cursor.visible
         }
+        assertNotEquals(anchor(mA.ds, SEA_TYRRHENUM), mA.pointer(), "Path A pointer off sea 32 anchor in SeaDuel")
         assertEquals(3, mA.ds.u8(NAVAL_FLAGSHIP_MENU + 0x0E), "flagship menu has 3 ship kinds")
 
         // Pick Galleon ('g') -> sea intro; let water DAC cycle at least once (>= 5 PIT ticks, Q-NAVAL-07).
@@ -358,8 +372,9 @@ class NavalEndToEndTest {
         //    017f:01B6 (VGA DAC port 3C8h/3C9h write). Thus the strategic map leaves those 11 palette entries
         //    permanently modified in the DAC until exit. Visually, the map itself is unaffected because
         //    MMAP/MAP.CBM (palette table 10), MINIT/INIT (tables 0, 11), and CENT/MMENU (table 26) do not
-        //    reference any of those 11 indices (only table 15 GALLEYS/FLAG, table 8 LOVE2 [103, 191], and
-        //    table 25 BATL/WATER.CBM [139] use them).
+        //    reference any of those 11 indices (only raw 64,000-byte NAVL/GALLEYS.LZW [103, 132..140; no palette
+        //    table], table 15 MNAVAL/FLAG [all 11], table 8 MNEGO/LOVE2 [103, 191], and table 25
+        //    BATL/WATER.CBM [139] use them).
         assertEquals(
             waterDacCycled,
             mA.waterDacSnapshot(),
@@ -380,6 +395,7 @@ class NavalEndToEndTest {
 
         assertTrue(trace.combatTicks >= 50, "live combat ran >= 50 ticks (got ${trace.combatTicks})")
         assertTrue(trace.firedPot, "live combat fired at least one fire-pot")
+        assertTrue(trace.sawBoardingBox, "live combat reached boarding box")
         assertTrue(trace.sawSinking, "live combat ran sinking & sharks animation before result box")
         assertTrue(
             trace.resultMessage.contains("met the Carthaginian") && trace.resultMessage.contains("Mare Tyrrhenum"),
@@ -394,7 +410,7 @@ class NavalEndToEndTest {
         assertTrue(mB.ds.dword(CAREER_SHIPS_SUNK) >= 1L, "career enemy ships sunk incremented")
         assertEquals(1, rB.songs.last(), "map song 1 restored")
         assertTrue(mB.cursor.visible, "cursor visible on StrategicMap")
-        assertEquals(anchor(mB.ds, SEA_TYRRHENUM), mB.pointer(), "pointer at sea 32")
+        assertEquals(anchor(mB.ds, SEA_TYRRHENUM), mB.pointer(), "Q-MOVE-01: pointer warped to clicked sea 32")
     }
 
     /** 2. Fleet I moves onto navy 3 -> presses Esc at flagship menu -> returns 0 to StrategicMap with ships untouched. */
@@ -413,10 +429,11 @@ class NavalEndToEndTest {
 
         m.clickAnchor(SEA_NOSTRUM_WEST)
         assertEquals(31, m.ds.u16(0x1B52), "Fleet I move box shown")
-        m.clickAnchor(SEA_TYRRHENUM)
+        m.clickOffAnchor(SEA_TYRRHENUM)
         m.tickUntil(100, "enter SeaDuel at flagship menu") {
             m.context == InputContext.SeaDuel && m.cursor.visible
         }
+        assertNotEquals(anchor(m.ds, SEA_TYRRHENUM), m.pointer(), "refusal pointer off sea 32 anchor in SeaDuel")
         assertEquals(3, m.ds.u8(NAVAL_FLAGSHIP_MENU + 0x0E), "flagship menu active")
 
         m.esc()
@@ -459,7 +476,7 @@ class NavalEndToEndTest {
 
         m.clickAnchor(SEA_NOSTRUM_WEST)
         assertEquals(31, m.ds.u16(0x1B52), "Fleet I move box shown")
-        m.clickAnchor(SEA_TYRRHENUM)
+        m.clickOffAnchor(SEA_TYRRHENUM)
 
         // 4BAC army encounter box on StrategicMap before 531F / seaDuel.
         m.tickUntil(100, "4BAC army encounter box at sea 32") {
@@ -473,6 +490,7 @@ class NavalEndToEndTest {
         m.tickUntil(100, "enter SeaDuel vs slot-6 Marauding Fleet") {
             m.context == InputContext.SeaDuel && m.cursor.visible
         }
+        assertNotEquals(anchor(m.ds, SEA_TYRRHENUM), m.pointer(), "crossing army pointer off sea 32 anchor in SeaDuel")
         val marauderShips = (0 until 3).sumOf { st.ships(GameState.MARAUDERS, it) }
         assertTrue(st.fleetActive(GameState.MARAUDERS), "531F activated Marauding Fleet slot 6")
         assertEquals(0, st.fleetLegion(GameState.MARAUDERS), "slot 6 carries army 0")
@@ -501,6 +519,7 @@ class NavalEndToEndTest {
         assertEquals(1, m.ds.u16(CAREER_FLEET_WON))
         assertEquals(1, r.songs.last(), "map song 1 restored")
         assertTrue(m.cursor.visible)
+        assertEquals(anchor(m.ds, SEA_TYRRHENUM), m.pointer(), "Q-MOVE-01: pointer warped to clicked sea 32")
     }
 
     /**
@@ -660,11 +679,12 @@ class NavalEndToEndTest {
         val pilot = Pilot(m)
 
         m.clickAnchor(SEA_NOSTRUM_WEST)
-        m.clickAnchor(SEA_TYRRHENUM)
+        m.clickOffAnchor(SEA_TYRRHENUM)
         // Single-kind Roman fleet skips flagship menu -> enters SeaDuel intro directly (Q-NAVAL-10 button already released).
         m.tickUntil(100, "enter SeaDuel intro") {
             m.context == InputContext.SeaDuel && !m.cursor.visible && m.ds.u16(CLIP_RECT + 6) == NavalRenderer.FULL_CLIP_Y2
         }
+        assertNotEquals(anchor(m.ds, SEA_TYRRHENUM), m.pointer(), "Tides flow pointer off sea 32 anchor in SeaDuel")
         m.sendChar(' ')
         m.tickUntil(50, "enter SeaDuel combat") { m.ds.u16(CLIP_RECT + 6) == NavalRenderer.SEA_CLIP_Y2 }
 
@@ -715,6 +735,7 @@ class NavalEndToEndTest {
         assertEquals(0, m.ds.u16(CAREER_FLEET_WON))
         assertEquals(1, r.songs.last(), "map song 1 restored")
         assertTrue(m.cursor.visible)
+        assertEquals(anchor(m.ds, SEA_TYRRHENUM), m.pointer(), "Q-MOVE-01: pointer warped to clicked sea 32")
     }
 
     /**
@@ -740,6 +761,14 @@ class NavalEndToEndTest {
         m.key(GameAction.Char(' '.code))
         assertEquals(31, m.ds.u16(0x1B52), "Fleet I move box opened without mouse")
         m.steer(SEA_TYRRHENUM)
+        if (m.pointer() == anchor(m.ds, SEA_TYRRHENUM)) {
+            val (px, py) = m.pointer()
+            val dir = listOf(1 to (8 to 0), 2 to (-8 to 0), 4 to (0 to 8), 8 to (0 to -8))
+                .first { (_, d) -> m.locationAt(px + d.first, py + d.second) == SEA_TYRRHENUM }.first
+            m.hold(dir, repeat = true) { m.pointer() != anchor(m.ds, SEA_TYRRHENUM) }
+        }
+        assertEquals(SEA_TYRRHENUM, m.locationAt(m.pointer().first, m.pointer().second), "no-mouse pointer inside sea 32")
+        assertNotEquals(anchor(m.ds, SEA_TYRRHENUM), m.pointer(), "no-mouse pointer off sea 32 anchor before duel")
         m.key(GameAction.Char(' '.code))
         m.tickUntil(100, "enter SeaDuel flagship menu (no-mouse)") { m.context == InputContext.SeaDuel }
         assertEquals(3, m.ds.u8(NAVAL_FLAGSHIP_MENU + 0x0E))
@@ -795,6 +824,7 @@ class NavalEndToEndTest {
         assertEquals(3, m.ds.u16(CAREER_FLEET_BATTLES), "DS:C0FC incremented 2 -> 3")
         assertEquals(0, m.ds.u16(CAREER_FLEET_WON))
         assertEquals(1, r.songs.last(), "map song 1 restored")
+        assertEquals(anchor(m.ds, SEA_TYRRHENUM), m.pointer(), "Q-MOVE-01: virtual pointer warped to sea 32")
     }
 
     /**
@@ -821,7 +851,7 @@ class NavalEndToEndTest {
 
         m.clickAnchor(SEA_NOSTRUM_WEST)
         assertEquals(31, m.ds.u16(0x1B52), "Fleet I move box shown")
-        m.clickAnchor(SEA_TYRRHENUM)
+        m.clickOffAnchor(SEA_TYRRHENUM)
 
         m.tickUntil(100, "4BAC box for 0-man crossing army") {
             m.context == InputContext.StrategicMap && !m.cursor.visible &&
@@ -829,6 +859,7 @@ class NavalEndToEndTest {
         }
         m.assertBox(m.ds.cstr(MESSAGE))
         val songsBefore = r.songs.size
+        assertNotEquals(anchor(m.ds, SEA_TYRRHENUM), 160 to 100, "dismiss click off sea 32 anchor")
         m.click(160, 100)
 
         // Short-circuit returns 2 immediately without entering intro/combat or showing a duel result box.
@@ -846,6 +877,7 @@ class NavalEndToEndTest {
         assertEquals(battlesBefore, m.ds.u16(CAREER_FLEET_BATTLES), "Q-NAVAL-05: DS:C0FC unchanged on zero-ship short-circuit")
         assertEquals(1, m.ds.u16(CAREER_FLEET_WON), "Q-NAVAL-05: DS:C0FE incremented on outcome 2")
         assertEquals(listOf(1), r.songs.drop(songsBefore), "no naval songs played; redrawMap restored song 1")
+        assertEquals(anchor(m.ds, SEA_TYRRHENUM), m.pointer(), "Q-MOVE-01: pointer warped to clicked sea 32")
     }
 
     /** 8. Identical scripted fleet-move live sea duels produce bit-exact DS snapshots, framebuffers, DAC, and songs. */
