@@ -9,13 +9,8 @@ import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.text.TextLayout
 import pl.pelotasplus.centurion.timing.GameScheduler
 
-/** Career dwords not shared with other overlays: bets, plunder (`ov4:DF74`). */
-private const val BETS = 0xC096
+/** Career dword not shared with other overlays: plunder (`ov4:DF74`). */
 private const val PLUNDER = 0xC09A
-
-/** Career words after [GAMES_HELD]: races, races won (`ov4:DF74`). */
-private const val RACES = 0xC102
-private const val RACES_WON = 0xC104
 
 /** Pointer to "The known world lies at your feet. …" (`DS:8BD8`). */
 private const val KNOWN_WORLD = 0x8CCE
@@ -60,12 +55,12 @@ fun careerText(ds: DsImage): String = buildString {
     }
     if (ds.u16(GAMES_HELD) != 0) {
         s(0x8E1F); n(ds.cwd(GAMES_HELD)); s(0x8E2E)
-        if (ds.u16(RACES) != 0) n(ds.cwd(RACES)) else s(0x8E3F)
+        if (ds.u16(CAREER_RACES) != 0) n(ds.cwd(CAREER_RACES)) else s(0x8E3F)
         s(0x8E42)
-        if (ds.u16(RACES_WON) != 0) n(ds.cwd(RACES_WON)) else s(0x8E53)
+        if (ds.u16(CAREER_RACES_WON) != 0) n(ds.cwd(CAREER_RACES_WON)) else s(0x8E53)
         s(0x8E58)
     }
-    s(0x8E5C); n(ds.dword(TRIBUTE_TOTAL)); s(0x8E6B); n(ds.dword(BETS)); s(0x8E81); n(ds.dword(PLUNDER)); s(0x8E98)
+    s(0x8E5C); n(ds.dword(TRIBUTE_TOTAL)); s(0x8E6B); n(ds.dword(CAREER_BETS)); s(0x8E81); n(ds.dword(PLUNDER)); s(0x8E98)
 }
 
 /**

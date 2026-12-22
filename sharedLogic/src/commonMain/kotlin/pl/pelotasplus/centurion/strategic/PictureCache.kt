@@ -6,22 +6,40 @@ import pl.pelotasplus.centurion.picture.Picture
 import pl.pelotasplus.centurion.state.DsImage
 
 /**
- * Picture cache, DS:0250: five 8-byte slots, handle at +4 (0 = not loaded). Only slot 0 (MAP.CBM) in 3a.
+ * Picture cache, DS:0250: five 8-byte slots (`0..4`), handle at `+4` (`0` = not loaded).
+ * Models slot 0 (`DS:0250`, `"map.cbm"`) and slot 3 (`DS:0268`, `"raceest.cbm"`, `ov4:BDC3`).
  * VGA keeps the picture expanded to CMAP indices (`88A7`), drawn opaque like `8790`.
  */
 class PictureCache(private val ds: DsImage, private val tables: PaletteTables, private val src: StrategicAssets) {
-    private var picture: Picture? = null
+    private var mapPic: Picture? = null
+    private var raceEstPic: Picture? = null
 
     /** Slot 0's expanded picture, after [ensure]. */
-    val map: Picture get() = picture ?: error("picture cache slot 0 not loaded")
+    val map: Picture get() = mapPic ?: error("picture cache slot 0 not loaded")
+
+    /** Slot 3's expanded picture (`MRACE/RACEEST.CBM`), after [ensure]. */
+    val raceEst: Picture get() = raceEstPic ?: error("picture cache slot 3 not loaded")
 
     fun loaded(slot: Int): Boolean = ds.u16(handle(slot)) != 0
 
-    /** `017f:13A8`: load on first use; a set handle is kept, a new one is modelled as 0xFFFF. */
+    /**
+     * `017f:13A8`: load on first use; when already loaded (`DS:0254 + 8*slot != 0`), returns early leaving
+     * handles untouched (`13B8..13C2`). When loading an unloaded slot on VGA (`DS:9B26 != 4`, `13CE..13EE`),
+     * zeroes every other slot handle `k != slot` in `0..4` and writes `0xFFFF` to `DS:0254 + 8*slot`,
+     * keeping decoded Kotlin [Picture] references cached for re-ensure.
+     */
     fun ensure(slot: Int) {
-        require(slot == 0) { "picture cache slot $slot not modelled" }
-        if (picture == null) picture = expand(CbmDecoder.decode(src.mapCbm, tables))
-        if (!loaded(slot)) ds.w16(handle(slot), 0xFFFF)
+        when (slot) {
+            0 -> if (mapPic == null) mapPic = expand(CbmDecoder.decode(src.mapCbm, tables))
+            3 -> if (raceEstPic == null) raceEstPic = expand(CbmDecoder.decode(src.mrace("RACEEST.CBM"), tables))
+            else -> throw IllegalArgumentException("picture cache slot $slot not modelled")
+        }
+        if (!loaded(slot)) {
+            ds.w16(handle(slot), 0xFFFF)
+            if (ds.u16(0x9B26) != 4) {
+                for (k in 0..4) if (k != slot) ds.w16(handle(k), 0)
+            }
+        }
     }
 
     private fun handle(slot: Int) = 0x0250 + 8 * slot + 4

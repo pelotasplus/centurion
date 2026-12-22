@@ -1,6 +1,7 @@
 package pl.pelotasplus.centurion.battle
 
 import pl.pelotasplus.centurion.render.Gfx
+import pl.pelotasplus.centurion.render.walkLine
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.cstr
@@ -16,7 +17,6 @@ import pl.pelotasplus.centurion.strategic.romanNumeral
 import pl.pelotasplus.centurion.strategic.s8
 import pl.pelotasplus.centurion.strategic.strcpy
 import pl.pelotasplus.centurion.text.TextLayout
-import kotlin.math.abs
 
 // ov2:DC72 unit-panel DS string/pointer addresses (verified against centurion-listing.txt & OVL0 DGROUP).
 private const val UNIT_SUFFIX_STR = 0x751A     // direct cstr " Unit"
@@ -141,56 +141,6 @@ fun drawDot(gfx: Gfx, x: Int, y: Int) {
     gfx.hline(x - 1, y - 1, x + 1)
     gfx.hline(x - 1, y, x + 1)
     gfx.hline(x - 1, y + 1, x + 1)
-}
-
-/**
- * `017f:97B6`: Bresenham line walker visiting both `(x1, y1)` and `(x2, y2)`.
- * Strictly `|dx| > |dy|` steps `x`; ties (`|dx| == |dy|`) and steeper lines step `y`.
- */
-fun walkLine(x1: Int, y1: Int, x2: Int, y2: Int, emit: (Int, Int) -> Unit) {
-    val sx = if (x2 >= x1) 1 else -1
-    val sy = if (y2 >= y1) 1 else -1
-    val dx = abs(x2 - x1)
-    val dy = abs(y2 - y1)
-    var x = x1
-    var y = y1
-    when {
-        dx == 0 -> repeat(dy) {
-            emit(x, y)
-            y += sy
-        }
-        dy == 0 -> repeat(dx) {
-            emit(x, y)
-            x += sx
-        }
-        dx > dy -> {
-            var e = 2 * dy - dx
-            repeat(dx) {
-                emit(x, y)
-                x += sx
-                if (e < 0) {
-                    e += 2 * dy
-                } else {
-                    y += sy
-                    e += 2 * dy - 2 * dx
-                }
-            }
-        }
-        else -> {
-            var e = 2 * dx - dy
-            repeat(dy) {
-                emit(x, y)
-                y += sy
-                if (e < 0) {
-                    e += 2 * dx
-                } else {
-                    x += sx
-                    e += 2 * dx - 2 * dy
-                }
-            }
-        }
-    }
-    emit(x, y)
 }
 
 /**

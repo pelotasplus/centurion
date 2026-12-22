@@ -231,10 +231,10 @@ suspend fun GameScheduler.pickFleet(m: GameMachine, loc: Int): Int {
  */
 fun numberBox(m: GameMachine, n: Int, x: Int, y: Int, w: Int) = m.gfx.numberLeftBox(n.toLong(), x, y, w)
 
-/** `017f:44E5`: `9AFA = [6346]`, `9B69 = 0`, the treasury in (0xD3, 0xA7), width 0x37. */
-fun showTalents(m: GameMachine) {
+/** `017f:44E5([bp+4])`: `9AFA = [6346]`, `9B69 = 0`, zero-extended 16-bit [amount] in (0xD3, 0xA7), width 0x37. */
+fun showTalents(m: GameMachine, amount: Int = GameState(m.ds).treasury) {
     numberColours(m)
-    numberBox(m, GameState(m.ds).treasury, 0xD3, 0xA7, 0x37)
+    numberBox(m, amount and 0xFFFF, 0xD3, 0xA7, 0x37)
 }
 
 /** `017f:4510(v)`: as [showTalents], [v] in (0xE1, 0x80), width 0x18. */

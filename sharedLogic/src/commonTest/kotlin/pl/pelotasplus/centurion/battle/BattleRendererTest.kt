@@ -6,6 +6,7 @@ import pl.pelotasplus.centurion.picture.PaletteTables
 import pl.pelotasplus.centurion.picture.Picture
 import pl.pelotasplus.centurion.render.Framebuffer
 import pl.pelotasplus.centurion.render.Gfx
+import pl.pelotasplus.centurion.render.walkLine
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.cstr

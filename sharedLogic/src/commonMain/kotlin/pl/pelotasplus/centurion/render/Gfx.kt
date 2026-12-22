@@ -9,6 +9,7 @@ import pl.pelotasplus.centurion.text.Font
 import pl.pelotasplus.centurion.text.FontLoader
 import pl.pelotasplus.centurion.text.TextLayout
 import pl.pelotasplus.centurion.text.TextRenderer
+import kotlin.math.abs
 
 /** Original VGA drawing primitives; colours and clip come from DS. */
 class Gfx(val ds: DsImage, val display: Display, val tables: PaletteTables) {
@@ -178,6 +179,21 @@ class Gfx(val ds: DsImage, val display: Display, val tables: PaletteTables) {
         hline(x1, y1, x2); hline(x1 + 1, y1 + 1, x2 - 1)
     }
 
+    /** 017f:3233: bevelled box without the ±3 inner frame; [fill] 0xFFFF = no fill. Leaves DS:9AFA = 0x0F. */
+    fun insetBox(x1: Int, y1: Int, x2: Int, y2: Int, fill: Int) {
+        if (fill and 0xFFFF != 0xFFFF) color(fill).also { fill(x1, y1, x2, y2) }
+        color(8)
+        vline(x1, y1, y2); vline(x1 + 1, y1 + 1, y2 - 1)
+        vline(x2, y1, y2); vline(x2 - 1, y1 + 1, y2 - 1)
+        color(0)
+        hline(x1, y2, x2); hline(x1 + 1, y2 - 1, x2 - 1)
+        color(0x0F)
+        hline(x1, y1, x2); hline(x1 + 1, y1 + 1, x2 - 1)
+    }
+
+    /** 017f:979C -> 97B6: endpoint-inclusive Bresenham line via [putPixel] (clipped, XOR `0x40` aware). */
+    fun line(x1: Int, y1: Int, x2: Int, y2: Int) = walkLine(x1, y1, x2, y2, ::putPixel)
+
     /** 017f:30E6: fill (x+4, y+3)-(x+0x92, y+0x71) in DS:6346, then the four MMENU sprites at (x, y). */
     fun carvedFrame(x: Int, y: Int, mmenu: List<Picture>) {
         color(ds.u16(0x6346))
@@ -211,3 +227,53 @@ fun Gfx.numberLeft(n: Long, x: Int, y: Int) = text(n.toInt().toString(), x, y)
 
 /** 017f:8AC8: A022 ltoa base 10, then 8C3A. */
 fun Gfx.numberRight(n: Long, x: Int, y: Int) = textRight(n.toInt().toString(), x, y)
+
+/**
+ * `017f:97B6`: Bresenham line walker visiting both `(x1, y1)` and `(x2, y2)`.
+ * Strictly `|dx| > |dy|` steps `x`; ties (`|dx| == |dy|`) and steeper lines step `y`.
+ */
+fun walkLine(x1: Int, y1: Int, x2: Int, y2: Int, emit: (Int, Int) -> Unit) {
+    val sx = if (x2 >= x1) 1 else -1
+    val sy = if (y2 >= y1) 1 else -1
+    val dx = abs(x2 - x1)
+    val dy = abs(y2 - y1)
+    var x = x1
+    var y = y1
+    when {
+        dx == 0 -> repeat(dy) {
+            emit(x, y)
+            y += sy
+        }
+        dy == 0 -> repeat(dx) {
+            emit(x, y)
+            x += sx
+        }
+        dx > dy -> {
+            var e = 2 * dy - dx
+            repeat(dx) {
+                emit(x, y)
+                x += sx
+                if (e < 0) {
+                    e += 2 * dy
+                } else {
+                    y += sy
+                    e += 2 * dy - 2 * dx
+                }
+            }
+        }
+        else -> {
+            var e = 2 * dx - dy
+            repeat(dy) {
+                emit(x, y)
+                y += sy
+                if (e < 0) {
+                    e += 2 * dx
+                } else {
+                    x += sx
+                    e += 2 * dx - 2 * dy
+                }
+            }
+        }
+    }
+    emit(x, y)
+}

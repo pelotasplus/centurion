@@ -135,9 +135,15 @@ internal const val CAREER_SHIPS_LOST = 0xC08E
 internal const val CAREER_FLEET_BATTLES = 0xC0FC
 internal const val CAREER_FLEET_WON = 0xC0FE
 
-/** Career counters: games sponsored (u16), talents in tribute (u32). */
+/** Career counters: games sponsored (u16), talents in tribute (u32), chariot bets won (u32, `ov4:CB15`, `ov4:E2D6`), races entered & won (u16, `ov4:C6FE`/`CB2C`/`E222`/`E259`). */
 internal const val GAMES_HELD = 0xC100
 internal const val TRIBUTE_TOTAL = 0xC092
+internal const val CAREER_BETS = 0xC096
+internal const val CAREER_RACES = 0xC102
+internal const val CAREER_RACES_WON = 0xC104
+
+/** Turn of the last chariot race (u16, `017f:3482`, `ov4:D0A1`). */
+internal const val LAST_RACE = 0x154E
 
 /**
  * Land battles fought and won (u16 each, career; chani L1106: `DF24` bumps fought on every battle), the battle's Roman
