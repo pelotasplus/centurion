@@ -1,8 +1,6 @@
 package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.boot.GameAssets
-import pl.pelotasplus.centurion.data.GameDataLoader
-import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.Bindings
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
@@ -59,12 +57,7 @@ import kotlin.test.assertTrue
 
 /** `ov4:D08A..D179`, the live chariot race: its order, waits, music, medics (`D738`) and clean-up. */
 class ChariotRaceTest {
-    private fun ready(): LoadResult.Ready? {
-        val dir = TestData.dataDirOrSkip() ?: return null
-        return assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir)))
-    }
-
-    private val ready by lazy(::ready)
+    private val ready by lazy(::readyOrSkip)
 
     /** `GameHooks.race` on `OVL0`'s state with 200 talents, at the chariot menu; the map's song is on, the pointer hidden. */
     private fun live(): LiveScene? {

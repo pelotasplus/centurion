@@ -2,7 +2,6 @@ package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.archive.Archive
 import pl.pelotasplus.centurion.boot.GameAssets
-import pl.pelotasplus.centurion.data.GameDataLoader
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.picture.Picture
@@ -110,14 +109,8 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 
 class RaceDataTest {
-    private fun ready(): LoadResult.Ready? {
-        val dir = TestData.dataDirOrSkip() ?: return null
-        return assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir)))
-    }
-
     private fun ovlDs(ready: LoadResult.Ready) = OvlDgroup.load(ready.files.getValue("OVL0.OVL"))
 
     private fun capture(re: File, path: String) = DsImage(File(re, "captures/$path").readBytes())
@@ -143,7 +136,7 @@ class RaceDataTest {
     /** Names, stored sizes and sprite sizes from `tools/cndat.py list MRACE` and `tools/sprites.py list MRACE *`. */
     @Test
     fun allFourteenMraceBlocksUnpack() {
-        val ready = ready() ?: return
+        val ready = readyOrSkip() ?: return
         val archive = Archive.parse(ready.files.getValue("MRACE.DIR"), ready.files.getValue("MRACE.DAT"))
         assertEquals(
             mapOf(
@@ -175,7 +168,7 @@ class RaceDataTest {
     /** `ov4:BC15` then `ov4:BDA4` then `ov4:C310`; GALLERY2 and the songs are never asked for. */
     @Test
     fun raceLoadAsksForEveryRaceBlockAndLinksTheSheet() {
-        val ready = ready() ?: return
+        val ready = readyOrSkip() ?: return
         val src = Recorder(GameAssets.strategic(ready))
         val m = GameMachine(ovlDs(ready), GameAssets.boot(ready), strategic = src)
         assertEquals(0, m.ds.u16(RACE_SHEET_PTR))
@@ -195,7 +188,7 @@ class RaceDataTest {
     /** `ov4:DF58`: the victory parade loads the gallery alone. */
     @Test
     fun loadGalleryLeavesTheRaceAlone() {
-        val ready = ready() ?: return
+        val ready = readyOrSkip() ?: return
         val src = Recorder(GameAssets.strategic(ready))
         val ds = ovlDs(ready)
         val m = GameMachine(ds, GameAssets.boot(ready), strategic = src)
@@ -217,7 +210,7 @@ class RaceDataTest {
     /** Values as `tools/race.py tables` / `tables-verify` read them from OVL0. */
     @Test
     fun ovl0RaceTables() {
-        val ds = ovlDs(ready() ?: return)
+        val ds = ovlDs(readyOrSkip() ?: return)
         assertEquals(listOf(4, 10, 1, 15), ds.wordsAt(RACE_COLORS, 4))
         assertEquals(listOf(40, 30, 20), ds.bytesAt(T_HORSE, 3))
         assertEquals(listOf(20, 33, 50), ds.bytesAt(T_RAM, 3))
@@ -263,7 +256,7 @@ class RaceDataTest {
     /** `ov4:D904..D91E`: frames by `mul`, offsets by `cbw`. Values from the listing's `ovl0_data:8b04..8ba5`. */
     @Test
     fun medicsTables() {
-        val ds = ovlDs(ready() ?: return)
+        val ds = ovlDs(readyOrSkip() ?: return)
         assertEquals((0..20) + listOf(6, 4, 5, 2, 3, 0, 1), ds.bytesAt(MED_SEQ0_FRAMES, 28))
         assertEquals((0..16) + listOf(21, 22, 23, 24, 27, 28, 25, 26, 25), ds.bytesAt(MED_SEQ1_FRAMES, 26))
         val shared = listOf(
@@ -282,7 +275,7 @@ class RaceDataTest {
 
     @Test
     fun trackWaypoints() {
-        val ds = ovlDs(ready() ?: return)
+        val ds = ovlDs(readyOrSkip() ?: return)
         val gap = listOf(-1, -1)
         val expected = listOf(
             120, 25, 109, 25, 108, 26, 107, 26, 106, 27, 105, 28, 105, 29, 104, 30, 104, 34, 105, 35, 105, 36, 106, 37,
@@ -304,7 +297,7 @@ class RaceDataTest {
     /** The game's own table: 368 (x, y) words at `[DS:C308]`, dumped at the first frame of three recordings. */
     @Test
     fun trackMatchesTheGamesHeapTable() {
-        val ready = ready() ?: return
+        val ready = readyOrSkip() ?: return
         val re = TestData.reDirOrSkip() ?: return
         val ds = ovlDs(ready)
         val track = buildTrackTable(ds)
@@ -318,7 +311,7 @@ class RaceDataTest {
 
     @Test
     fun trackShapeOnRealWaypoints() {
-        val track = buildTrackTable(ovlDs(ready() ?: return))
+        val track = buildTrackTable(ovlDs(readyOrSkip() ?: return))
         assertEquals(368, track.xs.size)
         assertEquals(368, track.ys.size)
         // A long segment repeats the corner it starts from.

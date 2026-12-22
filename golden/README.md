@@ -318,3 +318,45 @@ DS-, text-, and unit-level or against scaled shots, as above:
 - C-49: Live race recording (`tools/racelog.py`) steered actively with DOS mouse movement & mouse buttons (crossing `x > 300` / `x < 20` edge recenter `ov4:CF3F` and pressing Left/Right/Both buttons while `STATE != 0`).
 - C-50: Live race recording exercising `Q-RACE-01` rect-5 spill into `DS:C350..C353` (`LEAD` / `MED` ptr) and a live equal-`ACC` result tie (`ov4:CA52` `rand(1)`).
 - C-51: Raw 320×200 shots + DS of `--args k` (no-mouse, `DS:00BA == 0`) race prep menus (`5901` sprite #1 marks), raw 320×200 Victory Parade Phase 1 cut frames, and a raw 320×200 shot + VGA dump + DS of Victory Parade Phase 1 with the victor in the last chariot on screen (`ov4:C09D..C0BD`).
+
+## Gladiator show (Plan 4d)
+
+Tests: `ArenaGoldenProvenanceTest`, and `ArenaGoldenTest` (planned, Plan 4d Task 3). The 11 PNGs are byte-for-byte copies of
+320×200 captures in the read-only RE repo: 8 raw shots, 8-bit RGBA with alpha 255 everywhere, and 3 `*-vga.png` in RGB, drawn
+from a 64,000-byte `*-vga.bin` dump of video memory. The DS dumps are in `captures/`. "Pointer": the picture shows it
+(`DS:0686` = FFFF).
+
+| golden | source | on screen; DS dump | compared through |
+|---|---|---|---|
+| `arena-title` | raw shot `captures/slice17/screens/06-arena-title-raw.png` | Title; `slice17/panels/arena-title.bin` | DAC |
+| `arena-two-gladiators` | raw shot `captures/slice19/amph/two-gladiators-raw.png` | Title with the box "You Cannot Afford Two Gladiators." (`DS:7CC2`), no pointer; `slice19/amph/after-poor-buy.bin` (taken later, back in Italia: `DS:0686` is FFFF there) | DAC |
+| `arena-buy-cards` | video memory `captures/slice17/screens/13-arena-buy-cards-vga.png` | Six cards to buy from; `slice17/panels/arena-buy-cards.bin`, `arena-buy-cards-vga.bin` | DAC / VGA idx |
+| `arena-buy` | raw shot `captures/slice17/screens/07-arena-buy-raw.png` | The same with the box "Select a Gladiator for You to Control" (`DS:7CE4`); `slice17/panels/arena-buy.bin` | DAC |
+| `arena-training` | raw shot `captures/slice18/screens/09-arena-training-raw.png` | Menu "How Much Training?" (`DS:7CB0`) over the cards, pointer at (48,46); `slice18/panels/arena-training.bin` | DAC |
+| `arena-pick-cards` | video memory `captures/slice17/screens/14-arena-pick-cards-vga.png` | Six opponents, pointer at (136,111); `slice17/panels/arena-pick-cards.bin`, `arena-pick-cards-vga.bin` | DAC / VGA idx |
+| `arena-pick` | raw shot `captures/slice17/screens/08-arena-pick-raw.png` | The same with the box "Select a Gladiator To Fight Against" (`DS:7D59`), no pointer; `slice17/panels/arena-pick.bin` | DAC |
+| `arena-versus` | raw shot `captures/slice16/screens/15-versus-raw.png` | The two men before the bout, with an empty box (`DS:7BC6`); `slice16/panels/versus.bin` | DAC |
+| `arena-bout` | video memory `captures/slice16/screens/16-bout-vga.png` | A pass of the bout; `slice16/panels/bout.bin`, `bout-vga.bin` | DAC / VGA idx |
+| `arena-thumbs` | raw shot `captures/slice16/screens/17-thumbs-raw.png` | Box "Thumbs Up or Down?" (`DS:800E`); `slice16/panels/thumbs.bin`. The men's states there are past the last drawn frame: the picture shows 12 (`DS:AA58`) and 11 (`DS:AA70`) | DAC |
+| `arena-thumbs-crowd` | raw shot `captures/slice17/screens/09-thumbs-raw.png` | The same after another bout; `slice17/panels/thumbs.bin`, the men as drawn from `thumbs-last.bin` | DAC |
+
+`captures/slice19/amph/spend-50-raw.png` needs no golden: `PanelFlowTest` compares it.
+
+No capture at all, so read from the listing only and tested without a recording:
+- A missed click on the cards, a click on the title, and fewer than six free men (`Q-ARENA-03`, `Q-ARENA-04`, `Q-ARENA-05`)
+- A guard held into the vote (`Q-ARENA-06`), and a press between two orders (`Q-ARENA-07`)
+- Any part of the show without a mouse
+- A cat at the wall (`ov3:BDDD`), which cannot happen in play: a cat that far right is always close to the player and attacks
+- Difficulty 1 (0, 2 and 3 are recorded)
+- Which song is heard: the recordings hold `DS:3EEE` only
+
+No raw 320×200 picture (320×240 stretched shots exist for some and are not used):
+- The refund and "too dear" boxes (`DS:7D0A`, `DS:7D7D`), a cat's training menu, the end walk, the picture after a down vote, and the last, empty box (`DS:7BC7`)
+
+Provenance gap (owner captures C-52..C-56, not yet archived in the RE repo):
+
+- C-52: Click beside the cards and let go there; then a second try, letting go over a card. Confirms the hang (`Q-ARENA-03`).
+- C-53: Title: click for 2 s without a key. Confirms that clicks are ignored (`Q-ARENA-04`).
+- C-54: Escape six men, then open the show: DS with the stack at `CB9A..CB9F`, and a raw picture. Shows what DOS really deals (`Q-ARENA-05`).
+- C-55: Raw 320×200 shots + DS of the boxes `DS:7D0A` and `DS:7D7D`, a cat's training menu, the end walk, the frame after a down vote and the box `DS:7BC7`; and all menus with `--args k` (no mouse).
+- C-56: Down held from the last blow through the vote box, with `tools/arenalog.py`. Confirms the instant vote (`Q-ARENA-06`).

@@ -1,7 +1,6 @@
 package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.boot.GameAssets
-import pl.pelotasplus.centurion.data.GameDataLoader
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.input.MouseDriver
@@ -19,15 +18,8 @@ import pl.pelotasplus.centurion.strategic.FILL_COLOUR
 import pl.pelotasplus.centurion.strategic.strategic
 import java.io.File
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 
 /** Shared by the race and parade tests: drawing on a scene's state, and scenes put back to the start of a DOS dump. */
-
-/** The game data, or null (SKIPPED) without `CENTURION_DATA_DIR`; a directory without it fails. */
-internal fun readyOrSkip(): LoadResult.Ready? {
-    val dir = TestData.dataDirOrSkip() ?: return null
-    return assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir)))
-}
 
 /** DOS video memory `captures/[path]-vga.bin`, or null (SKIPPED) without the RE repo; a missing file fails. */
 internal fun vgaDump(path: String): ByteArray? =

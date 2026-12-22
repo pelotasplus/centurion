@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
  *   (3 RGBA ct=6 with alpha=255 everywhere + 13 RGB ct=2), and are listed in `golden/README.md`;
  * - when `CENTURION_RE_DIR` is set, every golden PNG is byte-identical to its RE repo capture;
  * - `docs/quirks.md` records `Q-RACE-01..06` and `Q-GALLERY-01/03/04` as `decided` under the
- *   Plan 4c section, with none left under `## Pending` (while Arena/Audio stubs stay pending).
+ *   Plan 4c section, with none left under `## Pending` (while the Audio stubs stay pending).
  */
 class RaceGoldenProvenanceTest {
 
@@ -237,7 +237,7 @@ class RaceGoldenProvenanceTest {
             )
         }
 
-        for (stillPending in listOf("Q-ARENA-01", "Q-ARENA-02", "Q-AUDIO-01", "Q-AUDIO-02", "Q-AUDIO-03")) {
+        for (stillPending in listOf("Q-AUDIO-01", "Q-AUDIO-02", "Q-AUDIO-03")) {
             assertTrue(pendingPart.contains("#### $stillPending"), "$stillPending must remain under ## Pending")
         }
     }

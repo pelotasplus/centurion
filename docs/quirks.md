@@ -979,19 +979,122 @@ This file is the source of truth for tests and debug behaviour.
 - Tests: `ChariotRaceTest.Q_GALLERY_04_escInPhase3CutsAfterTheWaitAndCopy`, `ChariotRaceTest.Q_GALLERY_04_escInPhases1And2CutsBeforeTheWaitAndSkipsTheRest`, `ChariotRaceTest.Q_GALLERY_04_medicsExactSevenTickCadence`, `ChariotRaceTest.Q_GALLERY_04_oneKeyAFrameAndTheRestIsFlushed`, `ChariotRaceTest.Q_GALLERY_04_onlyEscCuts`, `RaceEndToEndTest.italiaHoldGamesCrashMedicsEscCutAndFailReturn`
 - Status: decided
 
+## Gladiator show (Plan 4d)
+
+### Q-ARENA-01 Escape in "How Much Training?" leaves the man taken
+- Subsystem: gladiator show / buying (`ov3:B38B..B4D7`, `B4DA`)
+- Proof: a click on a card sets the man's status, `DS:7E43 + 10i`, to 1 (`ov3:B579`) before the training menu opens; Escape there returns `0xFF` (`B666..B671`). The clean-up `B4A3` only turns 3 (offered) into 0 (`B4BA..B4C7`). Escape for the opponent jumps to `B45F` (`B48E`): it frees the first man (`B467`) but skips the refund at `B459..B45C`
+- Observed: the man is never offered again, and the save keeps it (chunk 7). A first man already trained is not refunded. Live: `captures/slice19/esc-cards`, `slice19/esc-opp`
+- Test vector: (1) `esc-cards`: Escape on slot 0 (man 5) → `DS:7E75` = 1, treasury stays 909. (2) `esc-opp`: man 4 trained to level 0, Escape on slot 1 (man 9) → status of 9 = 1, status of 4 = 0, treasury 909 → 899
+- Decision: faithful
+- Rationale: original gameplay, proven live and kept in saves
+- Owner discussion: 2026-12-22, Recommend value confirmed by the owner
+- Tests: planned in Plan 4d Task 4 (`ArenaBuyTest.Q_ARENA_01_escapeLeavesTheManTaken`)
+- Status: decided
+
+### Q-ARENA-02 Cats are not saved and have no visible generation
+- Subsystem: gladiator show / roster (`DS:7E3E`, 13 records of 10 bytes)
+- Proof: records 10..12 (`DS:7EA2..7EBF`) are outside save chunk 7 (`DS:7E3E`, 100 bytes; `Q-SAVE-01`). A death (`ov3:C0F9`) clears won and lost (`C10C`, `C110`), counts up the generation (`C114`) and clears the status (`C13E`), but skips the new body and personality of a cat (`C118..C11D`). A cat is picked by `rand(3)` alone (`B57E..B58A`), whatever its status. A card shows no generation for a cat (`B73B..B740`)
+- Observed: a cat's record lasts for the session, not in the save. An Escape leaves a cat's status at 1, without effect
+- Test vector: on `captures/slice63/gap/setup.bin` (RNG `1057/7DB9`): `death(12)` → generation 0 → 1, won, lost and status 0, body 4 and personality 4 kept, RNG unchanged. `death(4)` → generation 2 → 3, body 1, personality 0, RNG `72B1/7469`
+- Decision: faithful
+- Rationale: no visible effect; saves stay byte-compatible
+- Owner discussion: 2026-12-22, Recommend value confirmed by the owner
+- Tests: planned in Plan 4d Task 6 (`ShowEndTest.Q_ARENA_02_catsDieWithoutANewBody`)
+- Status: decided
+
+### Q-ARENA-03 A click beside the cards hangs the game
+- Subsystem: gladiator show / card pick (`ov3:B4DA..B679`)
+- Proof: `ov3:B50F` sets "clicked" (`[bp-8]`) and nothing clears it, so `B514..B518` never calls `017f:359B` again. `017f:35DB` (`B591`) polls the mouse only while `DS:00B2` is not 0, so after the release `DS:00B6/B8` stay at the release point: it is tested once against the six cards (`B51A..B569`), then the loop runs for ever and reads no key. Without a mouse the same: Space sets `DS:00B2` = 1 (`017f:363F`) and `0644` clears it
+- Observed: DOS must be restarted. If the button is let go over a card, that card is taken. Read from the listing, not seen live (owner capture C-52)
+- Test vector: (1) click (0,0), release (0,0), 100 ticks, click (30,30) → slot 0 taken. (2) Press (0,0), release (30,30) → slot 0 taken
+- Decision: fixed
+- Rationale: a hang is no gameplay, and a tap beside a card is common on touch. The release point is tested once, as in DOS; then the port waits for the next click
+- Owner discussion: 2026-12-22, Recommend value confirmed by the owner
+- Tests: planned in Plan 4d Task 4 (`ArenaBuyTest.Q_ARENA_03_aMissedClickIsIgnored`, `ArenaBuyTest.Q_ARENA_03_releaseOverACardTakesIt`)
+- Status: decided
+
+### Q-ARENA-04 A click does not end the title
+- Subsystem: gladiator show / title (`ov3:B1AC..B1C0`)
+- Proof: the loop tests `DS:00B2` (`ov3:B1BB`) but calls only the timer `017f:01AE` and the key read `03AA`, never the mouse poll `0644`; the menu before it ends in `35DB`, so `DS:00B2` is 0. It ends at 432 ticks (`B1AF`, `0x1B0`) or on a key. `03AA` skips keys with ASCII 0 (`03CC..03CE`), so arrows and F-keys do not end the title; Insert does (`03B8..03BD` turns it into `0x10`)
+- Observed: only a key with an ASCII code, Insert, or 5.9 s end the title. chani says that a click does; the listing says no. Not seen live (owner capture C-53)
+- Test vector: click on tick 50 → song 7 on tick 50. No input → song 7 at exactly 432 ticks
+- Decision: fixed
+- Rationale: the test of `DS:00B2` shows that a click was meant to work, and touch has no keys. The port polls each tick, after it has waited for the menu click to be let go
+- Owner discussion: 2026-12-22, Recommend value confirmed by the owner
+- Tests: planned in Plan 4d Task 8 (`ArenaShowTest.Q_ARENA_04_theTitleLasts432TicksOrUntilAClick`, `ArenaShowTest.Q_ARENA_04_theMenuClickIsNotATitleClick`)
+- Status: decided
+
+### Q-ARENA-05 Fewer than six free men: a card without a man
+- Subsystem: gladiator show / dealing the cards (`ov3:B3B4..B409`)
+- Proof: a slot starts at `rand(10)` and looks for the next man with status 0. When none is left, `ov3:B3E4` jumps over `B3EB`, the write of `offers[slot]`, so the slot keeps an old stack byte (`DS:CB9A..CB9F`) that `B56E..B579` later uses as a roster index, for a write too. The card drawn is `si` (`B3FA`), which is back at the drawn number
+- Observed: DOS is unpredictable and could write outside the table. Reachable after five Escapes (`Q-ARENA-01`). Read from the listing, not seen live (owner capture C-54)
+- Test vector: `captures/slice63/up/entry.bin` with status 1 for men 0..4 → offers `[5,6,7,8,9,0]`; for men 0..5 → `[6,7,8,9,9,0]`; for all ten → `[4,5,1,2,9,0]`
+- Decision: deterministic-default
+- Rationale: a stack byte cannot be reproduced; the slot holds the man whose card is drawn. One man may then fight himself, without a crash, and is free again after the show (`B353`, `B361`)
+- Owner discussion: 2026-12-22, Recommend value confirmed by the owner
+- Tests: planned in Plan 4d Task 4 (`ArenaBuyTest.Q_ARENA_05_fewerThanSixFreeMen`, `ArenaBuyTest.Q_ARENA_05_aManMayFaceHimself`)
+- Status: decided
+
+### Q-ARENA-06 A guard still held votes at once
+- Subsystem: gladiator show / thumbs vote (`ov3:BFFB..C073`)
+- Proof: when the box "Thumbs Up or Down?" (`DS:800E`, `ov3:BFFB..BFFF`) has closed, the loop reads the held byte `DS:00A2`: 8 is up (`C050`), 4 is down (`C05E`). In the bout 8 is the high guard and 4 the low guard (jump table `B91C`)
+- Observed: a guard still held as the box closes votes at once and can kill the player's own man. Not seen live (owner capture C-56)
+- Test vector: (1) Down held from the last pass, through the box and 100 ticks more → no vote; let go, pressed again → down. (2) Down pressed while the box stands and still held when it closes → no vote either
+- Decision: fixed
+- Rationale: a vote must be meant. A direction held when the box closes is dead until it is let go. Let go means clear for two ticks running, because a release that shares bits with another held key clears `DS:00A2` for one tick
+- Owner discussion: 2026-12-22, Recommend value confirmed by the owner
+- Tests: planned in Plan 4d Tasks 8, 9b (`ArenaShowTest.Q_ARENA_06_aHeldGuardDoesNotVote`, `ArenaShowTest.Q_ARENA_06_aSharedBitComingBackDoesNotVote`, `ArenaInputTest.Q_ARENA_06_aGuardButtonHeldOverTheEndDoesNotVote`)
+- Status: decided
+
+### Q-ARENA-07 A press between two orders is lost
+- Subsystem: gladiator show / the player's orders (`ov3:B8D2..B992`)
+- Proof: a counter allows an order once every `(4 - level) * 4` passes (`ov3:B8D8..B8E6`, counted down at `B997`), and only while the player's man is idle (`B8F9..B8FD`). The order is the held byte `DS:00A2` at that moment (`B909`)
+- Observed: at level 0 a read comes every 64 ticks (0.9 s); a shorter press between two reads does nothing in DOS
+- Test vector: level 0, ticks from the first read: (1) Short (6) down on tick 10, up on tick 12 → state 0 until tick 64, then 4; the next read gives 0. (2) Advance (2) held from tick 4, Short tapped on ticks 10..12 → state 4 at tick 64, state 1 at tick 128. (3) A press held on → as in DOS
+- Differs from DOS: the last press since the previous taken read counts once if it has been let go by then, even while another direction is held; otherwise the held value counts. Never more than one order a read. A bout played live with recorded presses can so go differently from DOS (131 of 1,858 recorded reads differ), so the replay tests feed the recorded values to the simulation directly
+- Decision: deterministic-default
+- Rationale: never drop a tap (`Q-INPUT-04`); most touch taps would do nothing at level 0
+- Owner discussion: 2026-12-22, Recommend value confirmed by the owner
+- Tests: planned in Plan 4d Tasks 8, 9b (`ArenaShowTest.Q_ARENA_07_aShortPressCountsAtTheNextOrder`, `ArenaShowTest.Q_ARENA_07_aHeldKeyIsAsInDos`, `ArenaShowTest.Q_ARENA_07_aTapDuringAHoldCounts`, `ArenaShowTest.Q_ARENA_07_aSharedBitComingBackIsNoPress`, `ArenaInputTest.aTapOnShortWhileAdvanceIsHeldAttacks`)
+- Status: decided
+
+### Q-ARENA-08 Length of a pass and of the crowd's cooling
+- Subsystem: gladiator show / bout (`ov3:B8B9..BB2A`, host timing)
+- Proof: a pass waits until `elapsed0() >= 4` (`ov3:BAD3..BAD9`), a step of the end walk likewise (`BF91..BF97`). The crowd cools by 1 when `elapsed(1) > 216` (`BADF..BAE5`), then timer 1 starts again (`BAF2`); a hit or block starts it too (`BC42`)
+- Observed: **Measured** in the 17 recorded bouts: 17,396 of 17,574 intervals between two passes are 4 ticks, 142 are 8 (mostly a pass the recorder missed). A cooling falls at 217..220 ticks, mostly 220
+- Test vector: **Chosen:** 55 idle passes → exactly one cooling, on tick 220. The five scripted bouts of `ArenaSimTest` with their exact number of passes and ticks
+- Decision: deterministic-default
+- Rationale: exactly 4 ticks a pass, so a cooling on the 55th pass (220 ticks) after the last hit, block or cooling
+- Owner discussion: 2026-12-22, Recommend value confirmed by the owner
+- Tests: planned in Plan 4d Tasks 5, 8 (`ArenaSimTest.Q_ARENA_08_theCrowdCoolsOnThe55thPass`, `ArenaShowTest.Q_ARENA_08_fourTicksAPass`)
+- Status: decided
+
+### Q-ARENA-09 Fixed `ov3` oddities
+- Subsystem: gladiator show (`ov3:B0E0..C38F`)
+- Proof: (1) The bout ends only when a man has fallen (state `0xFF`, `ov3:B8BF..B8CD`, `BAF5..BB1F`); keys are read and dropped (`B8B9`). (2) Far from the player, personality 1 retreats (`BD10`) and 2 and 3 guard (`BD32..BD51`). (3) The high guard works from state 0 only and is 6 or 7 by `rand(2)` (`B962..B97E`). (4) The opponent's reaction counter `DS:800D` (`BC82..BC90`) is never reset between shows and is not saved (`Q-SAVE-01`). (5) Escape does nothing on the cards: `B505` compares `DS:C07F` with `0x1B` only after a click, and `017f:359B` has then cleared it (`35BF`), so `B50C` is never reached. (6) A right click takes a card too (`35CE..35D5`). (7) The last-show turn `DS:154C` is set only after a bout (`B313..B316`). (8) Won, lost and generation are bytes (`BE39`, `BE71`, `BE86`, `BEC3`, `C114`)
+- Observed: no key leaves a bout; against personality 1, 2 or 3 a player who does nothing is never attacked and the bout never ends; backing out of the cards allows another try in the same turn; the three counters wrap at 256
+- Test vector: idle against man 9, personality 2 → no end in 20,000 passes, HP 19 and 10 unchanged. `DS:800D`: 21 left by `captures/slice8/show1`, 21 at the start of `show2`
+- Decision: faithful
+- Rationale: original gameplay, deterministic
+- Owner discussion: 2026-12-22, Recommend value confirmed by the owner
+- Tests: planned in Plan 4d Tasks 4, 5, 8 (`ArenaBuyTest.Q_ARENA_09_escapeDoesNothingOnTheCards`, `ArenaBuyTest.Q_ARENA_09_aRightClickTakesACard`, `ArenaSimTest.Q_ARENA_09_anIdlePlayerIsLeftAlone`, `ArenaShowTest.backingOutKeepsTheTurn`)
+- Status: decided
+
+### Q-ARENA-10 Load failures and the non-VGA bar colour
+- Subsystem: gladiator show / loading and bars (`ov3:B0E0..B119`, `B37F`, `C302`)
+- Proof: without `MGLAD` a box "Can't Load Gladiator Graphics" (`ov3:B37F`, `DS:7BA1`) ends the show; a failed read skips the title (`B106`, `B117..B119`); the HP bars use colour 8 instead of `0x36` when `DS:9B26` is not 2 (`C307..C311`)
+- Observed: depends on the floppy and the graphics card
+- Test vector: n/a
+- Decision: deterministic-default
+- Rationale: checked data always loads; the port is VGA only
+- Owner discussion: 2026-12-22, Recommend value confirmed by the owner
+- Tests: none (no failure path modelled)
+- Status: decided
+
 ## Pending
 
 Stubs from design candidates. No decision yet; complete the entry with the owner before the subsystem is implemented.
-
-### Plan 4 (battles, arena, race, gallery)
-
-#### Q-ARENA-01 Escape-training status
-- Subsystem: arena
-- Status: pending (Plan 4)
-
-#### Q-ARENA-02 Cat/status edge cases
-- Subsystem: arena / gladiators
-- Status: pending (Plan 4)
 
 ### Plan 5 (audio)
 

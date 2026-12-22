@@ -2,7 +2,6 @@ package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.boot.GameAssets
 import pl.pelotasplus.centurion.boot.SyntheticBoot
-import pl.pelotasplus.centurion.data.GameDataLoader
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
@@ -44,7 +43,6 @@ import java.io.File
 import java.util.Arrays
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -295,11 +293,6 @@ class RaceReplayTest {
         assertTrue(done, "the parade goes on")
     }
 
-    private fun ready(): LoadResult.Ready? {
-        val dir = TestData.dataDirOrSkip() ?: return null
-        return assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir)))
-    }
-
     private fun recordings(): Sequence<Pair<Spec, Recording>>? {
         val re = TestData.reDirOrSkip() ?: return null
         return SPECS.asSequence().map { it to load(re, it) }
@@ -547,7 +540,7 @@ class RaceReplayTest {
     @Test
     fun liveRacesMatchTheRecordings() {
         val re = TestData.reDirOrSkip() ?: return
-        val ready = ready() ?: return
+        val ready = readyOrSkip() ?: return
         var records = 0
         var pictures = 0
         for (c in PREP_CAPTURES) {
@@ -699,7 +692,7 @@ class RaceReplayTest {
     /** Every frame of the 13 races is drawn, so [Painter] also checks that drawing leaves their state alone. */
     @Test
     fun drawnRacesMatchTheShots() {
-        val ready = ready() ?: return
+        val ready = readyOrSkip() ?: return
         var medics = 0
         for ((dir, wanted) in shots) {
             val (spec, rec) = recording(dir) ?: return

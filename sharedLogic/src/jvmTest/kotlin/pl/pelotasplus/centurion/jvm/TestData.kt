@@ -1,9 +1,12 @@
 package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.data.DataSource
+import pl.pelotasplus.centurion.data.GameDataLoader
+import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.util.findCaseInsensitive
 import java.io.File
 import java.io.FileNotFoundException
+import kotlin.test.assertIs
 
 /** Full-data test helpers; synthetic tests never need these. */
 object TestData {
@@ -39,4 +42,10 @@ object TestData {
         override fun list() = dir.list()?.toList().orEmpty()
         override fun read(name: String) = runCatching { readGameFile(dir, name) }.getOrNull()
     }
+}
+
+/** The game data, or null (SKIPPED) without `CENTURION_DATA_DIR`; a directory without it fails. */
+internal fun readyOrSkip(): LoadResult.Ready? {
+    val dir = TestData.dataDirOrSkip() ?: return null
+    return assertIs<LoadResult.Ready>(GameDataLoader.validate(TestData.source(dir)))
 }
