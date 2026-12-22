@@ -231,7 +231,7 @@ class NavalRendererTest {
     }
 
     private fun snapshotSimDs(ds: DsImage): ByteArray {
-        val out = ByteArray(0xA2 + 2 + 2 + 1 + 0x49 + 0x48)
+        val out = ByteArray(0xA2 + 2 + 2 + 1 + 0x49 + 0x48 + 10)
         var pos = 0
         fun copy(addr: Int, len: Int) {
             ds.bytes.copyInto(out, pos, addr, addr + len)
@@ -243,8 +243,11 @@ class NavalRendererTest {
         copy(GameMachine.CURRENT_SONG_DS, 1)
         copy(0x0042, 0x49) // timer now + all 16 mark slots + BIOS_DIV
         copy(0x110E, 0x48) // all 6 fleet slots (6 * 12 bytes)
+        copy(SHARK_FRAME, 10) // shark state DS:AAC6..AACF (frame, x, y for both sharks)
         return out
     }
+
+    private fun fontBytes(ds: DsImage, addr: Int): ByteArray = ds.bytes.copyOfRange(addr, addr + 10)
 
     @Test
     fun Q_NAVAL_07_waterCycleWritesStaticTableEvery5Ticks() {
@@ -339,8 +342,7 @@ class NavalRendererTest {
 
         // Draw pennant and finish intro (matching ov5:C17C..C17F — dead C18C never called).
         NavalRenderer.drawIntroPennant(m, assets, frame = 1)
-        m.gfx.saveBackOnVga()
-        m.gfx.finishBack()
+        NavalRenderer.finishIntro(m)
 
         // DAC retains modified values and phases persist into a second duel.
         assertEquals(cycled134, m.display.dac.get(134))
@@ -723,5 +725,260 @@ class NavalRendererTest {
         assertEquals(40, m.display.back.get(50, 50), "flying pot uses BOMBS[potFrame + phead]")
         assertEquals(45, m.display.back.get(70, 70), "arrow uses BOMBS[0x20 + ahead]")
         assertEquals(55, m.display.back.get(90, 90), "splash uses BOMBS[potFrame] without adding phead")
+    }
+
+    // --------------------------------------------------------- Phase-boundary helpers
+
+    @Test
+    fun finishIntroSyncsBackFromScreenAndTargetsScreen() {
+        val ds = testDs()
+        ds.w16(0x9ABA, 0xA000)
+        val m = GameMachine(ds, SyntheticBoot.assets())
+        NavalRenderer.setSeaClip(ds, NavalRenderer.FULL_CLIP_Y2)
+        m.gfx.selectFont(FontLoader.FONT0_DESCRIPTOR_DS)
+        m.display.screen.clear(0x21)
+        m.display.back.clear(0x33)
+        m.gfx.targetBack()
+
+        NavalRenderer.finishIntro(m)
+
+        assertEquals(m.display.screen, m.display.target)
+        assertEquals(NavalRenderer.FULL_CLIP_Y2, ds.u16(CLIP_RECT + 6))
+        assertEquals(NavalRenderer.FULL_CLIP_Y2, ds.u16(BACK_CLIP_Y2))
+        assertEquals(NavalRenderer.FULL_CLIP_Y2, ds.u16(SCREEN_CLIP + 6))
+        assertContentEquals(fontBytes(ds, FontLoader.FONT0_DESCRIPTOR_DS), fontBytes(ds, Gfx.FONT_DS))
+        assertEquals(0x21, m.display.screen.get(100, 100))
+        assertEquals(0x21, m.display.back.get(100, 100), "saveBackOnVga copies screen -> back on VGA")
+    }
+
+    @Test
+    fun prepareTidesPromptClearsSeaOnScreenPreservesBackAndSelectsFont0() {
+        val ds = testDs()
+        ds.w16(0x9ABA, 0xA000)
+        val m = GameMachine(ds, SyntheticBoot.assets())
+        NavalRenderer.setSeaClip(ds, NavalRenderer.SEA_CLIP_Y2)
+        m.gfx.selectFont(FontLoader.FONT1_DESCRIPTOR_DS)
+        m.display.screen.clear(0x41)
+        m.display.back.clear(0x52)
+        m.gfx.targetBack()
+
+        NavalRenderer.prepareTidesPrompt(m)
+
+        assertEquals(m.display.screen, m.display.target)
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, ds.u16(CLIP_RECT + 6))
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, ds.u16(BACK_CLIP_Y2))
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, ds.u16(SCREEN_CLIP + 6))
+        assertContentEquals(fontBytes(ds, FontLoader.FONT0_DESCRIPTOR_DS), fontBytes(ds, Gfx.FONT_DS))
+        // Screen sea cleared to 9, screen HUD strip untouched; back holds saved pre-clear screen.
+        assertEquals(9, m.display.screen.get(100, 50), "sea on screen must be cleared to 9")
+        assertEquals(9, m.display.screen.get(319, 0xB9), "bottom-right sea pixel must be cleared to 9")
+        assertEquals(0x41, m.display.screen.get(100, 0xBA), "divider & HUD on screen must stay intact")
+        assertEquals(0x41, m.display.back.get(100, 50), "back buffer holds pre-clear screen via saveBackOnVga")
+        assertEquals(0x41, m.display.back.get(100, 0xBA))
+    }
+
+    @Test
+    fun boardingExitHelpersPrepareAndRestoreFontAroundMessageBox() {
+        val ds = testDs()
+        ds.w16(0x9ABA, 0xA000)
+        val m = GameMachine(ds, SyntheticBoot.assets())
+        NavalRenderer.setSeaClip(ds, NavalRenderer.SEA_CLIP_Y2)
+        m.gfx.selectFont(FontLoader.FONT1_DESCRIPTOR_DS)
+        m.display.screen.clear(0x61)
+        m.display.back.clear(0x72)
+        m.gfx.targetBack()
+
+        NavalRenderer.prepareBoardingMessage(m)
+
+        assertEquals(m.display.screen, m.display.target)
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, ds.u16(CLIP_RECT + 6))
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, ds.u16(BACK_CLIP_Y2))
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, ds.u16(SCREEN_CLIP + 6))
+        assertContentEquals(fontBytes(ds, FontLoader.FONT0_DESCRIPTOR_DS), fontBytes(ds, Gfx.FONT_DS))
+        assertEquals(0x61, m.display.screen.get(80, 80))
+        assertEquals(0x61, m.display.back.get(80, 80), "saveBackOnVga copies screen -> back before messageBox")
+
+        val screenBeforeFinish = m.display.screen.pixels.copyOf()
+        val backBeforeFinish = m.display.back.pixels.copyOf()
+
+        NavalRenderer.finishBoardingMessage(m)
+
+        assertEquals(m.display.screen, m.display.target)
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, ds.u16(CLIP_RECT + 6))
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, ds.u16(BACK_CLIP_Y2))
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, ds.u16(SCREEN_CLIP + 6))
+        assertContentEquals(fontBytes(ds, FontLoader.FONT1_DESCRIPTOR_DS), fontBytes(ds, Gfx.FONT_DS))
+        assertContentEquals(screenBeforeFinish, m.display.screen.pixels)
+        assertContentEquals(backBeforeFinish, m.display.back.pixels)
+    }
+
+    @Test
+    fun drawPostCombatHudPreservesTargetClipFontAndSyncsBack() {
+        // Case 1: entering from boarding (target = screen, Font 1) -> draws zeroed hull on screen, syncs to back.
+        val ds1 = testDs()
+        val m1 = GameMachine(ds1, SyntheticBoot.assets())
+        NavalRenderer.setSeaClip(ds1, NavalRenderer.SEA_CLIP_Y2)
+        m1.gfx.selectFont(FontLoader.FONT1_DESCRIPTOR_DS)
+        ds1.setNavalHull(0, 30); ds1.setNavalHull(1, 0)
+        ds1.setNavalCrew(0, 50); ds1.setNavalCrew(1, 0)
+        m1.display.screen.clear(0x22)
+        m1.display.back.clear(0x33)
+        m1.gfx.targetScreen()
+
+        NavalRenderer.drawPostCombatHud(m1)
+
+        assertEquals(m1.display.screen, m1.display.target, "must preserve incoming screen target")
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, ds1.u16(CLIP_RECT + 6))
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, ds1.u16(BACK_CLIP_Y2))
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, ds1.u16(SCREEN_CLIP + 6))
+        assertContentEquals(fontBytes(ds1, FontLoader.FONT1_DESCRIPTOR_DS), fontBytes(ds1, Gfx.FONT_DS))
+        // Enemy hull bar red (4) on left, zeroed Rome hull bar panel colour (7) on right, synced to BOTH screen & back.
+        assertEquals(4, m1.display.screen.get(1, 0xBE))
+        assertEquals(7, m1.display.screen.get(318, 0xBE))
+        assertEquals(4, m1.display.back.get(1, 0xBE))
+        assertEquals(7, m1.display.back.get(318, 0xBE))
+        assertEquals(0x22, m1.display.back.get(100, 50), "sea pixels synced from screen -> back")
+
+        // Case 2: entering from combat pass (target = back, Font 1) -> draws on back, then saveBackOnVga copies screen -> back, preserving target = back.
+        val ds2 = testDs()
+        val m2 = GameMachine(ds2, SyntheticBoot.assets())
+        NavalRenderer.setSeaClip(ds2, NavalRenderer.SEA_CLIP_Y2)
+        m2.gfx.selectFont(FontLoader.FONT1_DESCRIPTOR_DS)
+        ds2.setNavalHull(0, 30); ds2.setNavalHull(1, 0)
+        ds2.setNavalCrew(0, 50); ds2.setNavalCrew(1, 0)
+        m2.display.screen.clear(0x24)
+        m2.display.back.clear(0x35)
+        m2.gfx.targetBack()
+
+        NavalRenderer.drawPostCombatHud(m2)
+
+        assertEquals(m2.display.back, m2.display.target, "must preserve incoming back target")
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, ds2.u16(CLIP_RECT + 6))
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, ds2.u16(BACK_CLIP_Y2))
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, ds2.u16(SCREEN_CLIP + 6))
+        assertContentEquals(fontBytes(ds2, FontLoader.FONT1_DESCRIPTOR_DS), fontBytes(ds2, Gfx.FONT_DS))
+        assertEquals(0x24, m2.display.screen.get(1, 0xBE), "screen untouched when targeting back")
+        assertEquals(0x24, m2.display.back.get(1, 0xBE), "saveBackOnVga copies screen -> back on VGA")
+    }
+
+    @Test
+    fun finishSinkingSyncsBackAndTargetsScreen() {
+        val ds = testDs()
+        ds.w16(0x9ABA, 0xA000)
+        val m = GameMachine(ds, SyntheticBoot.assets())
+        NavalRenderer.setSeaClip(ds, NavalRenderer.SEA_CLIP_Y2)
+        m.gfx.selectFont(FontLoader.FONT1_DESCRIPTOR_DS)
+        m.display.screen.clear(0x44)
+        m.display.back.clear(0x55)
+        m.gfx.targetBack()
+
+        NavalRenderer.finishSinking(m)
+
+        assertEquals(m.display.screen, m.display.target)
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, ds.u16(CLIP_RECT + 6))
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, ds.u16(BACK_CLIP_Y2))
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, ds.u16(SCREEN_CLIP + 6))
+        assertContentEquals(fontBytes(ds, FontLoader.FONT1_DESCRIPTOR_DS), fontBytes(ds, Gfx.FONT_DS))
+        assertEquals(0x44, m.display.screen.get(100, 100))
+        assertEquals(0x44, m.display.back.get(100, 100), "saveBackOnVga copies screen -> back on VGA")
+    }
+
+    @Test
+    fun prepareResultMessageWidensClipToFullAndSelectsFont0() {
+        val ds = testDs()
+        val m = GameMachine(ds, SyntheticBoot.assets())
+        NavalRenderer.setSeaClip(ds, NavalRenderer.SEA_CLIP_Y2)
+        m.gfx.selectFont(FontLoader.FONT1_DESCRIPTOR_DS)
+        m.display.screen.clear(0x66)
+        m.display.back.clear(0x77)
+        m.gfx.targetScreen()
+
+        NavalRenderer.prepareResultMessage(m)
+
+        assertEquals(m.display.screen, m.display.target)
+        assertEquals(NavalRenderer.FULL_CLIP_Y2, ds.u16(CLIP_RECT + 6))
+        assertEquals(NavalRenderer.FULL_CLIP_Y2, ds.u16(BACK_CLIP_Y2))
+        assertEquals(NavalRenderer.FULL_CLIP_Y2, ds.u16(SCREEN_CLIP + 6))
+        assertContentEquals(fontBytes(ds, FontLoader.FONT0_DESCRIPTOR_DS), fontBytes(ds, Gfx.FONT_DS))
+        assertEquals(0x66, m.display.screen.get(100, 100))
+        assertEquals(0x77, m.display.back.get(100, 100))
+    }
+
+    // --------------------------------------------------------- Wreck-turn target fidelity (ov5:D429..D5CE)
+
+    @Test
+    fun wreckTurnFirstFrameAfterBoardingDrawsToScreenThenOverwrittenByPreTurnBack() {
+        val ds = testDs()
+        ds.w16(0x9ABA, 0xA000)
+        val m = GameMachine(ds, SyntheticBoot.assets())
+        val assets = testAssets()
+        val sim = makeSim(m, assets, seedA = 11, seedB = 22)
+        resetRound(ds)
+        ds.setNavalKind(0, 1); ds.setNavalKind(1, 0)
+        ds.setNavalShipX(0, 100); ds.setNavalShipY(0, 80)
+        ds.setNavalShipX(1, 200); ds.setNavalShipY(1, 100)
+        ds.setNavalHeading(0, 4); ds.setNavalHeading(1, 12)
+        ds.setNavalHull(0, 30); ds.setNavalHull(1, 0)
+        ds.setNavalCrew(0, 50); ds.setNavalCrew(1, 0)
+        NavalRenderer.setSeaClip(ds, NavalRenderer.SEA_CLIP_Y2)
+
+        // Pre-turn screen holds sentinel 0x6A after boarding message & post-combat HUD.
+        m.display.screen.clear(0x6A)
+        m.display.back.clear(0x11)
+        m.gfx.targetBack()
+        NavalRenderer.prepareBoardingMessage(m)
+        NavalRenderer.finishBoardingMessage(m)
+        NavalRenderer.drawPostCombatHud(m)
+        assertEquals(m.display.screen, m.display.target, "boarding exit + post-combat HUD leaves target = screen")
+
+        val turnState = assertIs<WreckTurnState.Turning>(sim.initWreckTurn(bits = 1))
+        val step1 = sim.stepWreckTurn(turnState)
+        NavalRenderer.drawWreckTurnFrame(m, assets, turnState, step1)
+
+        // Frame 1 drew to screen and presentBack (6887) immediately overwrote screen with pre-turn back (0x6A),
+        // while switching target to back for frame 2+.
+        assertEquals(m.display.back, m.display.target, "6887 switches target to back after frame 1")
+        assertEquals(0x6A, m.display.screen.get(turnState.smokeX, turnState.smokeY), "frame 1 overwritten by pre-turn back")
+        assertEquals(0x6A, m.display.back.get(turnState.smokeX, turnState.smokeY), "back was never drawn on frame 1")
+
+        // Frame 2 now targets back, so smoke & ships appear on both back and screen!
+        val step2 = sim.stepWreckTurn(turnState)
+        NavalRenderer.drawWreckTurnFrame(m, assets, turnState, step2)
+        assertEquals(m.display.back, m.display.target)
+        assertEquals(70 + step2.smokeFrame, m.display.screen.get(turnState.smokeX, turnState.smokeY))
+        assertEquals(70 + step2.smokeFrame, m.display.back.get(turnState.smokeX, turnState.smokeY))
+        assertEquals(31, m.display.screen.get(100, 80), "survivor drawn on frame 2")
+    }
+
+    @Test
+    fun wreckTurnFirstFrameAfterRammingDrawsToBackAndPresentsDirectly() {
+        val ds = testDs()
+        val m = GameMachine(ds, SyntheticBoot.assets())
+        val assets = testAssets()
+        val sim = makeSim(m, assets, seedA = 11, seedB = 22)
+        resetRound(ds)
+        ds.setNavalKind(0, 1); ds.setNavalKind(1, 0)
+        ds.setNavalShipX(0, 100); ds.setNavalShipY(0, 80)
+        ds.setNavalShipX(1, 200); ds.setNavalShipY(1, 100)
+        ds.setNavalHeading(0, 4); ds.setNavalHeading(1, 12)
+        ds.setNavalHull(0, 30); ds.setNavalHull(1, 0)
+        ds.setNavalCrew(0, 50); ds.setNavalCrew(1, 0)
+        NavalRenderer.setSeaClip(ds, NavalRenderer.SEA_CLIP_Y2)
+
+        // Combat pass redraw leaves target = back; post-combat HUD preserves target = back.
+        NavalRenderer.drawPassFrame(m, assets, sim)
+        NavalRenderer.drawPostCombatHud(m)
+        assertEquals(m.display.back, m.display.target, "combat pass + post-combat HUD leaves target = back")
+
+        val turnState = assertIs<WreckTurnState.Turning>(sim.initWreckTurn(bits = 1))
+        val step1 = sim.stepWreckTurn(turnState)
+        NavalRenderer.drawWreckTurnFrame(m, assets, turnState, step1)
+
+        // Frame 1 drew directly to back and presentBack (6887) presented it to screen immediately.
+        assertEquals(m.display.back, m.display.target)
+        assertEquals(70 + step1.smokeFrame, m.display.screen.get(turnState.smokeX, turnState.smokeY))
+        assertEquals(70 + step1.smokeFrame, m.display.back.get(turnState.smokeX, turnState.smokeY))
+        assertEquals(31, m.display.screen.get(100, 80), "survivor presented on frame 1")
+        assertEquals(9, m.display.screen.get(10, 10), "sea cleared to 9 on frame 1")
     }
 }

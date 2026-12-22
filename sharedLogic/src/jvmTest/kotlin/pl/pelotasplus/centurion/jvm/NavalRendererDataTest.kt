@@ -7,25 +7,18 @@ import pl.pelotasplus.centurion.input.SoftwareCursor
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.naval.BoardingState
 import pl.pelotasplus.centurion.naval.BoardingStepResult
-import pl.pelotasplus.centurion.naval.NAVAL_BURNING
-import pl.pelotasplus.centurion.naval.NAVAL_BURN_FRAME
-import pl.pelotasplus.centurion.naval.NAVAL_SHIP_X
-import pl.pelotasplus.centurion.naval.NAVAL_SHIP_Y
+import pl.pelotasplus.centurion.naval.NAVAL_SINK_FRAMES
 import pl.pelotasplus.centurion.naval.NavalAssets
 import pl.pelotasplus.centurion.naval.NavalRect
 import pl.pelotasplus.centurion.naval.NavalRenderer
 import pl.pelotasplus.centurion.naval.NavalSim
-import pl.pelotasplus.centurion.naval.SHARK_FRAME
-import pl.pelotasplus.centurion.naval.SHARK_X
-import pl.pelotasplus.centurion.naval.SHARK_Y
-import pl.pelotasplus.centurion.naval.SharkDrawInfo
 import pl.pelotasplus.centurion.naval.SinkingState
-import pl.pelotasplus.centurion.naval.SinkingStepResult
 import pl.pelotasplus.centurion.naval.WreckTurnState
 import pl.pelotasplus.centurion.naval.WreckTurnStepResult
+import pl.pelotasplus.centurion.naval.navalCrew
+import pl.pelotasplus.centurion.naval.navalKind
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.strategic.strategic
-import pl.pelotasplus.centurion.text.FontLoader
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -71,6 +64,13 @@ class NavalRendererDataTest {
                 "actual=${if (firstDiff >= 0) actual[firstDiff].toInt() and 0xFF else -1}, " +
                 "expected=${if (firstDiff >= 0) expected[firstDiff].toInt() and 0xFF else -1})",
         )
+    }
+
+    private fun readJsonInt(reDir: File, relPath: String, key: String): Int {
+        val text = File(reDir, "captures/$relPath").readText()
+        val match = Regex(""""$key"\s*:\s*(-?\d+)""").find(text)
+            ?: error("Missing integer key '$key' in $relPath")
+        return match.groupValues[1].toInt()
     }
 
     private fun simFor(m: GameMachine, assets: NavalAssets): NavalSim = NavalSim(
@@ -150,15 +150,20 @@ class NavalRendererDataTest {
         assertVgaExact(m.display.screen.pixels, env.reDir, "slice17/panels/sea-burn-vga.bin")
     }
 
-    /** `ov5:BC62..BCA5`: boarding step with smoke frame `SI = 1` at midpoint and pre-zeroed hull HUD -> 64,000/64,000. */
+    /** `ov5:BC62..BCA5`: boarding step driven from `sea-board-before.bin` RNG & stack frame -> 64,000/64,000. */
     @Test
     fun seaBoardVgaMatchesPixelExact() {
-        val env = loadEnv("slice18/panels/sea-board.bin") ?: return
+        val env = loadEnv("slice18/panels/sea-board-before.bin") ?: return
         val m = env.machine
         val ds = m.ds
-        val beforeBytes = File(env.reDir, "captures/slice18/panels/sea-board-before.bin").readBytes()
-        val burn1 = if ((beforeBytes[NAVAL_BURNING + 1].toInt() and 0xFF) != 0) ds.u8(NAVAL_BURN_FRAME + 1) else null
-        val burn0 = if ((beforeBytes[NAVAL_BURNING].toInt() and 0xFF) != 0) ds.u8(NAVAL_BURN_FRAME) else null
+        val sim = simFor(m, env.naval)
+        val bp = readJsonInt(env.reDir, "slice18/panels/sea-board-before.json", "EBP")
+
+        // Real stack frame from ov5:BC62 (sea-board-before.bin): bits = 3, count = 15, midX = 117, midY = 87.
+        val bits = ds.u16(bp + 4)
+        val count = ds.u8(bp - 1)
+        val midX = ds.s16(bp - 4)
+        val midY = ds.s16(bp - 6)
 
         // Static HUD strip + ship counts BEAE left on back buffer.
         NavalRenderer.setSeaClip(ds, NavalRenderer.FULL_CLIP_Y2)
@@ -166,13 +171,22 @@ class NavalRendererDataTest {
         NavalRenderer.drawStartStatic(m)
         NavalRenderer.drawShipCountsOnly(m)
 
-        val midX = (ds.s16(NAVAL_SHIP_X + 4) + ds.s16(NAVAL_SHIP_X)) / 2
-        val midY = (ds.s16(NAVAL_SHIP_Y + 4) + ds.s16(NAVAL_SHIP_Y)) / 2
-        val state = BoardingState(bits = 1, midX = midX, midY = midY, count = 0)
-        val step = BoardingStepResult(smokeFrame = 1, burnFrame1 = burn1, burnFrame0 = burn0, over = true)
+        // Step the BC62..BCA5 body (burn ticks, smoke RNG draw, clampHulls) on the original dump.
+        val burn1 = sim.stepBurning(1)
+        val burn0 = sim.stepBurning(0)
+        val smokeFrame = m.rng.next(3)
+        sim.clampHulls()
+        val over = (ds.navalCrew(0) == 0 || ds.navalCrew(1) == 0) && count == 0
+        val state = BoardingState(bits = bits, midX = midX, midY = midY, count = count)
+        val step = BoardingStepResult(smokeFrame = smokeFrame, burnFrame1 = burn1, burnFrame0 = burn0, over = over)
 
         NavalRenderer.drawBoardingFrame(m, env.naval, state, step)
         assertVgaExact(m.display.screen.pixels, env.reDir, "slice18/panels/sea-board-vga.bin")
+
+        // Verify the RNG step also matches the post-frame capture sea-board.bin.
+        val afterBytes = File(env.reDir, "captures/slice18/panels/sea-board.bin").readBytes()
+        val afterDs = DsImage().also { afterBytes.copyInto(it.bytes, 0, 0, minOf(afterBytes.size, it.bytes.size)) }
+        assertEquals(afterDs.u16(0xC8) to afterDs.u16(0xCA), m.rng.state())
     }
 
     /** `ov5:D507..D5CE`: wreck-turn frame with survivor, rotating wreck, and smoke at `(BP-0Ch, BP-0Ah)` -> 64,000/64,000. */
@@ -181,13 +195,14 @@ class NavalRendererDataTest {
         val env = loadEnv("slice18/panels/sea-turn.bin") ?: return
         val m = env.machine
         val ds = m.ds
-        val bp = 0xCB88
+        val bp = readJsonInt(env.reDir, "slice18/panels/sea-turn.json", "EBP")
+        val smokeFrame = readJsonInt(env.reDir, "slice18/panels/sea-turn.json", "ESI")
         val wreck = ds.u16(bp - 8)
         val surv = ds.u16(bp - 6)
         val smokeX = ds.s16(bp - 0x0C)
         val smokeY = ds.s16(bp - 0x0A)
 
-        // Static HUD + final duel-end HUD left on back buffer before wreck turn.
+        // Static HUD + final duel-end HUD left on back buffer before wreck turn (target = back for frame 2+).
         NavalRenderer.setSeaClip(ds, NavalRenderer.FULL_CLIP_Y2)
         m.gfx.targetBack()
         NavalRenderer.drawStartStatic(m)
@@ -203,23 +218,23 @@ class NavalRendererDataTest {
             smokeX = smokeX,
             smokeY = smokeY,
         )
-        val step = WreckTurnStepResult(smokeFrame = 2, survBurnFrame = null, wreckBurnFrame = null, done = false)
+        val step = WreckTurnStepResult(smokeFrame = smokeFrame, survBurnFrame = null, wreckBurnFrame = null, done = false)
 
         NavalRenderer.drawWreckTurnFrame(m, env.naval, state, step)
         assertVgaExact(m.display.screen.pixels, env.reDir, "slice18/panels/sea-turn-vga.bin")
     }
 
-    /** `ov5:D7A5..D859`: sinking frame 9 incremental over `sea-sink-before-vga.bin` with shark -> 64,000/64,000. */
+    /** `ov5:D7A5..D859`: sinking step driven via `sim.stepSinking` on `sea-sink-before.bin` -> 64,000/64,000. */
     @Test
     fun seaSinkVgaMatchesPixelExact() {
         val env = loadEnv("slice18/panels/sea-sink-before.bin") ?: return
         val m = env.machine
         val ds = m.ds
-        val bp = 0xCB88
+        val sim = simFor(m, env.naval)
+        val bp = readJsonInt(env.reDir, "slice18/panels/sea-sink-before.json", "EBP")
         // Seed back buffer with sea-sink-before-vga.bin (the exact incremental base before frame 9).
         val beforeVga = File(env.reDir, "captures/slice18/panels/sea-sink-before-vga.bin").readBytes()
         beforeVga.copyInto(m.display.back.pixels)
-        m.gfx.selectFont(FontLoader.FONT1_DESCRIPTOR_DS)
         NavalRenderer.setSeaClip(ds, NavalRenderer.SEA_CLIP_Y2)
 
         val romeRect = NavalRect(ds.s16(bp - 0x1C), ds.s16(bp - 0x1A), ds.s16(bp - 0x18), ds.s16(bp - 0x16))
@@ -232,21 +247,13 @@ class NavalRendererDataTest {
             enemyRect = enemyRect,
             sinksRome = sinksRome,
             sinksEnemy = sinksEnemy,
-            romeFrameCount = 22,
-            enemyFrameCount = 27,
-            frame = 9,
+            romeFrameCount = ds.u16(NAVAL_SINK_FRAMES + 2 * ds.navalKind(1)),
+            enemyFrameCount = ds.u16(NAVAL_SINK_FRAMES + 2 * ds.navalKind(0)),
+            frame = ds.u16(bp - 0x0E),
+            romeDone = ds.u16(bp - 2) != 0,
+            enemyDone = ds.u16(bp - 4) != 0,
         )
-        val shark0X = ds.s16(SHARK_X)
-        val shark0Y = ds.s16(SHARK_Y)
-        val shark0Frame = ds.u8(SHARK_FRAME)
-        val step = SinkingStepResult(
-            frame = 9,
-            drawRomeFrame = 9,
-            drawEnemyFrame = null,
-            shark0 = SharkDrawInfo(oldX = shark0X, newX = shark0X + 1, y = shark0Y, frameDrawn = shark0Frame),
-            shark1 = null,
-            done = false,
-        )
+        val step = sim.stepSinking(state)
 
         NavalRenderer.drawSinkingStep(m, env.naval, state, step)
         assertVgaExact(m.display.screen.pixels, env.reDir, "slice18/panels/sea-sink-vga.bin")

@@ -13,10 +13,11 @@ import pl.pelotasplus.centurion.strategic.TEXT_COLOUR
 import pl.pelotasplus.centurion.text.FontLoader
 
 /**
- * VGA renderer for Overlay 5 sea duels (`ov5:B23C..B375`, `B8E3..BA79`, `BC62..BCA5`, `BEAE..BF4F`,
- * `BF70..C273`, `C71B..C845`, `CCDE..CD95`, `D409..D604`, `D74D..D8E5`, `DC8E..DD2D`).
+ * VGA renderer for Overlay 5 sea duels (`ov5:B23C..B375`, `B3C0..B3E8`, `B479..B48D`, `B649..B662`,
+ * `B8E3..BA79`, `BC62..BD37`, `BEAE..BF4F`, `BF70..C273`, `C71B..C845`, `CCDE..CD95`,
+ * `D409..D604`, `D74D..D8E5`, `DC8E..DD2D`).
  *
- * State advancement contract:
+ * State advancement & phase-boundary contract:
  * - [drawPassFrame] executes the `ov5:B32F..B375` redraw-pass side effects (`stepBurning`, `grapple`,
  *   `clampHulls`, `updateCounts`) interleaved with drawing in exact listing order, matching
  *   [NavalSim.stepRedrawEffects].
@@ -27,6 +28,9 @@ import pl.pelotasplus.centurion.text.FontLoader
  *   [drawShipCountsOnly] are pure draw functions that advance no simulation, timer, or RNG state
  *   (used after [NavalSim.applyTidesChoice], [NavalSim.boardingStep], [NavalSim.stepWreckTurn],
  *   [NavalSim.finishWreckTurn], and [NavalSim.stepSinking]).
+ * - Fixed phase boundaries (buffer sync, target switch, font, clip) are exposed as named helpers:
+ *   [finishIntro], [prepareTidesPrompt], [prepareBoardingMessage], [finishBoardingMessage],
+ *   [drawPostCombatHud], [finishSinking], and [prepareResultMessage].
  */
 object NavalRenderer {
     const val SEA_CLIP_Y2 = 0xB9
@@ -49,7 +53,13 @@ object NavalRenderer {
 
     /**
      * `ov5:BF70`, `ov5:BFEF..BFFB`, `ov5:C16F`: loads `GALLEYS.LZW` (64,000 raw VGA indices) into
-     * the back buffer, copies back->screen via `6973`, and presents back via `6887` (targeting back).
+     * the back buffer, copies back->screen via `6973`, and presents back via `6887` (target = back).
+     *
+     * Intro loop ownership (`ov5:C107..C17F`): caller initializes `frame = 0`, calls `m.timer.mark0()`
+     * (`C118`), loops while `DS:00B2 == 0` and no ASCII key (`03AA == 0`) calling [cycleWaterPalette]
+     * (`C124..C12B`) and when `m.timer.elapsed0() > 3` (`C12E..C134`) calling `m.timer.mark0()`,
+     * advancing `frame = if (frame + 1 > 3) 0 else frame + 1`, and calling [drawIntroPennant];
+     * on exit calls [finishIntro].
      */
     fun drawIntroBackground(m: GameMachine, assets: NavalAssets) {
         assets.galleys.copyInto(m.display.back.pixels, 0, 0, NavalAssets.GALLEYS_SIZE)
@@ -59,7 +69,8 @@ object NavalRenderer {
 
     /**
      * `ov5:C109..C118`, `ov5:C139..C171`: erases the pennant box `(0x26, 2)-(0x44, 0x0F)` in sky
-     * colour (`0x80` on VGA, `0x0B` on EGA), blits `FLAG[frame]` at `(0x26, 5)`, and calls `6887`.
+     * colour (`0x80` on VGA, `0x0B` on EGA), blits `FLAG[frame]` at `(0x26, 5)`, and calls `6887`
+     * (target = back). Caller owns `mark0()` and the `elapsed0() > 3` gate (`ov5:C12E..C136`).
      */
     fun drawIntroPennant(m: GameMachine, assets: NavalAssets, frame: Int) {
         val sky = if (m.ds.u16(VIDEO_MODE_DS) == 2) PENNANT_SKY_VGA else PENNANT_SKY_EGA
@@ -68,6 +79,12 @@ object NavalRenderer {
         m.gfx.fill(0x26, 2, 0x44, 0x0F)
         m.gfx.sprite(assets.flag[frame], 0x26, 5)
         m.gfx.presentBack()
+    }
+
+    /** `ov5:C17C..C17F`: intro exit (`saveBackOnVga` -> `finishBack`, leaving target = screen; dead `C18C` never called). */
+    fun finishIntro(m: GameMachine) {
+        m.gfx.saveBackOnVga()
+        m.gfx.finishBack()
     }
 
     /**
@@ -272,8 +289,22 @@ object NavalRenderer {
     }
 
     /**
+     * `ov5:B3C0..B3E8`: prepares the screen for `yesNo(NAVAL_TIDES_PROMPT)` (`saveBackOnVga` ->
+     * `finishBack` -> clear sea `(0, 0)-(319, 0xB9)` on screen in `9` -> Font 0; target = screen,
+     * clip = `0xB9`; on `No`, DOS does not re-select Font 1 before `B479`).
+     */
+    fun prepareTidesPrompt(m: GameMachine) {
+        m.gfx.saveBackOnVga()
+        m.gfx.finishBack()
+        m.ds.w16(FILL_COLOUR, SEA_COLOUR)
+        m.gfx.fill(0, 0, 0x13F, SEA_CLIP_Y2)
+        m.gfx.selectFont(FontLoader.FONT0_DESCRIPTOR_DS)
+    }
+
+    /**
      * `ov5:BEAE..BF4F` (draw-only, for after [NavalSim.applyTidesChoice] which already ran
-     * `resetRound`, `markAll`, `clampHulls`, `updateCounts`, and `stepBurning`).
+     * `resetRound`, `markAll`, `clampHulls`, `updateCounts`, and `stepBurning`; leaves target = back,
+     * clip = `0xB9`, Font 1).
      */
     fun drawStartFrameOnly(
         m: GameMachine,
@@ -345,7 +376,7 @@ object NavalRenderer {
      * `ov5:BC62..BCA5` (draw-only after [NavalSim.boardingStep]): clears sea on back, draws ship 1
      * then ship 0 with pre-stepped fire frames (NO grapple hooks), blits `SMOK[step.smokeFrame]` at
      * `(state.midX, state.midY)`, draws HUD (showing pre-zeroed hull before `finishBoarding`), and
-     * presents back.
+     * presents back (target = back).
      */
     fun drawBoardingFrame(
         m: GameMachine,
@@ -364,9 +395,31 @@ object NavalRenderer {
         gfx.presentBack()
     }
 
-    // --------------------------------------------------------- Wreck turn (draw-only)
+    /** `ov5:BCD9..BCEC`: boarding exit before `messageBox` (`saveBackOnVga` -> `finishBack` -> Font 0; target = screen, clip = `0xB9`). */
+    fun prepareBoardingMessage(m: GameMachine) {
+        m.gfx.saveBackOnVga()
+        m.gfx.finishBack()
+        m.gfx.selectFont(FontLoader.FONT0_DESCRIPTOR_DS)
+    }
 
-    /** `ov5:D409..D426` (`WreckTurnState.BothSunk`, draw-only): clears sea on back buffer only (no present). */
+    /** `ov5:BD2C..BD37`: boarding exit after `messageBox` (restores Font 1; leaves target = screen, clip = `0xB9`). */
+    fun finishBoardingMessage(m: GameMachine) {
+        m.gfx.selectFont(FontLoader.FONT1_DESCRIPTOR_DS)
+    }
+
+    // --------------------------------------------------------- Post-combat HUD & wreck turn
+
+    /**
+     * `ov5:B479..B47C`: post-combat HUD after [NavalSim.finishDuelShips] (`drawHudOnly(false)` ->
+     * `saveBackOnVga`; preserves incoming target — screen after boarding/tides-No, back after
+     * combat pass — and restores clip `0xB9`).
+     */
+    fun drawPostCombatHud(m: GameMachine) {
+        drawHudOnly(m, showOarLabel = false)
+        m.gfx.saveBackOnVga()
+    }
+
+    /** `ov5:D409..D426` (`WreckTurnState.BothSunk`, draw-only): clears sea on back buffer only (no present; target = back). */
     fun drawWreckTurnBothSunk(m: GameMachine) {
         m.ds.w16(FILL_COLOUR, SEA_COLOUR)
         m.gfx.targetBack()
@@ -374,9 +427,20 @@ object NavalRenderer {
     }
 
     /**
-     * `ov5:D50A..D5CE` (draw-only after [NavalSim.stepWreckTurn]): clears sea on back, draws
-     * survivor then wreck with pre-stepped fire frames, blits `SMOK[step.smokeFrame]` at
-     * `(state.smokeX, state.smokeY)` (`ov5:D4AD..D4FD`), and presents back.
+     * `ov5:D50A..D5CE` (draw-only after [NavalSim.stepWreckTurn]): clears sea on the current target,
+     * draws survivor then wreck with pre-stepped fire frames, blits `SMOK[step.smokeFrame]` at
+     * `(state.smokeX, state.smokeY)` (`ov5:D4AD..D4FD`), and calls `presentBack()` (`6887`, leaving
+     * target = back).
+     *
+     * Target fidelity (`ov5:BCDC`, `B47C`, `D429..D5CE`, `6887`): intentionally omits `targetBack()`,
+     * matching DOS where single-ship wreck turn never calls `67E4`; after boarding (target = screen),
+     * frame 1 draws to screen and `presentBack()` overwrites it with the pre-turn back buffer while
+     * switching target to back for frames 2+; after ramming/shots/fire (target = back), frame 1
+     * draws to back and presents directly.
+     *
+     * Timer ownership (`ov5:D507..D5DC`): [NavalSim.stepWreckTurn] owns `timer.mark0()` (`D507`);
+     * caller owns the 14-tick wait (`elapsed0() >= 14`, `D5D1..D5DC`) after every draw, including
+     * the final `step.done == true` frame.
      */
     fun drawWreckTurnFrame(
         m: GameMachine,
@@ -385,7 +449,6 @@ object NavalRenderer {
         step: WreckTurnStepResult,
     ) {
         val gfx = m.gfx
-        gfx.targetBack()
         m.ds.w16(FILL_COLOUR, SEA_COLOUR)
         gfx.fill(0, 0, 0x13F, SEA_CLIP_Y2)
         drawShip(m, assets, state.surv, step.survBurnFrame)
@@ -397,7 +460,7 @@ object NavalRenderer {
     /**
      * `ov5:D5E6..D601` (draw-only after [NavalSim.finishWreckTurn]): `saveBackOnVga`, `finishBack`,
      * `targetBack`, clears sea in `9`, draws survivor ONLY (no `presentBack` — [drawSinkingInit]
-     * copies back->screen).
+     * copies back->screen; target = back).
      */
     fun drawWreckTurnFinish(
         m: GameMachine,
@@ -414,12 +477,12 @@ object NavalRenderer {
         drawShip(m, assets, state.surv, survBurnFrame)
     }
 
-    // --------------------------------------------------------- Sinking & sharks (draw-only)
+    // --------------------------------------------------------- Sinking, sharks & result box
 
     /**
      * `ov5:D74D..D792` (draw-only after [NavalSim.initSinking]): blits sinking frame `0` of each
      * sunk ship onto the back buffer, switches to screen, copies back->screen (`6973`), targets
-     * back, and sets `DS:9AFA = 9`.
+     * back, and sets `DS:9AFA = 9` (target = back; no-op when neither ship sinks).
      */
     fun drawSinkingInit(m: GameMachine, assets: NavalAssets, state: SinkingState) {
         if (!state.sinksRome && !state.sinksEnemy) return
@@ -441,7 +504,11 @@ object NavalRenderer {
     /**
      * `ov5:D7A5..D859`, `ov5:D89B..D8E5` (draw-only after [NavalSim.stepSinking]): incrementally
      * erases/draws each active shark and sinking frame directly over the back buffer (preserving
-     * any surviving ship), then presents back (`6887`).
+     * any surviving ship), then presents back (`6887`, target = back).
+     *
+     * Timer ownership (`ov5:D7A5..D86B`): [NavalSim.stepSinking] owns `timer.mark0()` (`D7A5`);
+     * caller owns the 14-tick wait (`elapsed0() >= 14`, `D860..D86B`) after every draw, including
+     * the final `step.done == true` frame.
      */
     fun drawSinkingStep(
         m: GameMachine,
@@ -469,6 +536,18 @@ object NavalRenderer {
         }
 
         gfx.presentBack()
+    }
+
+    /** `ov5:B48A..B48D`: post-sinking exit before `ov5:B4C3` [drawShipCounts] (`saveBackOnVga` -> `finishBack`; target = screen, clip = `0xB9`). */
+    fun finishSinking(m: GameMachine) {
+        m.gfx.saveBackOnVga()
+        m.gfx.finishBack()
+    }
+
+    /** `ov5:B649..B662`: widens clip to `0xC7` (`FULL_CLIP_Y2`) and selects Font 0 before the duel result `messageBox` (target = screen). */
+    fun prepareResultMessage(m: GameMachine) {
+        setSeaClip(m.ds, FULL_CLIP_Y2)
+        m.gfx.selectFont(FontLoader.FONT0_DESCRIPTOR_DS)
     }
 
     /** `ov5:D8AE..D8E5` (draw-only): erases `(oldX-5, y-3)-(oldX+4, y+2)` in `9`, blits `SHARK[frameDrawn]` at `(newX, y)`. */
