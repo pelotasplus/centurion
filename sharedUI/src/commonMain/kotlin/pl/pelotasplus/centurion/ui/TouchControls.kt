@@ -57,17 +57,18 @@ const val WHIP = "Whip"
 const val LASH_LEFT = "Lash L"
 const val LASH_RIGHT = "Lash R"
 
-/** Touch buttons for [context]; none unless the touch-controls setting is on. [onTrack]: [GameSession.onTrack]. */
-fun overlayActions(context: InputContext, touch: Boolean, onTrack: Boolean = false): List<String> = if (!touch) emptyList() else when (context) {
+/** Touch buttons for [context]; none unless the touch-controls setting is on. [trackStarted]: [GameSession.trackStarted]. */
+fun overlayActions(context: InputContext, touch: Boolean, trackStarted: Boolean = false): List<String> = if (!touch) emptyList() else when (context) {
     InputContext.Attract -> listOf(SKIP)
     InputContext.CopyProtection -> listOf(TYPE_ANSWER, OK)
     InputContext.StrategicMap -> listOf(RIGHT_CLICK, MENU)
     InputContext.SaveDescription -> listOf(TYPE_DESCRIPTION, OK, CANCEL)
     InputContext.LandBattle -> listOf(COMMAND, ORDERS, MELEE, RETREAT, DONE)
     InputContext.SeaDuel -> listOf(OAR_UP, OAR_DOWN, TURN_LEFT, TURN_RIGHT, FIRE_POT, GRAPPLE, RETREAT)
-    // Elsewhere in the race the steering does nothing useful, and in landscape it would cover the menus.
+    // Before the track the steering buttons would cover the menus in landscape. After it they do nothing, but stay in
+    // place: the next tap, still meant for the track, would otherwise close the result box or cut the medics.
     InputContext.ChariotRace ->
-        if (onTrack) listOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT, CANCEL) else listOf(CANCEL)
+        if (trackStarted) listOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT, CANCEL) else listOf(CANCEL)
 }
 
 /** Semantic [GameAction] emitted by a LandBattle touch button, or null for non-battle buttons. */
@@ -118,10 +119,10 @@ fun TouchControls(
     post: (GameAction) -> Unit,
     onTypeAnswer: () -> Unit,
     touchPress: TouchPress,
-    onTrack: Boolean,
+    trackStarted: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val actions = overlayActions(context, touch, onTrack)
+    val actions = overlayActions(context, touch, trackStarted)
     if (actions.isEmpty()) return
     FlowRow(
         modifier = modifier,

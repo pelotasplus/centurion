@@ -31,6 +31,7 @@ import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.input.SoftwareCursor
 import pl.pelotasplus.centurion.machine.BootOptions
+import pl.pelotasplus.centurion.machine.nextTick
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.MapOutcome
@@ -68,8 +69,10 @@ class RaceInputTest {
     }
 
     private val data by lazy(::ready)
+    private val steering = setOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT)
+    private val phoneSizes = listOf(360 to 640, 640 to 360, 800 to 360)
 
-    private inner class Host(ready: LoadResult.Ready, val w: Int, val h: Int, private val density: Float) {
+    private inner class Host(ready: LoadResult.Ready, val w: Int, val h: Int, private val density: Float, races: Int) {
         val s = GameSession(ready, BootOptions(biosTicks = 0), script = { m ->
             m.context = InputContext.StrategicMap
             m.display.dac.loadCmap(m.assets.cmap)
@@ -78,7 +81,10 @@ class RaceInputTest {
             m.gfx.selectFont(FontLoader.FONT0_DESCRIPTOR_DS)
             m.rng.seed(0, 0)
             GameState(m.ds).treasury = 200
-            with(GameHooks()) { race(m) }
+            repeat(races) {
+                with(GameHooks()) { race(m) }
+                if (it < races - 1) repeat(5) { nextTick() }
+            }
             BootOutcome.GameOver(MapOutcome.Quit)
         })
         val pointer = CanvasPointer()
@@ -90,7 +96,7 @@ class RaceInputTest {
                         s.machine.display.screen, s.machine.display.dac.toPalette(),
                         Modifier.fillMaxSize().gamePointer(s, pointer), frameVersion = frame,
                     )
-                    ShellChrome(s.machine.context, true, false, pointer.touch, s.onTrack, s::post, {}, {}, {}, {})
+                    ShellChrome(s.machine.context, true, false, pointer.touch, s.trackStarted, s::post, {}, {}, {}, {})
                 }
             }
         }
@@ -195,12 +201,24 @@ class RaceInputTest {
 
         fun endTrack() { ds.w16(0xC32C, 1); ticks(10); assertFalse(s.relativePointer) }
 
+        fun tap(at: Offset) { finger(9, at); ticks(2); finger(9, null); ticks(30) }
+
+        /** Taps where the steering buttons were on the track; [scene] must be on before and after each. */
+        fun tapSteering(places: Map<String, Offset>, label: String, scene: Host.() -> Boolean) {
+            for (b in steering) {
+                assertTrue(scene(), "$label, before $b")
+                tap(places.getValue(b))
+                assertTrue(scene(), "$label: $b ends it")
+                assertNothingHeld("$label: $b")
+            }
+        }
+
         fun assertNothingHeld(label: String) =
             assertEquals(listOf(0, 0, 0), listOf(held, s.machine.mouse.buttons, buttons), label)
     }
 
-    private fun host(w: Int = 360, h: Int = 640, density: Float = 1f, test: Host.() -> Unit) {
-        val host = Host(data ?: return, w, h, density)
+    private fun host(w: Int = 360, h: Int = 640, density: Float = 1f, races: Int = 1, test: Host.() -> Unit) {
+        val host = Host(data ?: return, w, h, density, races)
         try { host.test() } finally { host.scene.close() }
     }
 
@@ -327,9 +345,9 @@ class RaceInputTest {
             finger(2, button(LASH_LEFT))
             ticks(2)
             assertEquals(10, held)
-            assertEquals(setOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT, CANCEL), touchButtons())
+            assertEquals(steering + CANCEL, touchButtons())
             endTrack()
-            assertEquals(setOf(CANCEL), touchButtons())
+            assertEquals(steering + CANCEL, touchButtons())
             assertNothingHeld("touch")
             finger(1, Offset(150f, 320f))
             ticks(60)
@@ -401,7 +419,7 @@ class RaceInputTest {
         repeat(300) { key(Key.NumPad6, '6', true); mouse(100 + it % 2, down = 1); ticks(1) }
         assertNothingHeld("parade")
         assertNull(s.outcome, "it runs on")
-        assertEquals(setOf(CANCEL), touchButtons())
+        assertEquals(steering + CANCEL, touchButtons())
         key(Key.NumPad6, '6', false)
         mouse(100, type = PointerEventType.Release)
         ticks(20)
@@ -423,7 +441,7 @@ class RaceInputTest {
         hold(30)
         assertNothingHeld("medics")
         assertEquals(1, depth, "the medics are on")
-        assertEquals(setOf(CANCEL), touchButtons())
+        assertEquals(steering + CANCEL, touchButtons())
         key(Key.Escape, '\u001B', true)
         key(Key.Escape, '\u001B', false)
         hold(20)
@@ -431,6 +449,81 @@ class RaceInputTest {
         hold(40)
         assertEquals(2, depth, "and stays")
         assertNull(s.outcome)
+    }
+
+    /** The player's next tap after the finish is still meant for the track. */
+    @Test
+    fun Q_RACE_06_aSteeringTapRightAfterTheFinishLeavesTheBoxOpen() {
+        for ((w, h) in phoneSizes) for (b in steering) for (wait in listOf(0, 12)) host(w, h) {
+            val label = "$b at ${w}x$h after $wait ticks"
+            toTrack()
+            val at = button(b)
+            tap(at)
+            toFinish()
+            var n = 0
+            while (s.relativePointer) { assertTrue(n++ < 10, "no finish"); ticks(1) }
+            if (wait > 0) ticks(wait)
+            tap(at)
+            ticks(20)
+            assertNull(s.outcome, "$label: the box is closed")
+            assertEquals(2, depth, "$label: the box is up")
+            assertNothingHeld(label)
+        }
+    }
+
+    /** From the medics to the box, by the places the buttons had on the track; Cancel works in both. */
+    @Test
+    fun Q_RACE_06_steeringTapsCutNeitherTheMedicsNorTheBox() {
+        for ((w, h) in phoneSizes) host(w, h) {
+            toTrack()
+            val places = buttonRects().mapValues { it.value.center }
+            finger(1, places.getValue(WHIP))
+            var n = 0
+            while (s.relativePointer) { assertTrue(n++ < 5000, "no fall"); ticks(1) }
+            finger(1, null)
+            tapSteering(places, "medics ${w}x$h") { s.outcome == null && depth == 1 }
+            tap(places.getValue(CANCEL))
+            assertEquals(2, depth, "Cancel cuts the medics")
+            tapSteering(places, "box ${w}x$h") { s.outcome == null && depth == 2 }
+            tap(places.getValue(CANCEL))
+            assertNotNull(s.outcome, "Cancel closes the box")
+        }
+    }
+
+    @Test
+    fun Q_RACE_06_steeringTapsDoNotCutTheParade() {
+        for ((w, h) in phoneSizes) host(w, h) {
+            toTrack()
+            val places = buttonRects().mapValues { it.value.center }
+            aboutToWin()
+            var n = 0
+            while (s.relativePointer) { assertTrue(n++ < 30, "no finish"); ticks(1) }
+            tapSteering(places, "box ${w}x$h") { s.outcome == null && depth == 2 }
+            tap(places.getValue(CANCEL))
+            tapSteering(places, "parade ${w}x$h") { s.outcome == null && depth == 1 }
+            tap(places.getValue(CANCEL))
+            assertNotNull(s.outcome, "Cancel cuts the parade")
+        }
+    }
+
+    @Test
+    fun Q_RACE_06_theNextRaceStartsWithCancelOnly() = host(races = 2) {
+        toTrack()
+        endTrack()
+        assertEquals(steering + CANCEL, touchButtons())
+        tap(button(CANCEL))
+        ticks(10)
+        assertEquals(InputContext.ChariotRace, s.machine.context)
+        assertEquals(setOf(CANCEL), touchButtons(), "the next chariot menu")
+        type('l', 'x')
+        assertEquals(setOf(CANCEL), touchButtons(), "the next preparation")
+        type('r', 'y')
+        assertFalse(s.relativePointer)
+        assertEquals(setOf(CANCEL), touchButtons(), "the next gallery")
+        type(' ')
+        var n = 0
+        while (!s.relativePointer) { assertTrue(n++ < 60, "no race"); ticks(1) }
+        assertEquals(steering + CANCEL, touchButtons())
     }
 
     /** At 640x360 the canvas's buttons lie over the picture; they must leave every menu item free. */
@@ -528,6 +621,13 @@ class RaceInputTest {
             ticks(2)
             type('l', 'x')
             save("prep")
+        }
+        host(640, 360, density = 2f) {
+            toTrack()
+            repeat(20) { frame() }
+            endTrack()
+            ticks(20)
+            save("box")
         }
     }
 }

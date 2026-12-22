@@ -71,8 +71,14 @@ class GameSession(
     /** On the race track (Q-RACE-06): the mouse and touch steer by their moves, and W/A/S/D steer. */
     internal val relativePointer: Boolean get() = relativePointerProvider()
 
-    /** [relativePointer] after the last tick, as Compose state for the touch buttons. */
-    var onTrack by mutableStateOf(false)
+    /** [relativePointer] after the last tick. */
+    private var wasRelative = false
+
+    /**
+     * From the start of the race track until the race context ends, the medics, result box and parade included. Compose
+     * state for the steering buttons: they must not move away from under a finger at the finish.
+     */
+    var trackStarted by mutableStateOf(false)
         private set
 
     /** [totalMillis]: integer frame time from any fixed origin; only deltas are used. */
@@ -94,14 +100,15 @@ class GameSession(
         val cur = machine.context
         val left = cur != lastContext && (lastContext == InputContext.SeaDuel || lastContext == InputContext.ChariotRace)
         val relative = relativePointer
-        val trackOver = onTrack && !relative
+        val trackOver = wasRelative && !relative
         if (trackOver) spentKeys += heldKeys.keys
         if (left || trackOver) {
             releaseHeld()
             machine.clearPendingPointerDelta()
         }
         lastContext = cur
-        onTrack = relative
+        wasRelative = relative
+        trackStarted = cur == InputContext.ChariotRace && (trackStarted || relative)
     }
 
     fun setPaused(reason: Pause, on: Boolean) {
@@ -134,7 +141,10 @@ class GameSession(
         } else {
             if (a.scan !in heldKeys) return
             heldKeys.remove(a.scan)
-            if (!isScanHeld(mapped.scan)) machine.post(mapped)
+            if (isScanHeld(mapped.scan)) return
+            // Between two keys the original's handler decides, and the sea duel is left as it was.
+            val buttons = if (machine.context == InputContext.ChariotRace) heldButtonPresses() else emptyList()
+            postRelease(mapped, machine.keyboard.keypadBits(mapped.scan), buttons)
         }
     }
 
@@ -157,15 +167,28 @@ class GameSession(
                 if (!heldDirections.remove(a.bits)) return
                 val scan = machine.keyboard.keypadScanFor(a.bits)
                 if (scan != null && isScanHeld(scan)) return
+                val keys = heldKeys.values.distinct().map { machine.keyboard.keypadBits(it) to GameAction.Key(it, 0, pressed = true) }
+                postRelease(a, a.bits, keys + heldButtonPresses())
+                return
             }
         }
         machine.post(a)
-        // A diagonal key's release clears both its bits, also one that another button or key still holds.
-        if (a is GameAction.Direction && !a.pressed) {
-            heldKeys.values.filter { machine.keyboard.keypadBits(it) and a.bits != 0 }.distinct()
-                .forEach { machine.post(GameAction.Key(it, 0, pressed = true)) }
-            heldDirections.filter { it and a.bits != 0 }.forEach { machine.post(GameAction.Direction(it, pressed = true)) }
-        }
+    }
+
+    /** `DS:00A2` bits to the press that sets them, for each touch direction still down. */
+    private fun heldButtonPresses(): List<Pair<Int, GameAction>> =
+        heldDirections.map { it to GameAction.Direction(it, pressed = true) }
+
+    /**
+     * Posts [release], which clears [bits] in `DS:00A2`, and presses again those of [stillHeld] that share a bit with it.
+     * In the race a release whose bits are all still held is left out: for the tick between the two a lash would be a whip.
+     */
+    private fun postRelease(release: GameAction, bits: Int, stillHeld: List<Pair<Int, GameAction>>) {
+        val sharing = stillHeld.filter { (held, _) -> held and bits != 0 }
+        val covered = sharing.fold(0) { all, (held, _) -> all or held }
+        if (machine.context == InputContext.ChariotRace && bits != 0 && covered and bits == bits) return
+        machine.post(release)
+        sharing.forEach { (_, press) -> machine.post(press) }
     }
 
     private fun isScanHeld(scan: Int): Boolean =

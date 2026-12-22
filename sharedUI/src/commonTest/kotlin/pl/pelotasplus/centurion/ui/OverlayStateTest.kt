@@ -1490,9 +1490,9 @@ class OverlayStateTest {
     fun Q_RACE_06_chariotTouchButtonsEmitDirectionAndCancel() {
         assertEquals("Chariot race", contextLabel(race))
         val actions = listOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT, CANCEL)
-        assertEquals(actions, overlayActions(race, touch = true, onTrack = true))
-        assertEquals(listOf(CANCEL), overlayActions(race, touch = true, onTrack = false))
-        for (onTrack in listOf(false, true)) assertEquals(emptyList(), overlayActions(race, touch = false, onTrack))
+        assertEquals(actions, overlayActions(race, touch = true, trackStarted = true))
+        assertEquals(listOf(CANCEL), overlayActions(race, touch = true, trackStarted = false))
+        for (trackStarted in listOf(false, true)) assertEquals(emptyList(), overlayActions(race, touch = false, trackStarted))
         assertEquals(listOf(2, 1, 4, 8, 10, 9, null), actions.map(::chariotRaceDirectionBits))
 
         val r = RaceSession()
@@ -1543,5 +1543,95 @@ class OverlayStateTest {
             r.ticks(1)
             assertEquals(0, r.held, "$key up")
         }
+    }
+
+    /** The reverse: a steering or whip key let go must leave the bits of a button still down, not even for one tick. */
+    @Test
+    fun Q_RACE_06_aKeyLetGoKeepsTheButtonHeld() {
+        val left = listOf(Key.DirectionLeft to '\u0000', Key.A to 'a', Key.NumPad4 to '4')
+        val right = listOf(Key.DirectionRight to '\u0000', Key.D to 'd', Key.NumPad6 to '6')
+        val up = listOf(Key.DirectionUp to '\u0000', Key.W to 'w', Key.NumPad8 to '8')
+        for ((bits, keys) in listOf(10 to left + up, 9 to right + up)) for ((key, ch) in keys) for (keyFirst in listOf(true, false)) {
+            val r = RaceSession()
+            r.relative = true
+            r.ticks(1)
+            if (keyFirst) r.key(key, ch, true)
+            r.s.post(GameAction.Direction(bits, pressed = true))
+            if (!keyFirst) r.key(key, ch, true)
+            r.ticks(2)
+            assertEquals(bits, r.held, "$key with $bits")
+            r.key(key, ch, false)
+            repeat(3) { r.ticks(1); assertEquals(bits, r.held, "$key up, tick $it: $bits is still down") }
+            r.s.post(GameAction.Direction(bits, pressed = false))
+            r.ticks(2)
+            assertEquals(0, r.held, "$key and $bits up")
+        }
+    }
+
+    /** A lash key let go over a held button of one of its bits. */
+    @Test
+    fun Q_RACE_06_aLashKeyLetGoKeepsTheButtonHeld() {
+        for ((key, ch, buttons) in listOf(Triple(Key.NumPad7, '7', listOf(2, 8)), Triple(Key.NumPad9, '9', listOf(1, 8)))) for (bits in buttons) {
+            val r = RaceSession()
+            r.relative = true
+            r.ticks(1)
+            r.s.post(GameAction.Direction(bits, pressed = true))
+            r.key(key, ch, true)
+            r.ticks(2)
+            r.key(key, ch, false)
+            r.ticks(2)
+            assertEquals(bits, r.held, "$key up, $bits is still down")
+            r.s.post(GameAction.Direction(bits, pressed = false))
+            r.ticks(2)
+            assertEquals(0, r.held, "$key and $bits up")
+        }
+    }
+
+    /** Two buttons: the lash stays a lash on every tick. */
+    @Test
+    fun Q_RACE_06_aSteeringButtonLetGoKeepsTheLashButtonHeld() {
+        for ((lash, others) in listOf(10 to listOf(2, 8), 9 to listOf(1, 8))) for (bits in others) {
+            val r = RaceSession()
+            r.relative = true
+            r.ticks(1)
+            r.s.post(GameAction.Direction(bits, pressed = true))
+            r.s.post(GameAction.Direction(lash, pressed = true))
+            r.ticks(2)
+            r.s.post(GameAction.Direction(bits, pressed = false))
+            repeat(3) { r.ticks(1); assertEquals(lash, r.held, "$bits up, tick $it: $lash is still down") }
+            r.s.post(GameAction.Direction(lash, pressed = false))
+            r.ticks(2)
+            assertEquals(0, r.held)
+        }
+    }
+
+    /** Between two keys the original's own handler decides (`017f:0400`): the lash turns into a whip. */
+    @Test
+    fun Q_RACE_06_twoKeysStayAsTheOriginalHasThem() {
+        val r = RaceSession()
+        r.relative = true
+        r.ticks(1)
+        r.key(Key.NumPad7, '7', true)
+        r.key(Key.DirectionLeft, '\u0000', true)
+        r.ticks(2)
+        r.key(Key.DirectionLeft, '\u0000', false)
+        r.ticks(2)
+        assertEquals(8, r.held)
+    }
+
+    /** The sea duel keeps its behaviour: the key's release clears the shared bit, the button's presses the key again. */
+    @Test
+    fun seaDuelSharedBitsAreLeftAsTheyWere() {
+        fun held(vararg actions: (GameSession) -> Unit): List<Int> {
+            val s = TestSessions.session(TestSessions::keypadDs)
+            s.machine.context = InputContext.SeaDuel
+            var now = 0L
+            s.onFrame(0)
+            return actions.flatMap { a -> a(s); List(2) { now += 14; s.onFrame(now); s.machine.ds.u8(0xA2) } }
+        }
+        fun key(down: Boolean) = { s: GameSession -> s.hostKey(GameAction.Key(ScanCodes.KP7_HOME, 0, down)) }
+        fun left(down: Boolean) = { s: GameSession -> s.post(GameAction.Direction(2, down)) }
+        assertEquals(listOf(2, 2, 10, 10, 0, 0), held(left(true), key(true), key(false)))
+        assertEquals(listOf(10, 10, 10, 10, 8, 10), held(key(true), left(true), left(false)))
     }
 }
