@@ -56,7 +56,7 @@ interface StrategicAssets {
     /** MRACE stored block [name] (CBM or packed LZW, case-insensitive). */
     fun mrace(name: String): ByteArray = error("no MRACE")
 
-    /** MRACE block [name] unpacked (`*HDR.LZW`, `*DAT.LZW`, `CN9?.LZW`). */
+    /** MRACE block [name] unpacked (`*HDR.LZW`, `*DAT.LZW`, `CN3?.LZW`). */
     fun mraceBlock(name: String): ByteArray = BlockCodec.decodePacked(mrace(name))
 
     /** `163B`: MRACE sprite set `<prefix>HDR.LZW` + `<prefix>DAT.LZW`. */

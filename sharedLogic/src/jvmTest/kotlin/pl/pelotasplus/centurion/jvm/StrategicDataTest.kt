@@ -164,6 +164,24 @@ class StrategicDataTest {
     }
 
     /**
+     * `ov4:BDC3` loads MRACE/RACEEST.CBM into slot 3; the gallery copies it to (0, 130) (`017f:8790`), so its last
+     * pixel (319, 69) is (319, 199) of slice17 gallery-vga.bin: 54 for 44 (chani "THE PICTURE CACHE").
+     */
+    @Test
+    fun Q_GFX_01_raceEstLastPixel() {
+        val dir = TestData.dataDirOrSkip() ?: return
+        val ready = ready(dir)
+        val ds = ovlDs(ready)
+        val raceEst = PictureCache(ds, PaletteTables.fromDs(ds), GameAssets.strategic(ready)).apply { ensure(3) }.raceEst
+        assertEquals(320, raceEst.width)
+        assertEquals(70, raceEst.height)
+        assertEquals(54, raceEst.pixels[69 * 320 + 319].toInt() and 0xFF)
+        val re = TestData.reDirOrSkip() ?: return
+        val vga = File(re, "captures/slice17/panels/gallery-vga.bin").readBytes()
+        assertEquals(54, vga[199 * 320 + 319].toInt() and 0xFF)
+    }
+
+    /**
      * docs/quirks.md Q-MAP-01: the 27 seeds at DS:3C52 (listing "THE OUTLINE", read from OVL0.OVL) filled in
      * order with colour 9 on MAP.CBM; max ring use 8 (500-point ring).
      */

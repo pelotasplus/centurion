@@ -110,6 +110,34 @@ class RacePrimitivesTest {
         assertEquals(0x0F, g.ds.u16(0x9AFA))
     }
 
+    /**
+     * `323b` compares the word `[bp+4]` with -1, so a caller's `-1` and `0xFFFF` both skip the fill.
+     * Origin (3, 4) separates x from y and coordinates from 0; nothing outside the box changes.
+     */
+    @Test
+    fun insetBoxAwayFromOriginTreatsMinusOneAsNoFill() {
+        val box = listOf(
+            "FFFFFFFFFF",
+            "8FFFFFFFF8",
+            "8855555588",
+            "8855555588",
+            "8855555588",
+            "8855555588",
+            "8000000008",
+            "0000000000",
+        ).map { r -> r.map { it.digitToInt(16) } }
+        for (noFill in listOf(-1, 0xFFFF)) {
+            val g = gfx()
+            g.display.screen.clear(5)
+            g.insetBox(3, 4, 12, 11, noFill)
+            for (y in 0 until 200) for (x in 0 until 320) {
+                val want = if (x in 3..12 && y in 4..11) box[y - 4][x - 3] else 5
+                assertEquals(want, g.display.screen.get(x, y), "fill=$noFill ($x, $y)")
+            }
+            assertEquals(0x0F, g.ds.u16(0x9AFA))
+        }
+    }
+
     /** `32a4` (bottom 0) runs BEFORE `32c0` (top 0x0F): on a 1-row box, top 0x0F wins over bottom 0. */
     @Test
     fun insetBoxTopOverwritesBottomOnSingleRow() {
@@ -363,6 +391,8 @@ class RacePrimitivesTest {
         assertEquals(0, ds.u16(0x0254))
         assertEquals(0xFFFF, ds.u16(0x026C))
         assertEquals(1, src.mraceRequests.size)
+        // Slot 0 was evicted: reading it without ensure(0) must fail, not hand out the stale picture.
+        assertFailsWith<IllegalStateException> { cache.map }
 
         // Returning to map: DS:0254 == 0 triggers ensure(0); cached mapPic reused (mapReads stays 1).
         cache.ensure(0)
@@ -370,6 +400,7 @@ class RacePrimitivesTest {
         assertEquals(0, ds.u16(0x026C))
         assertEquals(1, src.mapReads)
         assertContentEquals(listOf(t[4], t[t[4] and 15]), cache.map.pixels.map { it.toInt() and 0xFF })
+        assertFailsWith<IllegalStateException> { cache.raceEst }
 
         // Re-entering race: DS:026C == 0 triggers ensure(3); cached raceEstPic reused (mraceRequests stays 1).
         cache.ensure(3)
@@ -377,6 +408,7 @@ class RacePrimitivesTest {
         assertEquals(0xFFFF, ds.u16(0x026C))
         assertEquals(1, src.mraceRequests.size)
         assertContentEquals(listOf(t[8], t[t[8] and 15]), cache.raceEst.pixels.map { it.toInt() and 0xFF })
+        assertFailsWith<IllegalStateException> { cache.map }
     }
 
     /** Full `redrawMap` after `ensure(3)` re-ensures slot 0 (`DS:0254 = 0xFFFF`, `DS:026C = 0`) and draws the map. */
@@ -396,6 +428,7 @@ class RacePrimitivesTest {
         m.pictures.ensure(3)
         assertEquals(0, ds.u16(0x0254))
         assertEquals(0xFFFF, ds.u16(0x026C))
+        val raceEstFirst = m.pictures.raceEst.pixels[0].toInt() and 0xFF
 
         var done = false
         m.start {
@@ -408,7 +441,7 @@ class RacePrimitivesTest {
         assertEquals(0, ds.u16(0x026C))
         assertEquals(1, src.mapReads)
         assertEquals(m.pictures.map.pixels[0].toInt() and 0xFF, m.display.screen.get(0, 0))
-        assertNotEquals(m.pictures.raceEst.pixels[0].toInt() and 0xFF, m.display.screen.get(0, 0))
+        assertNotEquals(raceEstFirst, m.display.screen.get(0, 0))
     }
 
     /** `13B8..13C2` early return keeps existing handles untouched; `13CE..13D3` EGA (`DS:9B26 == 4`) does not clear other slots. */

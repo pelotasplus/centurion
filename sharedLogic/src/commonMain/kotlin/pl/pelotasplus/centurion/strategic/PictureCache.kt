@@ -14,19 +14,19 @@ class PictureCache(private val ds: DsImage, private val tables: PaletteTables, p
     private var mapPic: Picture? = null
     private var raceEstPic: Picture? = null
 
-    /** Slot 0's expanded picture, after [ensure]. */
-    val map: Picture get() = mapPic ?: error("picture cache slot 0 not loaded")
+    /** Slot 0's expanded picture; throws while its handle is 0 (never loaded, or evicted since the last [ensure]). */
+    val map: Picture get() = mapPic?.takeIf { loaded(0) } ?: error("picture cache slot 0 not loaded")
 
-    /** Slot 3's expanded picture (`MRACE/RACEEST.CBM`), after [ensure]. */
-    val raceEst: Picture get() = raceEstPic ?: error("picture cache slot 3 not loaded")
+    /** Slot 3's expanded picture (`MRACE/RACEEST.CBM`); throws while its handle is 0, like [map]. */
+    val raceEst: Picture get() = raceEstPic?.takeIf { loaded(3) } ?: error("picture cache slot 3 not loaded")
 
     fun loaded(slot: Int): Boolean = ds.u16(handle(slot)) != 0
 
     /**
      * `017f:13A8`: load on first use; when already loaded (`DS:0254 + 8*slot != 0`), returns early leaving
      * handles untouched (`13B8..13C2`). When loading an unloaded slot on VGA (`DS:9B26 != 4`, `13CE..13EE`),
-     * zeroes every other slot handle `k != slot` in `0..4` and writes `0xFFFF` to `DS:0254 + 8*slot`,
-     * keeping decoded Kotlin [Picture] references cached for re-ensure.
+     * zeroes every other slot handle `k != slot` in `0..4` and writes `0xFFFF` to `DS:0254 + 8*slot`.
+     * An evicted slot's getter throws until its next [ensure], which reuses the privately kept decoded [Picture].
      */
     fun ensure(slot: Int) {
         when (slot) {
