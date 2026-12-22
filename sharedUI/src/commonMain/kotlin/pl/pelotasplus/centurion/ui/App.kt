@@ -8,8 +8,11 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -246,29 +249,41 @@ internal fun BoxScope.ShellChrome(
             Button(onToggleSettings) { Text("Settings", maxLines = 1, softWrap = false) }
         }
     }
-    // When touch controls are shown at the bottom, move Help/Debug/Settings to TopEnd so they never overlap.
-    // Desktop without touch controls keeps the original BottomEnd layout unchanged.
-    Column(
-        Modifier.align(if (touchControls) Alignment.TopEnd else Alignment.BottomEnd).padding(8.dp),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (touchControls) {
-            shellBar()
-            panels()
-        } else {
+    if (!showTextEntry && !touchControls) {
+        Column(
+            Modifier.align(Alignment.BottomEnd).padding(8.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             panels()
             shellBar()
         }
-    }
-    if (showTextEntry || touchControls) {
+    } else {
+        // Help/Debug/Settings stay at BottomEnd. Touch controls (+ text entry) sit centred directly above that row,
+        // while open panels sit at BottomEnd above the same row and draw on top of the touch controls.
         Column(
-            Modifier.align(Alignment.BottomCenter).padding(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            Modifier.align(Alignment.BottomEnd).fillMaxWidth().padding(8.dp),
+            horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (showTextEntry) textEntry()
-            TouchControls(context, touchControls, post, onTypeAnswer = onTypeAnswer, touchPress)
+            Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                Column(
+                    Modifier.align(Alignment.BottomCenter),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (showTextEntry) textEntry()
+                    TouchControls(context, touchControls, post, onTypeAnswer = onTypeAnswer, touchPress)
+                }
+                Column(
+                    Modifier.align(Alignment.BottomEnd).verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    panels()
+                }
+            }
+            shellBar()
         }
     }
 }
@@ -321,7 +336,7 @@ private fun Modifier.gamePointer(session: GameSession, buttons: PointerButtons, 
     }
 
 @Composable
-private fun SettingsPanel(state: ShellState) {
+internal fun SettingsPanel(state: ShellState) {
     val hasShipped = remember(state) { state.hasShippedSaves() }
     Surface(Modifier.widthIn(max = 320.dp), tonalElevation = 4.dp, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -340,7 +355,7 @@ private fun SettingsPanel(state: ShellState) {
 }
 
 @Composable
-private fun Panel(title: String, body: String) {
+internal fun Panel(title: String, body: String) {
     Surface(Modifier.widthIn(max = 320.dp), tonalElevation = 4.dp, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
