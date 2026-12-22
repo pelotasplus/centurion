@@ -1067,7 +1067,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: deterministic-default
 - Rationale: exactly 4 ticks a pass, so the crowd cools 220 ticks after timer 1 last started: on the 55th pass after the start of the bout or a cooling, on the 54th after the pass of a hit or block. A hit or block on the pass where a cooling is due comes first, so there is no cooling
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: planned in Plan 4d Tasks 5, 8 (`ArenaSimTest.Q_ARENA_08_theCrowdCoolsOnThe55thPass`, `ArenaSimTest.Q_ARENA_08_theCrowdCoolsOnThe54thPassAfterAHit`, `ArenaShowTest.Q_ARENA_08_fourTicksAPass`)
+- Tests: `ArenaSimTest.Q_ARENA_08_theCrowdCoolsOnThe55thPass`, `ArenaSimTest.Q_ARENA_08_theCrowdCoolsOnThe54thPassAfterAHit`; planned in Plan 4d Task 8 (`ArenaShowTest.Q_ARENA_08_fourTicksAPass`)
 - Status: decided
 
 ### Q-ARENA-09 Fixed `ov3` oddities
@@ -1078,7 +1078,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: original gameplay, deterministic
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: `ArenaBuyTest.Q_ARENA_09_escapeDoesNothingOnTheCards`, `ArenaBuyTest.Q_ARENA_09_aRightClickTakesACard`; planned in Plan 4d Tasks 5, 8 (`ArenaSimTest.Q_ARENA_09_anIdlePlayerIsLeftAlone`, `ArenaShowTest.backingOutKeepsTheTurn`)
+- Tests: `ArenaBuyTest.Q_ARENA_09_escapeDoesNothingOnTheCards`, `ArenaBuyTest.Q_ARENA_09_aRightClickTakesACard`, `ArenaSimTest.Q_ARENA_09_anIdlePlayerIsLeftAlone`; planned in Plan 4d Task 8 (`ArenaShowTest.backingOutKeepsTheTurn`)
 - Status: decided
 
 ### Q-ARENA-10 Load failures and the non-VGA bar colour

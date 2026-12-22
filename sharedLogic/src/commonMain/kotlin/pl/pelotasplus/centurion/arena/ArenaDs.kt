@@ -87,6 +87,15 @@ internal const val ARENA_O_TABLES = 0x7FEC
 internal const val ARENA_P_DEAD = 0x7ED0
 internal const val ARENA_O_DEAD = 0x7ED2
 
+// OVL0 tables of the bout.
+
+/** O's states near P (u8 ×10 each) for personality 1 (`ov3:BD0A`) and for 2 and 3 (`BD21`). */
+internal const val ARENA_AI_1 = 0x7FF6
+internal const val ARENA_AI_2_3 = 0x8000
+
+/** Songs by [ARENA_MOOD] (u8 ×3; `ov3:BBBA`). */
+internal const val ARENA_SONGS = 0x800A
+
 // OVL0 tables and texts of the pictures.
 
 /** Background of the cards: 16 lines {u16 colour, u8 y, pad} (`ov3:B69A`), then 14 sprites {s16 x, s16 y, u8 frame, pad} (`B6BD`). */
