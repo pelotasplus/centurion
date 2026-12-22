@@ -870,6 +870,111 @@ This file is the source of truth for tests and debug behaviour.
 - Tests: `SeaDuelTest.Q_NAVAL_10_heldButtonDoesNotSkipIntroAndFreshClickDoes`, `SeaDuelTest.Q_NAVAL_10_noButtonHeldAddsZeroTicks`
 - Status: decided
 
+## Chariot race & victory parade (Plan 4c)
+
+7-tick frame cadence summary (measured vs chosen):
+- **Race frame loop (`ov4:D0C2`, `ov4:D0C7..D14B`):** *Measured* across all 13 DOS recordings (`15,156` frame records / `15,143` adjacent intervals in `log.jsonl`): out of `15,059` consecutive (`df == 1`) intervals, `15,051` (`99.95%`) have `dt == 7` (`4` at `8`, `1` at `9`, `2` at `10`, `1` at `14` from emulator host jitter), plus `84` missed-head intervals (`85` missed heads: `82 × df=2/dt=14`, `1 × df=2/dt=15`, `1 × df=3/dt=21`). Fixed in listing at `ov4:D12B..D131` (`elapsed0() < 7`) and `ov4:D0BE..D0C2` (`0x12` = 18-tick start wait). *Chosen:* exact `7` virtual PIT ticks per race frame (`nextTick()` until `elapsed0() >= 7`), exact `18`-tick start wait, and `0`-tick asset loads (`Q-BOOT-08`); deterministic scene tests enforce 0-tick tolerance so 6-tick or 8-tick rates fail immediately.
+- **Gallery, parade, and medics (`ov4:BEAF..BEB5`, `BF09..BF0F`, `C0E6..C0EC`, `C1A6..C1AC`, `D87C..D882`, `D929..D92F`, `D9D4..D9DA`):** Fixed in listing at `7` PIT ticks/frame (`elapsed0() >= 7`); see `Q-GALLERY-01`, `Q-GALLERY-03`, and `Q-GALLERY-04` below for measured cut frames vs chosen live cadence.
+
+### Q-RACE-01 Contact-table overflow & rect-5 spill
+- Subsystem: chariot race / contact detection (`ov4:D5E1..D735`)
+- Proof: `ov4:D5E9..D602` zeroes `DS:C344..C34F` (6 rects × 2 bytes, `[bx+di-3CBCh]`); outer loop `k = 0..5` (`[bp-0Ah] = 2*k`, advanced by `2` at `ov4:D71D`) and inner loop `j = 0..3` (`[bp-4] = n`, init `0` at `ov4:D69B`) write `0x10|j` (horse hit) at `ov4:D6D2..D6E2` (`mov [bx+di-3CBCh], al` at `ov4:D6DE`, `inc word ptr [bp-4]` at `ov4:D6E2`) and `0x20|j` (chariot hit) at `ov4:D6FA..D70A` (`mov [bx+di-3CBCh], al` at `ov4:D706`, `inc word ptr [bp-4]` at `ov4:D70A`) with NO cap at 2 (`DS:C344 + 2k + n`). On rect 5 (`C34E`), `n >= 2` spills up to 6 bytes into `DS:C350` (`LEAD`), `DS:C351` (unused pad), and `DS:C352..C353` (`MED` sprite-sheet pointer). In DOS, `[DS:C352]` is both dereferenced during `runMedics` (`ov4:D83F..D9B4` → garbage descriptors) and unconditionally freed on every race exit via `ov4:D14E`/`C33B`/`C712` → `ov4:BCF4..BCF8` → `017f:19A0` → `017f:86A0` → `017f:868C` (`INT 21h AH=49h` freeing `[ptr+0x0C]`) + `017f:74B7` (near-heap `free(ptr)`), corrupting DOS memory
+- Observed: Proven live in `captures/slice19/race4` (record 500 `DS:C34C = 0x22`, record 879 `DS:C34C = 0x12`: rect 3 overflow writes into rect 4). Modelled on `frame0.bin`: rect 0 spills into `DS:C346..C347` (rect 1); rect 5 spills into `DS:C350..C353` (`LEAD` and `MED` pointer; live rect-5 capture requested in owner capture C-50). The port stores decoded `MED` `List<Picture>` in Kotlin memory and never dereferences or frees `DS:C352..C353`, so faithful DS writes are crash-free and deterministic
+- Test vector: (1) Live `captures/slice19/race4`: record 500 `C34C == 0x22`, record 879 `C34C == 0x12`. (2) Synthetic rect-0 spill (2 overlapping chariots `j = 1, 2` hitting horses & chariot): `DS:C344..C347 == [0x11, 0x21, 0x12, 0x22]` (overwrites rect 1; separates unbounded `n` from capped `n < 2`). (3) Synthetic rect-5 spill (3 overlapping chariots `j = 1, 2, 3`): `DS:C34E..C353 == [0x11, 0x21, 0x12, 0x22, 0x13, 0x23]`, setting `LEAD (C350) = 0x12` and mutating `C352..C353` without crashing `runMedics` or exit cleanup
+- Decision: faithful
+- Rationale: keeps exact DS contact-table spill parity (including `slice19/race4` and `LEAD` spill) while storing decoded `MED` sprites in Kotlin memory so spilling `DS:C352..C353` never crashes
+- Owner discussion: 2026-12-22, Recommend value adopted
+- Tests: planned in Plan 4c Tasks 6–7 (`RaceSimTest.Q_RACE_01_*`, `RaceReplayTest`)
+- Status: decided
+
+### Q-RACE-02 Wreck speed check, horse-lash mis-indexing, and empty-rect bump
+- Subsystem: chariot race / wreck, lash & bump (`ov4:B72C..B731`, `ov4:B914..B96F`, `ov4:B977..B9C6`)
+- Proof: (a) `ov4:B725..B731`: when `WRK[i] < 24` (`0x18`), executes `cmp byte ptr [0C2FEh], 46h; jbe 0B739h` — testing player's `SPD` (`DS:C2FE`, unsigned byte `<= 70`) for every wrecked chariot `i` instead of `SPD[i]`. (b) `ov4:B914..B96F`: when picked contact byte `al` has bit `0x10` (horses) and not `0x20` (chariot), computes `18 * al` using unmasked `al = 0x10|j`, adding `rand(10)` (u8 mod 256, floored unsigned to `0x14` at `ov4:B93A..B940`) to `DS:C2C8 + 18*(0x10|j) = DS:C3E8 + 18j`, writing `FRAMES` (`DS:C322`) to `DS:C324 + 2*(0x10|j) = DS:C344 + 2j` (contact table!), calling `hitHorses(al & 0xF, 1)` (`ov4:D590`), and comparing unmasked `al == 3` (`ov4:B963`, never sets `F_SPD` at `DS:C32E`). (c) `ov4:B977..B9C6`: `bump(i, k)` does NOT return on empty rect (`pick == 0`), falling through at `ov4:B9AF..B9C0` to `ram(i, 0, 0)` (`ov4:B9C9`) against chariot 0's horses
+- Observed: (a) Wrecked AI chariots accelerate/brake based on player speed. (b) Proven live in `captures/slice58/lash` (`8` horse lashes, `DS:C3FA: 0 -> 40`, `0` diffs on `DS:C3E8..C42F`). (c) Proven live in `captures/slice7/race2` (`bump` on empty rect rolls 2 `rand(100)` against chariot 0)
+- Test vector: (1) Wreck: `i = 0, WRK[0] = 5, SPD[0] = 20, SPD[3] = 80 (> 70)` → `SPD[0]` decreases (brakes); `SPD[0] = 90, SPD[3] = 60 (<= 70)` → `SPD[0]` increases; `SPD[3] = 0x80` (`u8 = 128 > 70`) → brakes (separates unsigned `jbe` from signed `jle`). (2) Lash: `pick = 0x11` (chariot 1 horses), `FRAMES = 123`, `C3FA = 0` → `C3FA = max(0x14, (old + rand(10)) & 0xFF)`, `C346 == 123`, chariot 1 `SPD (C2DA)` unchanged, chariot 1 `H` decrements by `1`; `old = 0xFE` with `rand(10) = 5` → wraps u8 to `3` → floors unsigned to `0x14`; `pick = 0x13` leaves `F_SPD (C32E) == 0`. (3) Bump: empty rect `k = 1`, chariot `i = 1` (`TYPE = 2`, ram chance 50) → consumes exactly 2 `rand(100)` draws and damages chariot 0's horses when `< 50`
+- Decision: faithful
+- Rationale: original gameplay, RNG stream parity, and exact replay match across `slice58/lash` and `slice7/race2`
+- Owner discussion: 2026-12-22, Recommend value adopted
+- Tests: planned in Plan 4c Tasks 6–7 (`RaceSimTest.Q_RACE_02_*`, `RaceReplayTest`)
+- Status: decided
+
+### Q-RACE-03 Uninitialised stack local `[bp-12h]` = `DS:CBAA` in AI
+- Subsystem: chariot race / AI leader distance (`ov4:DABA`, `ov4:D3C2`)
+- Proof: `ov4:DACA..DADA` computes maximum leader distance `(s8(LAP) + 1) * 368 + prevPos` across chariots `0..3` (`cmp ax, [bp-12h]; jbe 0DADDh; mov [bp-12h], ax` at `ov4:DAD5..DADC`), starting from uninitialised local `[bp-12h]` (`DS:CBAA`, since `SS == DS`, `SP == 0xCBC0` at `ov4:D0CA` → `BP == 0xCBBC`). On frames `>= 1`, `ov4:D3C2(-1)` (`panel`, called at `ov4:D141` with `BP == 0xCBBA`) writes deterministic stack words at `0xCBAA`: `D400`→`D453`→`call 979Ch` (`STATE[3] != 5`) leaves return address `0xD499`; `D49A`/`D4EC`→`call 7E74` (`STATE[3] != 5 && (F_HORSE != 0 || F_CDMG != 0)`) overwrites it with `D3C2`'s saved `BP = 0xCBBA`; `D392`→`call 8E62` (`F_LAPS != 0`, runs even when `STATE[3] == 5`) overwrites it with `D392`'s saved `BP = 0xCBB6`. Only when `STATE[3] == 5 && F_LAPS == 0` does `D3C2` never touch `0xCBAA`, leaving whatever an interrupt (e.g. PIT ISR `017f:0000` pushing `DS = 0x0FE2`) wrote there
+- Observed: **Capture-proven stack values:** `captures/slice7/probe/cbaa.jsonl` (`1,200` hits across frames `0..301`) directly proves frame 0 `[0, 0xDC, 0xDC, 0xDC]` (`DADA` writes `0xDC` after chariot 0) and frames `1..301` = `0xD499` (`1,180` hits), `0xCBBA` (`12` hits), `0xCBB6` (`4` hits) — all `>= 52,150 > 47,471` (max possible `s8 LAP = 127` distance). `captures/slice19/race5` proves that when `STATE[3] == 5 && F_LAPS == 0`, any value `>= 0x0197` (including PIT ISR's `DS = 0x0FE2`) replays all 233 frames with 0 diffs while `0x0196` diverges at frame 209 (the exact `0x0FE2` word when player is down is inferred from the PIT ISR / `Q-TURN-06`, not dumped directly at `CBAA`). **Test seam only:** `downStackWord` (default `0x0FE2`) is strictly a test seam for threshold sensitivity (`0x0197` vs `0x0196`) and reproducing alternate interrupt stack words; live play always uses the deterministic default `0x0FE2`
+- Test vector: (1) `cbaa.jsonl` model: frame 0 `DS:CBAA = 0` → hits `[0, 0xDC, 0xDC, 0xDC]`; after `panel(-1)`: when `STATE[3] != 5`, `D400` leaves `0xD499`, overwritten by `0xCBBA` if `F_HORSE != 0 || F_CDMG != 0`; overwritten by `0xCBB6` if `F_LAPS != 0` (even when `STATE[3] == 5`); else (`STATE[3] == 5 && F_LAPS == 0`) `downStackWord` (`0x0FE2` default). (2) `race-cruise`: `slice14/race3/frame0.bin` with `LAP = 0, prevPos = 0x40`, opp 0 `TOP = 0x6E, SPD = 0x78`: `DS:CBAA = 0` fires AI cruise (`ORDER = 9, HOLD_N = 0x19`); `SPD = 0x77` or `CBAA = 0xFFFF` does not. (3) `slice19/race5` test seam: `downStackWord = 0x0197` → 233 frames, 0 diffs; `0x0196` → diverges at frame 209
+- Decision: deterministic-default
+- Rationale: original reads stack leftovers; port uses `0` at frame 0, then the exact `ov4:D3C2` stack word (`0xD499`/`0xCBBA`/`0xCBB6`), or `0x0FE2` when `STATE[3] == 5 && F_LAPS == 0` (matching `tools/race.py`), with optional test seam `downStackWord` only for testing interrupt-word sensitivity
+- Owner discussion: 2026-12-22, Recommend value adopted
+- Tests: planned in Plan 4c Tasks 6–7 (`RaceSimTest.Q_RACE_03_*`, `RaceReplayTest`)
+- Status: decided
+
+### Q-RACE-04 Deterministic `ov4` prep, sort, race, input, and animation oddities
+- Subsystem: chariot race & parade (`ov4:CA4D..CA58`, `CB59..CB97`, `B30C..B325`/`B3EB..B454`, `C7F8..C84F`/`C5A9..C5B7`, `CFE4..D079`, `BD64..BD81`, `BFB4..BFC6`/`C019..C01C`, `CB00..CB1C`)
+- Proof: (1) `ov4:CA4D..CA58`: equal unsigned `FIN` and equal unsigned `ACC` calls `rand(1)`, which always returns `0` (`((a xor b) * 1) >>> 16 == 0`), advancing RNG by 1 and always swapping. (2) `ov4:CB59..CB97`: adds `DS:8966[place]` (`+8/+4/0/-2`) to `DS:8BA6`, then `ov4:CB61..CB84` adjusts by difficulty (`0: -3`, `1: +3`, `2: +6`, `3: 0`), and `ov4:CB85..CB97` clamps signed `75..95` (`0x4B..0x5F`). (3) `ov4:B30C..B325` + `ov4:B3EB..B454`: opponents finishing lap 3 set `STATE = 7` and `FIN = FRAMES` while keeping `ACT != 0` and can roll laps 4–6; if `running == 1` (`ACT != 0 && STATE != 3`) and player `STATE !in (5, 0xB)`, ends race setting `OVER = 0xFFFF` and `FIN[3] = FRAMES + 1`. (4) `ov4:C7F8..C84F`, `ov4:C5A9..C5B7`: Physician (`0x1E`) and Gods (`0x32`) check `treasury < cost` BEFORE `DS:AAB6/AAB8 != 0` once-check; Prepare Exit (`C5A9`→`C443`→`C70F`) does NOT refund chariot or skulduggery. (5) `ov4:CFE4..D079`: with `DS:00BA == 0` and non-zero ASCII key `[bp-3]`, `ov4:CFEF` skips clearing `DS:8A9E`; keyboard Up checks `STATE == 0` (`ov4:D009`) while mouse buttons (`DS:00B2`) ignore `STATE`; `DS:00A2` bit `8` beats `4/2/1` and `8+1` beats `8+2`; without `8`, `2` beats `1`; `DS:8A9E` `2 -> 9` beats `1 -> 0xA` beats `8 -> 8` (`4` unmapped). (6) `ov4:BD64..BD81`: `inc byte ptr [si+0Eh]` (`tick++` at `BD64`), `cmp [si+0Eh], tpf; ja 0BD82h` (`BD6A..BD6D`), skipping frame advance only if `tick > tpf`, so `tpf = 1` and `tpf = 2` both reset `tick = 0` and advance `frame` every frame. (7) `ov4:BFB4..BFC6` / `C019..C01C`: `BF6A(1)` rolls 10 `rand(3)` calls (`i = 0..9`) then overwrites `body[9] = 0`. (8) `ov4:CB00..CB1C`: 1st place adds `(odds + 1) * bet` to `treasury` (16-bit `add`) and signed `s16((odds + 1) * bet)` (`imul; cwd`) to `DS:C096` (`CAREER_BETS`)
+- Observed: All 8 verified directly in `centurion-listing.txt`; (1) proven by `race-tie` (live tie requested in owner capture C-50), (2) by `captures/slice55`..`slice62`, (3) by `race6/7` and `slice59/61/62`, (4) by `captures/slice19/race4` (`physician,physician`), (5–8) by listing + `captures/slice69` / `captures/slice7/race2`
+- Test vector: (1) Equal `FIN=100, ACC=500` → 3 swaps, order `[1,0,2,3]`, RNG `00C8/00CA -> F729/7CED`; distinct `500/700/600` → 0 swaps. (2) `DS:8BA6` from `80` across diffs `0..3` & places `0..3` including signed clamp `75..95`. (3) `running == 1` player `STATE = 0` → `OVER = 0xFFFF, FIN[3] = FRAMES + 1`; `STATE = 5` does not end. (4) Physician with `treasury = 20, AAB6 = 0xFFFF` shows `"You don't have enough Talents"`, not `"You can only do that once"`; Prepare Exit keeps deducted chariot/skulduggery. (5) `DS:00BA == 0` + `'x'` preserves `DS:8A9E`; `STATE = 1` ignores `00A2 = 8` whip but accepts `B2 = 3` whip; `00A2 = 0x0B` → `3`, `00A2 = 0x03` → `2`. (6) `tpf = 2, tk = 0` → `tk = 0, cf = 1` in 1 step. (7) `BF6A(1)` advances RNG 10 times with `body[9] == 0`. (8) `bet = 20, odds = 3` → `treasury += 80, BETS += 80`; `bet = 10000, odds = 4` (`50000` signed `-15536`) → `BETS` adds `-15536` (separates `imul; cwd` from u32 multiply)
+- Decision: faithful
+- Rationale: all deterministic in-DS logic; preserves exact original gameplay, RNG stream parity, and career writeback across every capture
+- Owner discussion: 2026-12-22, Recommend value adopted
+- Tests: planned in Plan 4c Tasks 4–7 (`GalleryParadeTest`, `RacePrepTest`, `RaceSimTest.Q_RACE_04_*`, `RaceReplayTest`)
+- Status: decided
+
+### Q-RACE-05 Asset load failures and non-VGA fallback paths
+- Subsystem: chariot race & gallery / asset loading & video mode (`ov4:BC15`, `ov4:BDA4`, `ov4:C300`, `ov4:C5E7..C5EC`, `ov4:D11E`, `ov4:D133`, `ov4:DA34`, `ov4:DE9E..DEB8`)
+- Proof: `ov4:BC15` returns `0` if `RACE` (`DS:C2BC`) or `LAPS` (`DS:C306`) fails (ignoring `MED == 0` at `DS:C352`); `ov4:BDA4` sets `DS:C364 = 0` on load failure so `ov4:BE10`/`BF6A` no-op; `ov4:C300` cleans up via `BCF4`/`C2C2` on load failure; `DS:9B26 != 2` uses EGA/CGA colours (`ov4:C5E7..C5EC`, `DA34`) and dust blitter mode-table jump (`ov4:DE9E..DEB8`), and Tandy (`DS:9B26 == 6`) runs double-panel `D3C2(0)` + `6887` (`ov4:D11E`, `D133`)
+- Observed: Depends on floppy I/O and DOS heap; non-VGA EGA/CGA/Tandy paths are out of scope per `design.md` Decision 8
+- Test vector: n/a (validated `MRACE` archive loads never fail; VGA `DS:9B26 == 2` paths always used)
+- Decision: deterministic-default
+- Rationale: validated `MRACE` loads and allocations never fail; VGA `DS:9B26 == 2` is always used, matching `Q-MAP-04`, `Q-PANEL-03`, `Q-LAND-06`, and `Q-NAVAL-09`
+- Owner discussion: 2026-12-22, Recommend value adopted
+- Tests: none (no failure path modelled)
+- Status: decided
+
+### Q-RACE-06 Relative mouse steering and touch canvas drag on modern hosts without OS cursor warp
+- Subsystem: chariot race / input (`ov4:C6CB..C6D3`, `ov4:CECC` / `ov4:CEFA..CFE3`, modern input layer)
+- Proof: `ov4:C6CB..C6D3` centers DOS mouse at `(160, 100)`; `ov4:CEFA..CFE3` clears `DS:8A9E = 0` at `ov4:CF01`, polls `0644` at `ov4:CF06`, computes `dx = DS:8A9A - DS:00B6` and `dy = DS:8A9C - DS:00B8` at `ov4:CF09..CF15`, and calls `mouse.setPosition(160, 100)` (`ov4:CF3F`) whenever `B6 !in 20..300 || B8 !in 20..180`. Compose hosts cannot warp or lock the OS cursor (`Q-INPUT-01`), so feeding absolute coordinates after a `CF3F` recenter reverses steering (`160 - 301 = -141` → steers RIGHT when user moved LEFT) and stalls at `x = 319`
+- Observed: Without relative delta translation, mouse steering reverses direction after crossing `x > 300` or `x < 20`, and touch drags fire Lash Left (`PointerButton(1)`). **Known limit (Desktop & Web):** Desktop and Web have no pointer lock (`Q-INPUT-01`), so mouse-only steering stops once the pointer reaches the window or screen edge (~5 s of continuous same-direction steering from center because `ov4:CF01` clears `DS:8A9E` every frame), until the mouse is moved back/repositioned (`CanvasMapping.toGameFloat` maximizes runway across pillarbox bars and `PointerEventType.Exit` resets `PointerDeltaTracker` to avoid re-entry jump spikes). Keyboard steering (`A`/`D`/arrows) is unaffected and unbounded, and Android/iOS touch drags naturally re-anchor on each stroke
+- Test vector: (1) Push mouse right past `300` (`CF3F` recenters `B6 = 160, 8A9A = 160`), then nudge host mouse `-4` px left → `PointerDelta(-4, 0)` → `B6 = 156, dx = +4 > 2` → `8A9E |= 2` → steers LEFT (`ORDER = 9`, NOT `0x0A`). (2) Touch drag left/right/down while `relativePointer == true` emits `PointerDelta` with zero `PointerButton` events (no accidental Lash Left). (3) Synchronous `wasRelative` transition in `gamePointer`, `PointerMoves.clear()`, Mouse `PointerEventType.Exit`, focus loss, pause, touch release, or leaving `relativePointer`/`ChariotRace` clears `PointerDeltaTracker` and releases all held keys/buttons/directions
+- Decision: deterministic-default
+- Rationale: keep `ov4:CECC` 100% faithful in DS while routing relative host motion via `GameAction.PointerDelta` + `PointerDeltaTracker` ONLY while `machine.relativePointer == true` (live race loop `ov4:D0B5..D14E`), giving smooth desktop mouse steering (subject to the no-pointer-lock edge limit) and buttonless touch canvas dragging with zero prep-menu interference
+- Owner discussion: 2026-12-22, Recommend value adopted
+- Tests: planned in Plan 4c Tasks 2b, 6, 9–11 (`GameMachineTest`, `RaceSimTest.Q_RACE_06_*`, `PointerDeltaTrackerTest`, `RaceEndToEndTest`)
+- Status: decided
+
+### Q-GALLERY-01 Gallery entrance & pawing wait
+- Subsystem: chariot race / gallery (`ov4:BE10..BF69`, host timing)
+- Proof: `ov4:BE1C` sets `x = 331` (`0x14B`); `ov4:BE72` calls `waitRelease` (`35DB`); gallop (`ov4:BE77..BED1`) steps `x -= 6` up to 46 frames (`x <= 56` at `ov4:BE9E..BEA2`), breaking on frame 46 at `ov4:BEA2` BEFORE the 7-tick wait (`ov4:BEAF..BEB5`, `elapsed0() < 7`) and `presentBack` (`ov4:BEB7`), giving 45 waits = 315 ticks; any key or click in frames 1..45 sets `cut = 0xFFFF` and skips pawing. Pawing (`ov4:BEDD..BF4A`) waits 7 PIT ticks/frame (`ov4:BF09..BF0F`) and calls `rand(25)` (`ov4:BF14..BF18`) once per frame until key or click; exits via `waitRelease` if `B2 != 0` (`ov4:BF62`)
+- Observed: **Measured** across the 12 `prep` captures: `paw` ran `0..1310` frames (`slice61/62`: 0; `slice55/58`: 14; `race4`: 16; `race6/7`: 67; `race2`: 68; `race1`: 372; `slice60`: 1310) and gallop cut ran at frame 2 (`slice59`) and frame 45 (`race5`) depending on host click timing. Frame interval is fixed in code at `7` PIT ticks (`ov4:BEAF..BEB5`, `BF09..BF0F`)
+- Test vector: **Chosen:** exact 7-tick/frame gallop & pawing waits (`0`-tick asset load; replay harness accepts `pawFrames` / `gallopCutFrame`). Wrong-rate detection: full gallop + 5 pawing frames then click → asserts exact `315 + 35 = 350` ticks (tolerance `0`), exact 5 `rand(25)` RNG steps, and exact `DS:8418 = (b0 + 51) % 5` (a 6-tick `300t` or 8-tick `400t` rate fails immediately)
+- Decision: deterministic-default
+- Rationale: exact 7-tick/frame live cadence (`0`-tick asset load, cf. `Q-BOOT-08`) with deterministic replay cut-frame injection
+- Owner discussion: 2026-12-22, Recommend value adopted
+- Tests: planned in Plan 4c Tasks 4, 11 (`GalleryParadeTest.Q_GALLERY_01_*`, `RaceEndToEndTest`)
+- Status: decided
+
+### Q-GALLERY-03 Race win parade & strategic victory parade wait
+- Subsystem: chariot race & victory / parade (`ov4:BF6A..C23A`, host timing)
+- Proof: `ov4:C04F` calls `waitRelease` (`35DB`); Phase 1 (`ov4:C055..C10E`) runs 7 PIT ticks/frame (`ov4:C0E6..C0EC`, `elapsed0() < 7`) until `x[p] <= 56` (`ov4:C108..C10C`: `99` frames = `693` ticks for `mode 0`, `189` frames = `1323` ticks for `mode 1` — unlike gallery gallop, final frame waits & presents; key/click sets `cut = 0xFFFF` and skips Phase 2 completely). Phase 2 (`ov4:C121..C213`) runs up to `76` frames (`n = 1..76`, `532` ticks, `cmp byte ptr [bp-2], 4Bh; jg` at `ov4:C207..C20B`) at 7 ticks/frame (`ov4:C1A6..C1AC`), drawing `rand(15)` while `k <= 4` (`ov4:C1B7..C1D0`, `n = 1..34`, 34 draws per `DS:8412..841A = [0, 1, 32, 33, 34, 0, brazier_lo, 0, 76]`), exiting on key/click or `n > 75`. Exit (`ov4:C216..C225`): `mode 0` stops song `2` (`5D20` + `5E1A(2)`); `mode 1` skips `stopSong()` so song `0` continues into End Credits
+- Observed: **Measured** live: `captures/slice14/race3` cut `mode 0` Phase 2 at frame `18` (`--parade 18`); `captures/slice69` cut `mode 1` Phase 1 at frame `12` (key: `x 1186->1114, DS:8418 0->2`, 0 Phase-2 draws, `song == 0`) and frame `15` (mouse: `x 1186->1096, DS:8418 0->0`, 0 Phase-2 draws, `song == 0`). Frame interval is fixed in code at `7` PIT ticks (`ov4:C0E6..C0EC`, `C1A6..C1AC`)
+- Test vector: **Chosen:** exact 7-tick/frame Phase 1 & Phase 2 waits (`0`-tick asset load; replay harness accepts `paradeCutFrame`). Wrong-rate detection: `mode 0` uncut = exact `693 + 532 = 1225` ticks (34 `rand(15)` draws, song `2` stopped), `mode 1` uncut = exact `1323 + 532 = 1855` ticks (10 `rand(3)` + 34 `rand(15)` draws, `DS:3EEE == 0` still playing), and `slice69` Phase 1 cuts at `12*7 = 84` / `15*7 = 105` ticks (tolerance `0`; 6-tick or 8-tick rates fail immediately)
+- Decision: deterministic-default
+- Rationale: exact 7-tick/frame live cadence (`0`-tick asset load) with faithful `mode 1` music-exit continuation and deterministic replay cut-frame injection
+- Owner discussion: 2026-12-22, Recommend value adopted
+- Tests: planned in Plan 4c Tasks 4, 11 (`GalleryParadeTest.Q_GALLERY_03_*`, `RaceEndToEndTest`)
+- Status: decided
+
+### Q-GALLERY-04 Medics stretcher cutscene wait
+- Subsystem: chariot race / medics (`ov4:D738..DA59`, host timing)
+- Proof: Stops song `3` (`ov4:D745`), rolls `rand(2)` (`ov4:D748..D780`: `!= 0` (`1`) → seq 0, `28` load frames, `bp-0C=0, bp-20=0`; `== 0` → seq 1, `26` load frames, `bp-0C=0xFFFF, bp-20=0x19`), flushes keyboard (`ov4:D80A`), and runs 3 phases at 7 PIT ticks/frame (`ov4:D87C..D882`, `D929..D92F`, `D9D4..D9DA`, `elapsed0() >= 7`), polling `03AA == 0x1B` (Esc ONLY — mouse clicks and non-Esc keys do NOT skip): Phase 1 `cy = player.VY + 0x1D`, `n = (0xAA - cy) / 2 + 15` (`35` for `VY = 100`; Esc at `ov4:D875..D8A9` breaks BEFORE wait/copy and skips Phases 2 & 3); Phase 2 `28`/`26` frames (Esc at `ov4:D922..D952` breaks BEFORE wait/copy and skips Phase 3); Phase 3 while `x < 319 && y > 21` (`ov4:D970..D97D`; Esc at `ov4:D9CA..D9F4` breaks AFTER wait/copy); then `ov4:DA2E` clears view & draws standing dust, `ov4:D9FF..DA24` restores clips from `DS:83DC`, and `ov4:DA25` flushes keyboard
+- Observed: **Measured** in `captures/slice7/race1` and `captures/slice19/race5` (triggered on player wreck `WRK >= 24 && !OTHERS`) and `slice17`/`slice18` panel captures (`medics`, `medics22`, `race-runin`, `race-leave`). Frame interval is fixed in code at `7` PIT ticks (`ov4:D87C..D882`, `D929..D92F`, `D9D4..D9DA`)
+- Test vector: **Chosen:** exact 7-tick/frame 3-phase waits + faithful Esc-only cut (`0`-tick overhead). Wrong-rate detection: (1) Space and mouse clicks do NOT cut Phases 1–3; (2) from `VY = 100`, `seq = 0` (`rand(2) = 1`), uncut elapsed ticks == exact `(35 + 28 + phase3Frames) * 7` (tolerance `0`); (3) Esc on Phase 1 frame 3 cuts BEFORE wait at exact `21` ticks (`3 * 7`, skipping Phases 2 & 3) and still restores clips `DS:83DC` (6-tick or 8-tick rates fail immediately)
+- Decision: deterministic-default
+- Rationale: exact 7-tick/frame live cadence (`0`-tick overhead) with faithful Esc-only cut timing and clip restoration
+- Owner discussion: 2026-12-22, Recommend value adopted
+- Tests: planned in Plan 4c Tasks 9, 11 (`ChariotRaceTest.Q_GALLERY_04_*`, `RaceEndToEndTest`)
+- Status: decided
+
 ## Pending
 
 Stubs from design candidates. No decision yet; complete the entry with the owner before the subsystem is implemented.
@@ -882,34 +987,6 @@ Stubs from design candidates. No decision yet; complete the entry with the owner
 
 #### Q-ARENA-02 Cat/status edge cases
 - Subsystem: arena / gladiators
-- Status: pending (Plan 4)
-
-#### Q-RACE-01 Contact-table overflow / rect-5 spill
-- Subsystem: chariot race
-- Status: pending (Plan 4)
-
-#### Q-RACE-02 Wreck/lash
-- Subsystem: chariot race
-- Status: pending (Plan 4)
-
-#### Q-RACE-03 Race `DS:CBAA`
-- Subsystem: chariot race
-- Note: uninitialised state; candidate `deterministic-default` (Python oracle value)
-- Status: pending (Plan 4)
-
-#### Q-GALLERY-01 Pawing wait
-- Subsystem: race gallery (ov4:BF14)
-- Note: host timing; candidate `deterministic-default`
-- Status: pending (Plan 4)
-
-#### Q-GALLERY-03 Parade wait
-- Subsystem: gallery
-- Note: host timing; candidate `deterministic-default`
-- Status: pending (Plan 4)
-
-#### Q-GALLERY-04 Medics wait
-- Subsystem: gallery
-- Note: host timing; candidate `deterministic-default`
 - Status: pending (Plan 4)
 
 ### Plan 5 (audio)

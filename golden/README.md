@@ -264,3 +264,54 @@ text-, and unit-level only, and the tests say so:
 - C-43: Raw 320×200 shots + DS of mid-flight fire-pot (`BOMBS[0..31]` / splash `51..57`), mid-flight arrow volley (`BOMBS[32..47]`), and HUD oar-speed strings (`"STOPPED"`, `"CRUISING SPEED"`, `"ATTACK SPEED"`, `"RAMMING SPEED"`).
 - C-44: Live both-sunk duel where both flagships have the same ship kind (`C37A == C37B`, e.g. both Triremes), capturing DS + raw 320×200 sinking frame (`ov5:D6DD..D6E3`, live confirmation of `Q-NAVAL-06`).
 - C-45: Live sea duel with a 0-ship Marauding Fleet (`Q-FLEET-03`) or 0-ship Roman fleet entering `ov5:B12A`, plus live `017f:3B77` / `017f:20F2` zero-ship boarding/storm (live confirmation of `Q-NAVAL-03` and `Q-NAVAL-05`).
+
+## Chariot race & victory parade (Plan 4c)
+
+Tests: `RaceGoldenProvenanceTest`, `RaceGoldenTest`, and `RaceEndToEndTest`. Run with `CENTURION_DATA_DIR=<game dir>`; DS
+cross-checks, byte-identity checks, and paired VGA index dump comparisons also need `CENTURION_RE_DIR=<RE repo>`. All 16 PNGs
+are byte-for-byte copies of verified 320×200 captures in the read-only RE repo (verified byte-identical with `cmp`, never
+re-encoded): 3 are 8-bit sRGB RGBA (`ct=6`) with `alpha=255` everywhere (`13-race-anyway-raw.png`, `03-race-cards-raw.png`,
+`04-race-card-player-raw.png`) and 13 are 8-bit sRGB RGB (`ct=2`) CMAP-rendered `*-vga.png` paired with 64,000-byte `*-vga.bin`
+VGA index dumps (`0/64,000` pixel diffs against their paired `*-vga.bin` through `CENT/CMAP.BIN`).
+
+| golden | source | stop / seed | compared through |
+|---|---|---|---|
+| `race-anyway` | raw shot `captures/slice16/screens/13-race-anyway-raw.png` (copied byte for byte, 320×200 RGBA `ct=6`, alpha 255); DS `slice16/panels/race-anyway.bin` | Prepare menu (`DS:88F8`, lit item 0) + `"Race Anyway?"` `yesNo(87BA)` + pointer `(155, 92)` (`proofs.py` checks 4,371-px box `(113,76)-(205,122)`; full `64,000/64,000` px) | DAC |
+| `race-frame` | CMAP-rendered `captures/slice16/screens/14-race-vga.png` (copied byte for byte, 320×200 RGB `ct=2`); paired `slice16/panels/race-vga.bin` + `race-{before,after}.bin` | Live race frame (`64,000/64,000` VGA indices) | DAC / VGA idx |
+| `race-cards` | raw shot `captures/slice17/screens/03-race-cards-raw.png` (copied byte for byte, 320×200 RGBA `ct=6`, alpha 255); DS `slice17/panels/race-cards.bin` | Opponent race cards (`64,000/64,000` px) | DAC |
+| `race-card-player` | raw shot `captures/slice17/screens/04-race-card-player-raw.png` (copied byte for byte, 320×200 RGBA `ct=6`, alpha 255); DS `slice17/panels/race-card-player.bin` | Player race card (captured before `messageBox(3E02)`, `64,000/64,000` px) | DAC |
+| `race-gallery` | CMAP-rendered `captures/slice17/screens/05-gallery-vga.png` (copied byte for byte, 320×200 RGB `ct=2`); paired `slice17/panels/gallery-vga.bin` + `gallery.bin` | Gallery pawing frame (`bp=CB96`, `64,000/64,000` VGA indices) | DAC / VGA idx |
+| `race-wreck` | CMAP-rendered `captures/slice17/screens/10-race-wreck-vga.png` (copied byte for byte, 320×200 RGB `ct=2`); paired `slice17/panels/race-wreck-vga.bin` + `race-wreck{-before,}.bin` | Player wreck frame (`64,000/64,000` VGA indices) | DAC / VGA idx |
+| `race-medics` | CMAP-rendered `captures/slice17/screens/11-medics-vga.png` (copied byte for byte, 320×200 RGB `ct=2`); paired `slice17/panels/medics-vga.bin` + `medics.bin` | Medics seq 0 Phase 2 frame 0 (`bp=CB9E si=0 ptr=8B3A`, `35,200/35,200` view indices) | DAC / VGA idx |
+| `race-medics-22` | CMAP-rendered `captures/slice17/screens/12-medics-22-vga.png` (copied byte for byte, 320×200 RGB `ct=2`); paired `slice17/panels/medics22-vga.bin` + `medics22.bin` | Medics seq 0 Phase 2 frame 16 (`bp=CB9E si=16 ptr=8B66`, `35,200/35,200` view indices) | DAC / VGA idx |
+| `race-finish` | CMAP-rendered `captures/slice17/screens/15-race-finish-vga.png` (copied byte for byte, 320×200 RGB `ct=2`); paired `slice17/panels/race-finish-vga.bin` + `race-finish{-before,}.bin` | Race finish frame (`64,000/64,000` VGA indices) | DAC / VGA idx |
+| `race-parade-1` | CMAP-rendered `captures/slice17/screens/16-parade1-vga.png` (copied byte for byte, 320×200 RGB `ct=2`); paired `slice17/panels/race3-parade1-vga.bin` + `race3-parade1.bin` | Race win parade Phase 1 (`bp=CB9C phase=1`, `64,000/64,000` VGA indices) | DAC / VGA idx |
+| `race-parade-2` | CMAP-rendered `captures/slice17/screens/17-parade2-vga.png` (copied byte for byte, 320×200 RGB `ct=2`); paired `slice17/panels/race3-parade2-vga.bin` + `race3-parade2.bin` | Race win parade Phase 2 (`bp=CB9C phase=2`, `64,000/64,000` VGA indices) | DAC / VGA idx |
+| `race-gallery-gallop` | CMAP-rendered `captures/slice18/screens/04-gallery-gallop-vga.png` (copied byte for byte, 320×200 RGB `ct=2`); paired `slice18/panels/race-gallop-vga.bin` + `race-gallop.bin` | Gallery entrance gallop frame (`bp=CB96 --gallop`, `64,000/64,000` VGA indices) | DAC / VGA idx |
+| `race-medics-runin` | CMAP-rendered `captures/slice18/screens/05-medics-runin-vga.png` (copied byte for byte, 320×200 RGB `ct=2`); paired `slice18/panels/race-runin-vga.bin` + `race-runin.bin` | Medics seq 0 Phase 1 run-in (`bp=CB9E si=4 --run-in`, `35,200/35,200` view indices) | DAC / VGA idx |
+| `race-medics-leave` | CMAP-rendered `captures/slice18/screens/06-medics-leave-vga.png` (copied byte for byte, 320×200 RGB `ct=2`); paired `slice18/panels/race-leave-vga.bin` + `race-leave.bin` | Medics seq 0 Phase 3 leave (`bp=CB9E si=3 --leave`, `35,200/35,200` view indices) | DAC / VGA idx |
+| `victory-parade-1` | CMAP-rendered `captures/slice18/screens/07-victory-parade1-vga.png` (copied byte for byte, 320×200 RGB `ct=2`); paired `slice18/panels/victory-parade1-vga.bin` + `victory-parade1.bin` | Strategic victory parade Phase 1 (`bp=CBCE phase=1`, `64,000/64,000` VGA indices) | DAC / VGA idx |
+| `victory-parade-2` | CMAP-rendered `captures/slice18/screens/08-victory-parade2-vga.png` (copied byte for byte, 320×200 RGB `ct=2`); paired `slice18/panels/victory-parade2-vga.bin` + `victory-parade2.bin` | Strategic victory parade Phase 2 (`bp=CBCE phase=2`, `64,000/64,000` VGA indices) | DAC / VGA idx |
+
+Excluded non-raw captures (NOT copied into `golden/`):
+- `captures/slice69/screens/01-key-phase1.png` and `captures/slice69/screens/02-mouse-phase1.png` are **320×240 stretched** (not raw 320×200 VGA frames) and are therefore excluded from `golden/`; `slice69`'s DS/RNG/frame-count state is verified in replay/unit tests instead.
+
+Uncaptured 4c screens (no raw 320×200 capture exists in the RE repo; verified via DS, text, and unit/end-to-end assertions until captured in Owner Captures `C-46..C-51`):
+- Prepare menu (`How Shall We Prepare?`, `DS:88F8`) unobstructed by `"Race Anyway?"`
+- Betting menu (`What Will You Bet?`, `DS:890A`) with `"Your Bet: N Talents\nOdds: K to 1"` & `017f:44E5(AABC)` available-talents box
+- Skulduggery menu (`What Skulduggery?`, `DS:891C`) and its Bribe / Physician / Gods / Once / Too-Poor message boxes
+- Exit confirmation (`"Are You Sure\nYou Don't Want To Race?"`, `DS:8814`) and Chariot unaffordable box (`"You don't have enough Talents"`, `DS:880A`)
+- Race result message boxes (`You Win The Race!`, `A Creditable Second`, `A Poor Showing`, `Utter, Ignominious Failure`, `You Failed To Finish`)
+- Medics sequence 1 (`rand(2) == 0`, `DS:8B20`/`8B72`, 26 frames)
+- Raw 320×200 Victory Parade Phase 1 cut frames (`slice69/screens/01-key-phase1.png` and `02-mouse-phase1.png` are 320×240 stretched)
+- `--args k` (no-mouse, `DS:00BA == 0`) race prep menus and boxes
+
+Provenance gap (owner captures C-46..C-51, not yet archived in the RE repo). Until they are, the assertions they unblock are DS-,
+text-, and unit-level only, and the tests say so:
+
+- C-46: Raw 320×200 RGBA shots + DS of unobstructed `How Shall We Prepare?` (`DS:88F8`), `What Will You Bet?` (`DS:890A`, with non-zero bet & `44E5(AABC)` available talents), and `What Skulduggery?` (`DS:891C`) + Bribe/Physician/Gods/Once boxes.
+- C-47: Raw 320×200 RGBA shots + DS of race result boxes (`ov4:CAC2`/`CBA0`: 1st, 2nd, 3rd, 4th, and `"You Failed To Finish"`).
+- C-48: Raw 320×200 RGBA shot + VGA dump + DS of Medics sequence 1 (`rand(2) == 0`, `DS:8B20`/`8B72`, frames 17..25 where seq 1 diverges from seq 0).
+- C-49: Live race recording (`tools/racelog.py`) steered actively with DOS mouse movement & mouse buttons (crossing `x > 300` / `x < 20` edge recenter `ov4:CF3F` and pressing Left/Right/Both buttons while `STATE != 0`).
+- C-50: Live race recording exercising `Q-RACE-01` rect-5 spill into `DS:C350..C353` (`LEAD` / `MED` ptr) and a live equal-`ACC` result tie (`ov4:CA52` `rand(1)`).
+- C-51: Raw 320×200 shots + DS of `--args k` (no-mouse, `DS:00BA == 0`) race prep menus (`5901` sprite #1 marks) and raw 320×200 Victory Parade Phase 1 cut frames.
