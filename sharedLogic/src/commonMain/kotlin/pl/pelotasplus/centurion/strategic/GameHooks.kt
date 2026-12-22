@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.strategic
 
+import pl.pelotasplus.centurion.arena.gladiatorShow as runGladiatorShow
 import pl.pelotasplus.centurion.battle.landBattle as runLandBattle
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.naval.seaDuel as runSeaDuel
@@ -34,6 +35,8 @@ open class GameHooks : StrategicHooks {
     override suspend fun GameScheduler.parade(m: GameMachine) = victoryParade(m)
 
     override suspend fun GameScheduler.race(m: GameMachine) = runChariotRace(m)
+
+    override suspend fun GameScheduler.gladiatorShow(m: GameMachine) = runGladiatorShow(m)
 
     override suspend fun GameScheduler.parley(m: GameMachine, p: Int, legion: Int) =
         with(Parley(m, p, legion, this@GameHooks)) { talk() }

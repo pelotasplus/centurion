@@ -127,6 +127,17 @@ internal const val MAN_LEVEL_NAMES = 0x7C6E
 internal const val CAT_LEVEL_NAMES = 0x7C76
 internal const val PRICE_TEXT = 0x7C7E
 
+// The show around the bout.
+
+/** Box texts: empty over the versus screen (`ov3:B294`) and at the end (`B342`), and "Thumbs Up or Down?" (`BFFB`). */
+internal const val VERSUS_BOX_TEXT = 0x7BC6
+internal const val END_BOX_TEXT = 0x7BC7
+internal const val THUMBS_TEXT = 0x800E
+
+/** The two thumbs, a rect each (s16 ×4; `ov3:C02A`, `C042`): (79,20)-(156,81) and (157,20)-(234,81). */
+internal const val THUMB_UP_RECT = 0x7EC0
+internal const val THUMB_DOWN_RECT = 0x7EC8
+
 /** Where the arena's floor goes (s16 x, y: 0, 126; `ov3:B2C2`, `C1B2`). */
 internal const val ARENA_BTM_POS = 0x7BC8
 

@@ -109,5 +109,5 @@ private suspend fun GameScheduler.dateClick(m: GameMachine, hooks: StrategicHook
 }
 
 /** `017f:8238`: signed, inclusive. */
-private fun inRect(ds: DsImage, at: Int, x: Int, y: Int) =
+internal fun inRect(ds: DsImage, at: Int, x: Int, y: Int) =
     x >= ds.s16(at) && y >= ds.s16(at + 2) && x <= ds.s16(at + 4) && y <= ds.s16(at + 6)

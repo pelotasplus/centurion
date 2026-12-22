@@ -37,6 +37,7 @@ import pl.pelotasplus.centurion.strategic.strcpy
 import pl.pelotasplus.centurion.text.FontLoader
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 
 /** [ArenaRenderer]: what the goldens of [ArenaGoldenTest] leave open, worked out from the listing on made-up pictures. */
@@ -85,6 +86,21 @@ class ArenaRendererTest {
 
     private fun Framebuffer.inked(colour: Int) =
         pixels.indices.filter { pixels[it] == colour.toByte() }.map { it % 320 to it / 320 }
+
+    /** The original never draws a fallen man: `B8BF` and `B9E0` end the bout first. Nothing is drawn, not even the floor. */
+    @Test
+    fun aFallenManCannotBeDrawn() {
+        for (fallen in listOf(ARENA_P, ARENA_O)) {
+            val s = scene()
+            for (f in listOf(ARENA_P, ARENA_O)) {
+                s.ds.setFighterTable(f, 0x2000) // the entry of FFh is sprite 0 here
+                s.ds.setFighterState(f, if (f == fallen) 0xFF else 0)
+            }
+            assertFailsWith<IllegalStateException> { ArenaRenderer.drawFighters(s.gfx, s.a, s.f) }
+            assertEquals(0, s.back.pixels.count { it != 0.toByte() })
+            assertSame(s.screen, s.gfx.display.target)
+        }
+    }
 
     // ------------------------------------------------------------------ bars
 

@@ -76,10 +76,12 @@ object ArenaRenderer {
 
     /**
      * `ov3:C1A4`: a frame of the bout, the player's man on top, unless the opponent is in his dead state. State FFh,
-     * fallen, has no picture: the bout ends before it is drawn (`B8BF`, `B9E0`), the vote puts the dead state back.
+     * fallen, has no picture and is refused, as its table entry would only sometimes be out of range: the bout ends before
+     * it is drawn (`B8BF`, `B9E0`), the walk and the vote put the dead state back.
      */
     fun drawFighters(gfx: Gfx, a: ShowAssets, f: FighterSprites) {
         val ds = gfx.ds
+        for (fighter in intArrayOf(ARENA_P, ARENA_O)) check(ds.fighterState(fighter) != FALLEN) { "a fallen man has no picture" }
         fun draw(fighter: Int, set: List<Picture>) {
             val sprite = ds.u8(ds.fighterTable(fighter) + 4 * ds.fighterState(fighter) + 2)
             gfx.sprite(set[sprite], ds.fighterX(fighter), ds.fighterY(fighter))

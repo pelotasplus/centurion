@@ -1022,7 +1022,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: fixed
 - Rationale: the test of `DS:00B2` shows that a click was meant to work, and touch has no keys. The port polls each tick, after it has waited for the menu click to be let go
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: planned in Plan 4d Task 8 (`ArenaShowTest.Q_ARENA_04_theTitleLasts432TicksOrUntilAClick`, `ArenaShowTest.Q_ARENA_04_theMenuClickIsNotATitleClick`)
+- Tests: `ArenaShowTest.Q_ARENA_04_theTitleLasts432TicksOrUntilAClick`, `ArenaShowTest.Q_ARENA_04_theMenuClickIsNotATitleClick`
 - Status: decided
 
 ### Q-ARENA-05 Fewer than six free men: a card without a man
@@ -1041,10 +1041,11 @@ This file is the source of truth for tests and debug behaviour.
 - Proof: when the box "Thumbs Up or Down?" (`DS:800E`, `ov3:BFFB..BFFF`) has closed, the loop reads the held byte `DS:00A2`: 8 is up (`C050`), 4 is down (`C05E`). In the bout 8 is the high guard and 4 the low guard (jump table `B91C`)
 - Observed: a guard still held as the box closes votes at once and can kill the player's own man. Not seen live (owner capture C-56)
 - Test vector: (1) Down held from the last pass, through the box and 100 ticks more → no vote; let go, pressed again → down. (2) Down pressed while the box stands and still held when it closes → no vote either
+- Differs from DOS: as at the end of the race (`Q-RACE-06`), when the bout or the vote ends (`GameMachine.live` goes off) the mouse buttons are let go, and queued button and key presses and the typed-ahead keys are dropped, so none of them closes the box that follows. A press meant for the box but queued for that very tick is dropped too. Queued releases stay, and a direction first pressed after that tick reaches `DS:00A2`; the rule above covers it at the vote
 - Decision: fixed
 - Rationale: a vote must be meant. A direction held when the box closes is dead until it is let go. Let go means clear for two ticks running, because a release that shares bits with another held key clears `DS:00A2` for one tick
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: planned in Plan 4d Tasks 8, 9b (`ArenaShowTest.Q_ARENA_06_aHeldGuardDoesNotVote`, `ArenaShowTest.Q_ARENA_06_aSharedBitComingBackDoesNotVote`, `ArenaInputTest.Q_ARENA_06_aGuardButtonHeldOverTheEndDoesNotVote`)
+- Tests: `ArenaShowTest.Q_ARENA_06_aHeldGuardDoesNotVote`, `ArenaShowTest.Q_ARENA_06_aSharedBitComingBackDoesNotVote`, `ArenaShowTest.aPressQueuedAsTheBoutEndsIsDropped`, `ArenaInputTest.theMachinesOwnLiveTakesTheKeysFromTheBoutToTheVote`; planned in Plan 4d Task 9b (`ArenaInputTest.Q_ARENA_06_aGuardButtonHeldOverTheEndDoesNotVote`)
 - Status: decided
 
 ### Q-ARENA-07 A press between two orders is lost
@@ -1056,7 +1057,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: deterministic-default
 - Rationale: never drop a tap (`Q-INPUT-04`); most touch taps would do nothing at level 0
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: planned in Plan 4d Tasks 8, 9b (`ArenaShowTest.Q_ARENA_07_aShortPressCountsAtTheNextOrder`, `ArenaShowTest.Q_ARENA_07_aHeldKeyIsAsInDos`, `ArenaShowTest.Q_ARENA_07_aTapDuringAHoldCounts`, `ArenaShowTest.Q_ARENA_07_aSharedBitComingBackIsNoPress`, `ArenaInputTest.aTapOnShortWhileAdvanceIsHeldAttacks`)
+- Tests: `ArenaShowTest.Q_ARENA_07_aShortPressCountsAtTheNextOrder`, `ArenaShowTest.Q_ARENA_07_aHeldKeyIsAsInDos`, `ArenaShowTest.Q_ARENA_07_aTapDuringAHoldCounts`, `ArenaShowTest.Q_ARENA_07_aSharedBitComingBackIsNoPress`; planned in Plan 4d Task 9b (`ArenaInputTest.aTapOnShortWhileAdvanceIsHeldAttacks`)
 - Status: decided
 
 ### Q-ARENA-08 Length of a pass and of the crowd's cooling
@@ -1067,7 +1068,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: deterministic-default
 - Rationale: exactly 4 ticks a pass, so the crowd cools 220 ticks after timer 1 last started: on the 55th pass after the start of the bout or a cooling, on the 54th after the pass of a hit or block. A hit or block on the pass where a cooling is due comes first, so there is no cooling
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: `ArenaSimTest.Q_ARENA_08_theCrowdCoolsOnThe55thPass`, `ArenaSimTest.Q_ARENA_08_theCrowdCoolsOnThe54thPassAfterAHit`; planned in Plan 4d Task 8 (`ArenaShowTest.Q_ARENA_08_fourTicksAPass`)
+- Tests: `ArenaSimTest.Q_ARENA_08_theCrowdCoolsOnThe55thPass`, `ArenaSimTest.Q_ARENA_08_theCrowdCoolsOnThe54thPassAfterAHit`, `ArenaShowTest.Q_ARENA_08_fourTicksAPass`
 - Status: decided
 
 ### Q-ARENA-09 Fixed `ov3` oddities
@@ -1078,7 +1079,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: original gameplay, deterministic
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: `ArenaBuyTest.Q_ARENA_09_escapeDoesNothingOnTheCards`, `ArenaBuyTest.Q_ARENA_09_aRightClickTakesACard`, `ArenaSimTest.Q_ARENA_09_anIdlePlayerIsLeftAlone`; planned in Plan 4d Task 8 (`ArenaShowTest.backingOutKeepsTheTurn`)
+- Tests: `ArenaBuyTest.Q_ARENA_09_escapeDoesNothingOnTheCards`, `ArenaBuyTest.Q_ARENA_09_aRightClickTakesACard`, `ArenaSimTest.Q_ARENA_09_anIdlePlayerIsLeftAlone`, `ArenaShowTest.backingOutKeepsTheTurn`
 - Status: decided
 
 ### Q-ARENA-10 Load failures and the non-VGA bar colour

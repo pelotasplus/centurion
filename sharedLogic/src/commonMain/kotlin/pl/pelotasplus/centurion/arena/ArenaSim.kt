@@ -32,7 +32,7 @@ private const val HIGH_GUARD = 6
 private const val HIGH_GUARD_2 = 7
 private const val FALL = 9
 private const val CAT_FALL = 4
-private const val FALLEN = 0xFF
+internal const val FALLEN = 0xFF
 
 // Flags of an animation entry.
 private const val ATTACK = 6

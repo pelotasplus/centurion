@@ -110,7 +110,7 @@ fun GameMachine.mouseKey(): Int {
     return al
 }
 
-private fun pollAndMove(m: GameMachine) {
+internal fun pollAndMove(m: GameMachine) {
     m.mouse.poll()
     m.cursor.move(m.ds.s16(MouseDriver.POS_X), m.ds.s16(MouseDriver.POS_Y))
 }
