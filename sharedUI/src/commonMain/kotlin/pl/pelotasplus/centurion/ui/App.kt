@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,6 +49,7 @@ import pl.pelotasplus.centurion.archive.ArchiveFormatException
 import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
+import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.state.SaveStorage
 
@@ -196,35 +198,78 @@ private fun Shell(
             Modifier.fillMaxSize().pointerHoverIcon(pointerIcon).gamePointer(session, buttons, touch),
             frameVersion = frame,
         )
-        Column(
-            Modifier.align(Alignment.BottomEnd).padding(8.dp),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (GameSession.Pause.UserPaused in session.pauses) Panel("Paused", "Press Pause to continue.")
-            if (state.helpOpen) KeyboardHelpOverlay(context)
-            if (state.debugOpen) {
-                Panel(
-                    "Debug",
-                    "tick $frame\ncontext $context" + if (machine.debugModified) "\ndebug-modified" else "",
-                )
-            }
-            if (state.settingsOpen) SettingsPanel(state)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(state::toggleHelp) { Text("Help") }
-                Button(state::toggleDebug) { Text("Debug") }
-                Button(state::toggleSettings) { Text("Settings") }
-            }
+        ShellChrome(
+            context = context,
+            touchControls = state.touchControls,
+            showTextEntry = showTextEntry,
+            touchPress = touch,
+            post = session::post,
+            onTypeAnswer = { textFocus.requestFocus() },
+            onToggleHelp = state::toggleHelp,
+            onToggleDebug = state::toggleDebug,
+            onToggleSettings = state::toggleSettings,
+            panels = {
+                if (GameSession.Pause.UserPaused in session.pauses) Panel("Paused", "Press Pause to continue.")
+                if (state.helpOpen) KeyboardHelpOverlay(context)
+                if (state.debugOpen) {
+                    Panel(
+                        "Debug",
+                        "tick $frame\ncontext $context" + if (machine.debugModified) "\ndebug-modified" else "",
+                    )
+                }
+                if (state.settingsOpen) SettingsPanel(state)
+            },
+            textEntry = { TextEntryOverlay(session, frame, textFocus, onFocused = { textFocused = it }) },
+        )
+        session.outcome?.let { GameOverOverlay(it, onRestart, onClose, Modifier.align(Alignment.Center)) }
+    }
+}
+
+@Composable
+internal fun BoxScope.ShellChrome(
+    context: InputContext,
+    touchControls: Boolean,
+    showTextEntry: Boolean,
+    touchPress: TouchPress,
+    post: (GameAction) -> Unit,
+    onTypeAnswer: () -> Unit,
+    onToggleHelp: () -> Unit,
+    onToggleDebug: () -> Unit,
+    onToggleSettings: () -> Unit,
+    panels: @Composable () -> Unit = {},
+    textEntry: @Composable () -> Unit = {},
+) {
+    val shellBar: @Composable () -> Unit = {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onToggleHelp) { Text("Help", maxLines = 1, softWrap = false) }
+            Button(onToggleDebug) { Text("Debug", maxLines = 1, softWrap = false) }
+            Button(onToggleSettings) { Text("Settings", maxLines = 1, softWrap = false) }
         }
+    }
+    // When touch controls are shown at the bottom, move Help/Debug/Settings to TopEnd so they never overlap.
+    // Desktop without touch controls keeps the original BottomEnd layout unchanged.
+    Column(
+        Modifier.align(if (touchControls) Alignment.TopEnd else Alignment.BottomEnd).padding(8.dp),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (touchControls) {
+            shellBar()
+            panels()
+        } else {
+            panels()
+            shellBar()
+        }
+    }
+    if (showTextEntry || touchControls) {
         Column(
-            Modifier.align(Alignment.BottomCenter).padding(16.dp),
+            Modifier.align(Alignment.BottomCenter).padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (showTextEntry) TextEntryOverlay(session, frame, textFocus, onFocused = { textFocused = it })
-            TouchControls(context, state.touchControls, session::post, onTypeAnswer = { textFocus.requestFocus() }, touch)
+            if (showTextEntry) textEntry()
+            TouchControls(context, touchControls, post, onTypeAnswer = onTypeAnswer, touchPress)
         }
-        session.outcome?.let { GameOverOverlay(it, onRestart, onClose, Modifier.align(Alignment.Center)) }
     }
 }
 

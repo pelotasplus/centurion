@@ -57,6 +57,10 @@ kotlin {
         commonTest.dependencies {
             implementation(libs.kotlin.test)
         }
+        jvmTest.dependencies {
+            // Skiko native runtime needed by ImageComposeScene layout tests.
+            implementation(compose.desktop.currentOs)
+        }
     }
 }
 

@@ -58,7 +58,8 @@ class GameSession(
 
     private var lastMillis: Long? = null
     private var lastContext: InputContext = machine.context
-    private val heldKeys = LinkedHashSet<Int>()
+    /** Physical raw scan -> emitted PC scan chosen on first press, kept across auto-repeats until key-up. */
+    private val heldKeys = LinkedHashMap<Int, Int>()
     private val heldButtons = LinkedHashSet<Int>()
     private val heldDirections = LinkedHashSet<Int>()
 
@@ -99,9 +100,16 @@ class GameSession(
 
     fun hostKey(a: GameAction.Key) {
         if (!accepting) return
-        val mapped = seaDuelWasdRemap(machine.context, a, heldKeys)
-        if (mapped.pressed) heldKeys += mapped.scan else if (!heldKeys.remove(mapped.scan)) return
-        machine.post(mapped)
+        if (a.pressed) {
+            val mapped = seaDuelWasdRemap(machine.context, a, heldKeys)
+            heldKeys[a.scan] = mapped.scan
+            machine.post(mapped)
+        } else {
+            if (a.scan !in heldKeys) return
+            val mapped = seaDuelWasdRemap(machine.context, a, heldKeys)
+            heldKeys.remove(a.scan)
+            if (!isScanHeld(mapped.scan)) machine.post(mapped)
+        }
     }
 
     /** [GameAction.PointerMove] or [GameAction.PointerButton]. */
@@ -117,17 +125,36 @@ class GameSession(
     fun post(a: GameAction) {
         if (!accepting) return
         if (a is GameAction.Direction) {
-            if (a.pressed) heldDirections += a.bits else if (!heldDirections.remove(a.bits)) return
+            if (a.pressed) {
+                heldDirections += a.bits
+            } else {
+                if (!heldDirections.remove(a.bits)) return
+                val scan = machine.keyboard.keypadScanFor(a.bits)
+                if (scan != null && isScanHeld(scan)) return
+            }
         }
         machine.post(a)
     }
 
+    private fun isScanHeld(scan: Int): Boolean =
+        scan in heldKeys.values || heldDirections.any { machine.keyboard.keypadScanFor(it) == scan }
+
     /** Releases are queued; [GameMachine.tick] applies one event per tick, so N held keys drain over N ticks. */
     private fun releaseHeld() {
         if (outcome == null) {
-            heldKeys.forEach { machine.post(GameAction.Key(it, 0, pressed = false)) }
+            val releasedScans = LinkedHashSet<Int>()
+            for (scan in heldKeys.values) {
+                if (releasedScans.add(scan)) {
+                    machine.post(GameAction.Key(scan, 0, pressed = false))
+                }
+            }
             heldButtons.forEach { machine.post(GameAction.PointerButton(it, pressed = false)) }
-            heldDirections.forEach { machine.post(GameAction.Direction(it, pressed = false)) }
+            for (bits in heldDirections) {
+                val scan = machine.keyboard.keypadScanFor(bits)
+                if (scan == null || releasedScans.add(scan)) {
+                    machine.post(GameAction.Direction(bits, pressed = false))
+                }
+            }
         }
         heldKeys.clear()
         heldButtons.clear()
@@ -155,19 +182,24 @@ private val SEA_DUEL_WASD_SCANS: Map<Int, Int> = mapOf(
 )
 
 /**
- * Remaps `W/A/S/D` to keypad direction scans with `ascii = 0` while in [InputContext.SeaDuel] (unless Ctrl/Alt is
- * held, preserving `Ctrl+S` sound toggle), and ensures key-up after leaving `SeaDuel` still releases the held keypad scan.
+ * Resolves the emitted key action for a physical key event [a]:
+ * - If [a.scan] is already held in [heldKeys] (raw scan -> emitted scan), reuses its initial emitted scan
+ *   (with `ascii = 0` when remapped), regardless of later Ctrl/Alt or context changes.
+ * - On a first press in [InputContext.SeaDuel] without Ctrl/Alt, remaps `W/A/S/D` to keypad direction scans
+ *   with `ascii = 0` (preserving `Ctrl+S` sound toggle).
+ * - Otherwise returns [a] unchanged.
  */
 internal fun seaDuelWasdRemap(
     context: InputContext,
     a: GameAction.Key,
-    heldKeys: Set<Int> = emptySet(),
+    heldKeys: Map<Int, Int> = emptyMap(),
 ): GameAction.Key {
-    val remappedScan = SEA_DUEL_WASD_SCANS[a.scan] ?: return a
-    val shouldRemap = if (a.pressed) {
-        context == InputContext.SeaDuel && (a.biosFlags and (HostKeys.FLAG_CTRL or HostKeys.FLAG_ALT)) == 0
-    } else {
-        remappedScan in heldKeys && a.scan !in heldKeys
+    val existing = heldKeys[a.scan]
+    if (existing != null) {
+        return if (existing != a.scan) a.copy(scan = existing, ascii = 0) else a
     }
-    return if (shouldRemap) a.copy(scan = remappedScan, ascii = 0) else a
+    if (!a.pressed || context != InputContext.SeaDuel) return a
+    if ((a.biosFlags and (HostKeys.FLAG_CTRL or HostKeys.FLAG_ALT)) != 0) return a
+    val remappedScan = SEA_DUEL_WASD_SCANS[a.scan] ?: return a
+    return a.copy(scan = remappedScan, ascii = 0)
 }

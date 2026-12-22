@@ -1,11 +1,13 @@
 package pl.pelotasplus.centurion.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -17,10 +19,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
@@ -82,6 +90,8 @@ internal fun seaDuelTapAction(action: String): GameAction? = when (action) {
     else -> null
 }
 
+private val TOUCH_BUTTON_PADDING = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+
 /** [onTypeAnswer] focuses the text field (shows the soft keyboard); "Right click" arms [touchPress]'s next tap. */
 @Composable
 fun TouchControls(
@@ -94,30 +104,44 @@ fun TouchControls(
 ) {
     val actions = overlayActions(context, touch)
     if (actions.isEmpty()) return
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
         actions.forEach { a ->
             val dirBits = if (context == InputContext.SeaDuel) seaDuelDirectionBits(a) else null
             if (dirBits != null) {
                 HoldableDirectionButton(a, dirBits, post)
             } else {
-                Button({
-                    if (context == InputContext.SeaDuel) {
-                        seaDuelTapAction(a)?.let(post)
-                    } else {
-                        when (a) {
-                            SKIP -> post(GameAction.Skip)
-                            TYPE_ANSWER, TYPE_DESCRIPTION -> onTypeAnswer()
-                            OK -> post(GameAction.Confirm)
-                            CANCEL -> post(GameAction.Cancel)
-                            RIGHT_CLICK -> touchPress.rightNext = !touchPress.rightNext
-                            MENU -> {
-                                post(GameAction.Key(ScanCodes.ESC, 0x1B, pressed = true))
-                                post(GameAction.Key(ScanCodes.ESC, 0x1B, pressed = false))
+                Button(
+                    onClick = {
+                        if (context == InputContext.SeaDuel) {
+                            seaDuelTapAction(a)?.let(post)
+                        } else {
+                            when (a) {
+                                SKIP -> post(GameAction.Skip)
+                                TYPE_ANSWER, TYPE_DESCRIPTION -> onTypeAnswer()
+                                OK -> post(GameAction.Confirm)
+                                CANCEL -> post(GameAction.Cancel)
+                                RIGHT_CLICK -> touchPress.rightNext = !touchPress.rightNext
+                                MENU -> {
+                                    post(GameAction.Key(ScanCodes.ESC, 0x1B, pressed = true))
+                                    post(GameAction.Key(ScanCodes.ESC, 0x1B, pressed = false))
+                                }
+                                else -> landBattleTouchAction(a)?.let(post)
                             }
-                            else -> landBattleTouchAction(a)?.let(post)
                         }
-                    }
-                }) { Text(if (a == RIGHT_CLICK && touchPress.rightNext) "$a (next tap)" else a) }
+                    },
+                    contentPadding = TOUCH_BUTTON_PADDING,
+                ) {
+                    Text(
+                        if (a == RIGHT_CLICK && touchPress.rightNext) "$a (next tap)" else a,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
     }
@@ -125,7 +149,8 @@ fun TouchControls(
 
 /**
  * Holdable button styled like a Material3 [Button], using [pointerInput] directly (no competing `clickable`)
- * so down/up edges drive [GameAction.Direction] cleanly. Pause and context-exit release live in [GameSession].
+ * so down/up edges drive [GameAction.Direction] cleanly. Enforces a >= 48 dp touch target and shows a visible
+ * pressed state while held. Pause and context-exit release live in [GameSession].
  */
 @Composable
 private fun HoldableDirectionButton(
@@ -134,33 +159,52 @@ private fun HoldableDirectionButton(
     post: (GameAction) -> Unit,
 ) {
     val currentPost by rememberUpdatedState(post)
+    var pressed by remember(bits) { mutableStateOf(false) }
     DisposableEffect(bits) {
-        onDispose { currentPost(GameAction.Direction(bits, pressed = false)) }
+        onDispose {
+            pressed = false
+            currentPost(GameAction.Direction(bits, pressed = false))
+        }
     }
-    Surface(
-        shape = ButtonDefaults.shape,
-        color = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        modifier = Modifier.pointerInput(bits) {
-            awaitEachGesture {
-                awaitFirstDown()
-                currentPost(GameAction.Direction(bits, pressed = true))
-                try {
-                    waitForUpOrCancellation()
-                } finally {
-                    currentPost(GameAction.Direction(bits, pressed = false))
+    val containerColor =
+        if (pressed) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.primary
+    val contentColor =
+        if (pressed) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onPrimary
+    val border = if (pressed) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .semantics(mergeDescendants = true) { role = Role.Button }
+            .pointerInput(bits) {
+                awaitEachGesture {
+                    awaitFirstDown()
+                    pressed = true
+                    currentPost(GameAction.Direction(bits, pressed = true))
+                    try {
+                        waitForUpOrCancellation()
+                    } finally {
+                        pressed = false
+                        currentPost(GameAction.Direction(bits, pressed = false))
+                    }
                 }
-            }
-        },
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        ProvideTextStyle(MaterialTheme.typography.labelLarge) {
-            Box(
-                Modifier
-                    .defaultMinSize(minWidth = ButtonDefaults.MinWidth, minHeight = ButtonDefaults.MinHeight)
-                    .padding(ButtonDefaults.ContentPadding),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(label)
+        Surface(
+            shape = ButtonDefaults.shape,
+            color = containerColor,
+            contentColor = contentColor,
+            border = border,
+        ) {
+            ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+                Box(
+                    Modifier
+                        .defaultMinSize(minWidth = ButtonDefaults.MinWidth, minHeight = ButtonDefaults.MinHeight)
+                        .padding(TOUCH_BUTTON_PADDING),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, maxLines = 1, softWrap = false)
+                }
             }
         }
     }

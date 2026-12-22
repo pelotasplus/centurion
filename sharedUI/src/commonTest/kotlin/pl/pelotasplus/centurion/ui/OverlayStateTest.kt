@@ -14,6 +14,7 @@ import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.input.ScanCodes
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.machine.nextTick
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.strategic.MapOutcome
 import kotlin.test.Test
@@ -756,15 +757,23 @@ class OverlayStateTest {
             assertEquals(k, seaDuelWasdRemap(InputContext.SeaDuel, k), "SeaDuel must not remap '$ch'")
         }
 
-        // Key-up after leaving SeaDuel remaps to held keypad scan only when keypad scan is held and raw scan is not.
+        // Held physical key reuses its first-press mapping on repeats and key-up regardless of context or Ctrl/Alt.
         val wUp = GameAction.Key(wScan, 0, pressed = false)
         assertEquals(
             GameAction.Key(ScanCodes.KP8_UP, 0, pressed = false),
-            seaDuelWasdRemap(InputContext.StrategicMap, wUp, heldKeys = setOf(ScanCodes.KP8_UP)),
+            seaDuelWasdRemap(InputContext.StrategicMap, wUp, heldKeys = mapOf(wScan to ScanCodes.KP8_UP)),
         )
         assertEquals(
             wUp,
-            seaDuelWasdRemap(InputContext.StrategicMap, wUp, heldKeys = setOf(wScan)),
+            seaDuelWasdRemap(InputContext.StrategicMap, wUp, heldKeys = mapOf(wScan to wScan)),
+        )
+        assertEquals(
+            GameAction.Key(ScanCodes.KP2_DOWN, 0, pressed = true, biosFlags = HostKeys.FLAG_CTRL),
+            seaDuelWasdRemap(InputContext.SeaDuel, ctrlS, heldKeys = mapOf(sScan to ScanCodes.KP2_DOWN)),
+        )
+        assertEquals(
+            sDown,
+            seaDuelWasdRemap(InputContext.SeaDuel, sDown, heldKeys = mapOf(sScan to sScan)),
         )
 
         // End-to-end GameSession checks.
@@ -851,14 +860,19 @@ class OverlayStateTest {
         tickOnce()
         assertEquals(0, session.machine.ds.u8(0xA2), "pause released remapped W")
 
-        // 5a. Context exit from SeaDuel to StrategicMap BEFORE key-up: key-up still releases KP8_UP cleanly.
+        // 5a. Key-up after context changes to StrategicMap (before onFrame) releases KP8_UP directly from hostKey,
+        // without relying on checkContextExit() masking a missing release.
         hostKey(Key.W, 'w'.code, pressed = true)
         tickOnce()
         assertEquals(8, session.machine.ds.u8(0xA2))
+        session.machine.keyboard.flush()
+        assertTrue(session.machine.inputIdle)
         session.machine.context = InputContext.StrategicMap
         hostKey(Key.W, 0, pressed = false)
+        assertFalse(session.machine.inputIdle, "hostKey(W up) itself must queue KP8_UP release before onFrame")
         tickOnce()
-        assertEquals(0, session.machine.ds.u8(0xA2), "W release after leaving SeaDuel cleared DS:00A2")
+        assertEquals(0, session.machine.ds.u8(0xA2), "W release after leaving SeaDuel cleared DS:00A2 in 1 tick")
+        assertTrue(session.machine.inputIdle, "no duplicate release queued by checkContextExit")
 
         // 5b. Context exit from SeaDuel to StrategicMap while key is still held: onFrame drains releaseHeld().
         session.machine.context = InputContext.SeaDuel
@@ -872,5 +886,283 @@ class OverlayStateTest {
         hostKey(Key.A, 0, pressed = false)
         tickOnce()
         assertEquals(0, session.machine.ds.u8(0xA2))
+    }
+
+    @Test
+    fun seaDuelHeldKeyAutoRepeatAndMultiHolderConsistency() {
+        val session = TestSessions.session(TestSessions::keypadDs)
+        var nowMs = 0L
+        session.onFrame(nowMs)
+        fun tickOnce() {
+            nowMs += 14L
+            session.onFrame(nowMs)
+        }
+        fun hostKey(key: Key, cp: Int, pressed: Boolean, ctrl: Boolean = false, alt: Boolean = false) {
+            val mapped = HostKeys.map(key, cp, pressed, ctrl = ctrl, alt = alt) as HostInput.Game
+            session.hostKey(mapped.key)
+        }
+
+        session.machine.context = InputContext.SeaDuel
+        tickOnce()
+
+        // 1. Hold S in SeaDuel, press Ctrl mid-hold while S auto-repeats, release S -> DS:00A2 clears; fresh Ctrl+S toggles sound.
+        val soundBefore = session.machine.ds.u8(0x3EE9)
+        hostKey(Key.S, 's'.code, pressed = true)
+        tickOnce()
+        assertEquals(4, session.machine.ds.u8(0xA2))
+        hostKey(Key.CtrlLeft, 0, pressed = true, ctrl = true)
+        tickOnce()
+        hostKey(Key.S, 's'.code, pressed = true, ctrl = true) // OS auto-repeat with Ctrl held
+        tickOnce()
+        assertEquals(4, session.machine.ds.u8(0xA2), "S repeat with Ctrl keeps KP2_DOWN")
+        assertEquals(soundBefore, session.machine.ds.u8(0x3EE9), "S repeat with Ctrl must not toggle sound")
+        hostKey(Key.S, 0, pressed = false, ctrl = true)
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "releasing S after Ctrl mid-hold must not stick DS:00A2")
+        // Fresh Ctrl+S still toggles sound and does not steer.
+        hostKey(Key.S, 's'.code, pressed = true, ctrl = true)
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "fresh Ctrl+S must not steer")
+        assertEquals(soundBefore xor 0xFF, session.machine.ds.u8(0x3EE9), "fresh Ctrl+S toggled sound")
+        hostKey(Key.S, 0, pressed = false, ctrl = true)
+        hostKey(Key.CtrlLeft, 0, pressed = false)
+        tickOnce(); tickOnce()
+
+        // 2. Hold S in SeaDuel, press Alt mid-hold while S auto-repeats, release S -> DS:00A2 clears.
+        hostKey(Key.S, 's'.code, pressed = true)
+        tickOnce()
+        assertEquals(4, session.machine.ds.u8(0xA2))
+        hostKey(Key.AltLeft, 0, pressed = true, alt = true)
+        tickOnce()
+        hostKey(Key.S, 's'.code, pressed = true, alt = true)
+        tickOnce()
+        assertEquals(4, session.machine.ds.u8(0xA2))
+        hostKey(Key.S, 0, pressed = false, alt = true)
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "releasing S after Alt mid-hold must not stick DS:00A2")
+        hostKey(Key.AltLeft, 0, pressed = false)
+        tickOnce()
+
+        // 3. Hold Ctrl+S in SeaDuel, release Ctrl slightly before S with auto-repeat -> DS:00A2 stays 0.
+        val soundBefore3 = session.machine.ds.u8(0x3EE9)
+        hostKey(Key.CtrlLeft, 0, pressed = true, ctrl = true)
+        hostKey(Key.S, 's'.code, pressed = true, ctrl = true)
+        tickOnce(); tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2))
+        assertEquals(soundBefore3 xor 0xFF, session.machine.ds.u8(0x3EE9))
+        hostKey(Key.CtrlLeft, 0, pressed = false)
+        tickOnce()
+        hostKey(Key.S, 's'.code, pressed = true, ctrl = false) // OS auto-repeat after Ctrl lifts
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "Ctrl+S repeat after Ctrl lifts must keep unremapped S")
+        hostKey(Key.S, 0, pressed = false)
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "releasing S after Ctrl+S must leave DS:00A2 = 0")
+
+        // 4. Hold W in StrategicMap, enter SeaDuel, auto-repeat fires, then release W -> DS:00A2 stays 0.
+        session.machine.context = InputContext.StrategicMap
+        tickOnce()
+        hostKey(Key.W, 'w'.code, pressed = true)
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2))
+        session.machine.context = InputContext.SeaDuel
+        tickOnce()
+        hostKey(Key.W, 'w'.code, pressed = true) // OS auto-repeat after entering SeaDuel
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "W held from StrategicMap keeps unremapped W on repeat")
+        hostKey(Key.W, 0, pressed = false)
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "releasing W held from StrategicMap must not stick DS:00A2")
+
+        // 5. Two keys held for same direction: W + ArrowUp and W + NumPad8 (both release orders).
+        hostKey(Key.W, 'w'.code, pressed = true)
+        hostKey(Key.DirectionUp, 0, pressed = true)
+        tickOnce(); tickOnce()
+        assertEquals(8, session.machine.ds.u8(0xA2))
+        hostKey(Key.W, 'w'.code, pressed = true) // auto-repeat must not over-count
+        tickOnce()
+        assertEquals(8, session.machine.ds.u8(0xA2))
+        hostKey(Key.W, 0, pressed = false)
+        tickOnce()
+        assertEquals(8, session.machine.ds.u8(0xA2), "releasing W while ArrowUp is held must keep bit 8")
+        hostKey(Key.DirectionUp, 0, pressed = false)
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "releasing last holder (ArrowUp) clears bit 8")
+
+        hostKey(Key.W, 'w'.code, pressed = true)
+        hostKey(Key.NumPad8, '8'.code, pressed = true)
+        tickOnce(); tickOnce()
+        assertEquals(8, session.machine.ds.u8(0xA2))
+        hostKey(Key.NumPad8, 0, pressed = false)
+        tickOnce()
+        assertEquals(8, session.machine.ds.u8(0xA2), "releasing NumPad8 while W is held must keep bit 8")
+        hostKey(Key.W, 0, pressed = false)
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "releasing last holder (W) clears bit 8")
+
+        // 6. Keyboard + touch held for same direction: W + Oar + (Direction(8)), both release orders.
+        val oarUp = requireNotNull(seaDuelDirectionBits(OAR_UP))
+        hostKey(Key.W, 'w'.code, pressed = true)
+        session.post(GameAction.Direction(oarUp, pressed = true))
+        tickOnce(); tickOnce()
+        assertEquals(8, session.machine.ds.u8(0xA2))
+        hostKey(Key.W, 0, pressed = false)
+        tickOnce()
+        assertEquals(8, session.machine.ds.u8(0xA2), "releasing W while touch Oar + is held must keep bit 8")
+        session.post(GameAction.Direction(oarUp, pressed = false))
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "releasing last holder (touch Oar +) clears bit 8")
+
+        hostKey(Key.W, 'w'.code, pressed = true)
+        session.post(GameAction.Direction(oarUp, pressed = true))
+        tickOnce(); tickOnce()
+        assertEquals(8, session.machine.ds.u8(0xA2))
+        session.post(GameAction.Direction(oarUp, pressed = false))
+        tickOnce()
+        assertEquals(8, session.machine.ds.u8(0xA2), "releasing touch Oar + while W is held must keep bit 8")
+        hostKey(Key.W, 0, pressed = false)
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "releasing last holder (W) clears bit 8")
+
+        // 7. Pause releases multi-holder direction ONCE, not once per holder.
+        session.machine.keyboard.flush()
+        hostKey(Key.W, 'w'.code, pressed = true)
+        hostKey(Key.DirectionUp, 0, pressed = true)
+        session.post(GameAction.Direction(oarUp, pressed = true))
+        tickOnce(); tickOnce(); tickOnce()
+        session.machine.keyboard.flush()
+        assertEquals(8, session.machine.ds.u8(0xA2))
+        session.setPaused(GameSession.Pause.UserPaused, true)
+        session.setPaused(GameSession.Pause.UserPaused, false)
+        nowMs += 14L
+        session.onFrame(nowMs) // first unpaused frame resets lastMillis
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "pause released KP8_UP in 1 tick")
+        assertTrue(session.machine.inputIdle, "KP8_UP was released once, not per holder")
+        // Stale key-ups/touch-up after pause are ignored cleanly.
+        hostKey(Key.W, 0, pressed = false)
+        hostKey(Key.DirectionUp, 0, pressed = false)
+        session.post(GameAction.Direction(oarUp, pressed = false))
+        assertTrue(session.machine.inputIdle)
+
+        // 8. Repeats-after-release (pause/focus loss and leaving SeaDuel) must not leave anything stuck.
+        // 8a. FocusLoss while W held -> repeats after resume (including with Ctrl) -> W up clears DS:00A2.
+        hostKey(Key.W, 'w'.code, pressed = true)
+        tickOnce()
+        assertEquals(8, session.machine.ds.u8(0xA2))
+        session.setPaused(GameSession.Pause.FocusLost, true)
+        hostKey(Key.W, 'w'.code, pressed = true) // dropped while paused
+        session.setPaused(GameSession.Pause.FocusLost, false)
+        nowMs += 14L
+        session.onFrame(nowMs)
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2))
+        hostKey(Key.W, 'w'.code, pressed = true) // repeat while still physically held after resume
+        tickOnce()
+        assertEquals(8, session.machine.ds.u8(0xA2))
+        hostKey(Key.W, 'w'.code, pressed = true, ctrl = true) // repeat with Ctrl
+        tickOnce()
+        assertEquals(8, session.machine.ds.u8(0xA2))
+        hostKey(Key.W, 0, pressed = false, ctrl = true)
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "W up after post-focus-loss repeats must not stick DS:00A2")
+
+        // 8b. Leaving SeaDuel while W held -> repeats in StrategicMap -> W up leaves DS:00A2 == 0.
+        hostKey(Key.W, 'w'.code, pressed = true)
+        tickOnce()
+        assertEquals(8, session.machine.ds.u8(0xA2))
+        session.machine.context = InputContext.StrategicMap
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2))
+        hostKey(Key.W, 'w'.code, pressed = true) // repeat in StrategicMap
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2))
+        hostKey(Key.W, 0, pressed = false)
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "W up after post-exit repeats must leave DS:00A2 == 0")
+
+        // 8c. Leaving SeaDuel while ArrowUp held -> repeat in StrategicMap -> ArrowUp up clears DS:00A2.
+        session.machine.context = InputContext.SeaDuel
+        tickOnce()
+        hostKey(Key.DirectionUp, 0, pressed = true)
+        tickOnce()
+        assertEquals(8, session.machine.ds.u8(0xA2))
+        session.machine.context = InputContext.StrategicMap
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2))
+        hostKey(Key.DirectionUp, 0, pressed = true) // repeat still held after exit
+        tickOnce()
+        assertEquals(8, session.machine.ds.u8(0xA2))
+        hostKey(Key.DirectionUp, 0, pressed = false)
+        tickOnce()
+        assertEquals(0, session.machine.ds.u8(0xA2), "ArrowUp up after post-exit repeat must clear DS:00A2")
+    }
+
+    @Test
+    fun seaDuelContextExitInsideTickTriggersPostTickRelease() {
+        val session = GameSession(
+            LoadResult.Ready(emptyMap()),
+            BootOptions(biosTicks = 4),
+            machineFactory = { _, _ -> GameMachine(TestSessions.keypadDs(), TestSessions.assets) },
+            script = { m ->
+                m.context = InputContext.SeaDuel
+                nextTick() // tick 1: stay in SeaDuel while input is pressed
+                nextTick() // tick 2: exit SeaDuel inside machine.tick()
+                m.context = InputContext.StrategicMap
+                repeat(100) { nextTick() }
+                BootOutcome.GameOver(MapOutcome.Quit)
+            },
+        )
+        var nowMs = 0L
+        session.onFrame(nowMs)
+
+        // Tick 1: press W in SeaDuel.
+        val wDown = HostKeys.map(Key.W, 'w'.code, pressed = true) as HostInput.Game
+        session.hostKey(wDown.key)
+        nowMs += 14L
+        session.onFrame(nowMs)
+        assertEquals(InputContext.SeaDuel, session.machine.context)
+        assertEquals(8, session.machine.ds.u8(0xA2))
+        session.machine.keyboard.flush()
+        assertTrue(session.machine.inputIdle)
+
+        // Single multi-tick frame (2 ticks): tick 2 exits SeaDuel inside machine.tick(),
+        // post-tick checkContextExit() queues the release immediately, and tick 3 drains it in the same frame.
+        nowMs += 28L
+        session.onFrame(nowMs)
+        assertEquals(InputContext.StrategicMap, session.machine.context)
+        assertEquals(0, session.machine.ds.u8(0xA2), "post-tick checkContextExit must release held direction before next tick")
+        assertTrue(session.machine.inputIdle)
+
+        // Also verify single-tick frame queues the release immediately right after the transition tick.
+        val session2 = GameSession(
+            LoadResult.Ready(emptyMap()),
+            BootOptions(biosTicks = 4),
+            machineFactory = { _, _ -> GameMachine(TestSessions.keypadDs(), TestSessions.assets) },
+            script = { m ->
+                m.context = InputContext.SeaDuel
+                nextTick() // tick 1
+                nextTick() // tick 2: exit SeaDuel inside machine.tick()
+                m.context = InputContext.StrategicMap
+                repeat(100) { nextTick() }
+                BootOutcome.GameOver(MapOutcome.Quit)
+            },
+        )
+        var nowMs2 = 0L
+        session2.onFrame(nowMs2)
+        session2.post(GameAction.Direction(4, pressed = true))
+        nowMs2 += 14L
+        session2.onFrame(nowMs2)
+        assertEquals(4, session2.machine.ds.u8(0xA2))
+        session2.machine.keyboard.flush()
+        assertTrue(session2.machine.inputIdle)
+
+        nowMs2 += 14L
+        session2.onFrame(nowMs2) // tick 2 transitions m.context inside machine.tick()
+        assertEquals(InputContext.StrategicMap, session2.machine.context)
+        assertFalse(session2.machine.inputIdle, "post-tick checkContextExit must queue release immediately on transition tick")
+        nowMs2 += 14L
+        session2.onFrame(nowMs2) // tick 3 drains the queued release
+        assertEquals(0, session2.machine.ds.u8(0xA2))
     }
 }
