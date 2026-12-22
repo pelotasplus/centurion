@@ -1665,10 +1665,12 @@ class OverlayStateTest {
         assertTrue(Binding("Left / Right (A / D)", "advance / step back") in rows)
         assertTrue(Binding("Up / Down (W / S)", "high / low guard") in rows)
         assertTrue(Binding("Left+Up / Left+Down (Home / End)", "long / short attack") in rows)
-        for (started in listOf(false, true)) {
-            assertEquals(listOf(CANCEL), overlayActions(arena, touch = true, actionStarted = started))
-            assertEquals(emptyList(), overlayActions(arena, touch = false, actionStarted = started))
-        }
+        assertEquals(listOf(CANCEL), overlayActions(arena, touch = true, actionStarted = false))
+        val buttons = listOf(ADVANCE, BACK, LONG, SHORT, HIGH, LOW, CANCEL)
+        assertEquals(buttons, overlayActions(arena, touch = true, actionStarted = true))
+        assertEquals(listOf("Advance", "Back", "Long", "Short", "High", "Low", "Cancel"), buttons)
+        assertEquals(listOf(2, 1, 0x0A, 6, 8, 4, null), buttons.map(::arenaDirectionBits))
+        for (started in listOf(false, true)) assertEquals(emptyList(), overlayActions(arena, touch = false, actionStarted = started))
     }
 
     /** A session in the arena whose bout the test turns on and off. */

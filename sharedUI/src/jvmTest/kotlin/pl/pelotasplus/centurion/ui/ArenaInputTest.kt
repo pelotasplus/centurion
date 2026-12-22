@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.ui
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import pl.pelotasplus.centurion.boot.BootOutcome
 import pl.pelotasplus.centurion.data.LoadResult
@@ -10,9 +11,14 @@ import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.MapOutcome
+import pl.pelotasplus.centurion.strategic.MenuDesc
 import pl.pelotasplus.centurion.text.FontLoader
+import pl.pelotasplus.centurion.ui.HIGH as HIGH_BUTTON
+import pl.pelotasplus.centurion.ui.LOW as LOW_BUTTON
+import pl.pelotasplus.centurion.ui.SHORT as SHORT_BUTTON
 import org.junit.Rule
 import org.junit.rules.Timeout
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -20,15 +26,16 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The gladiator show under a [GameSession], with the game data: host keys to the bout and the vote. */
+/** The gladiator show under a [GameSession], with the game data: host keys and touch buttons to the bout and the vote. */
 class ArenaInputTest {
     /** A loop of the show that does not yield never comes back from its tick; the stack trace names it. */
     @get:Rule
     val limit: Timeout = Timeout.seconds(10)
 
-    private class Host(ready: LoadResult.Ready) {
+    private open class Host(ready: LoadResult.Ready) {
         val s = GameSession(ready, BootOptions(biosTicks = 0), script = { m ->
             m.context = InputContext.StrategicMap
+            m.display.dac.loadCmap(m.assets.cmap)
             m.cursor.setSprite(m.assets.init[0], 0)
             m.cursor.push(false)
             m.gfx.selectFont(FontLoader.FONT0_DESCRIPTOR_DS)
@@ -37,11 +44,12 @@ class ArenaInputTest {
             with(GameHooks()) { gladiatorShow(m) }
             BootOutcome.GameOver(MapOutcome.Quit)
         })
-        private var now = 0L
+        protected var now = 0L
+            private set
         val held get() = s.machine.ds.u8(0xA2)
         val depth get() = s.machine.ds.u8(SoftwareCursor.DEPTH)
 
-        fun ticks(n: Int) = repeat(n) { now += 14; s.onFrame(now) }
+        open fun ticks(n: Int) = repeat(n) { now += 14; s.onFrame(now) }
         fun key(key: Key, ch: Char, down: Boolean) = s.hostKey((HostKeys.map(key, ch.code, down) as HostInput.Game).key)
         fun type(ch: Char) { s.post(GameAction.Char(ch.code)); ticks(3) }
 
@@ -50,13 +58,13 @@ class ArenaInputTest {
             for (down in listOf(true, false)) { s.hostPointer(GameAction.PointerButton(1, down)); ticks(2) }
         }
 
-        /** To the box over the versus screen: slot 0 level 1 against slot 4 level 0. */
-        fun toVersus() {
+        /** To the box over the versus screen: slot 0, trained by the menu's item [training], against slot 4 level 0. */
+        fun toVersus(training: Char = '4') {
             ticks(2)
             type('x') // title
             type('x')
             click(52, 47)
-            type('4')
+            type(training)
             type('x')
             click(52, 147)
             type('1')
@@ -243,6 +251,311 @@ class ArenaInputTest {
             if (tap) p.press(h, false)
             h.ticks(3)
             h.assertVoted(p.down, before, label)
+        }
+    }
+
+    // ------------------------------------------------------------------ the touch buttons
+
+    /** The show in a window of [w]x[h] dp, with the touch buttons on. */
+    private class Ui(ready: LoadResult.Ready, val w: Int, val h: Int, density: Float) : Host(ready) {
+        private val scene = SessionScene(s, w, h, density) { now }
+
+        override fun ticks(n: Int) { super.ticks(n); scene.render() }
+
+        fun rotate(w: Int, h: Int) = scene.rotate(w, h)
+        fun finger(id: Long, at: Offset?) = scene.finger(id, at)
+        fun buttonRects() = scene.buttonRects()
+        fun button(label: String) = scene.button(label)
+        fun touchButtons() = scene.touchButtons()
+        fun itemRect(d: MenuDesc, i: Int) = scene.itemRect(d, i)
+        fun save(file: File) = scene.save(file)
+        fun close() = scene.scene.close()
+
+        /** The middle of game pixel [x],[y] on the canvas. */
+        fun at(x: Int, y: Int): Offset = scene.gameRect(x, y, x + 1, y + 1).center
+
+        /** Press and release in one frame, the shortest there is. */
+        fun tap(at: Offset) { finger(9, at); finger(9, null); ticks(4) }
+
+        /** To the first pass of a bout against the man of level 0. */
+        fun toBout(training: Char = '4') {
+            toVersus(training)
+            assertFalse(s.live)
+            s.post(GameAction.Char('x'.code))
+            var n = 0
+            while (!s.live) { assertTrue(n++ < 5, "no bout"); ticks(1) }
+        }
+
+        /** State of the player's last order (`DS:AA59`): 0 stand, 1 advance, 4 short attack. */
+        val order get() = s.machine.ds.u8(0xAA59)
+
+        /** His orders over the next [n] ticks, each once. */
+        fun orders(n: Int): List<Int> = List(n) { ticks(1); order }.fold(emptyList()) { all, o -> if (all.lastOrNull() == o) all else all + o }
+    }
+
+    private val fighting = mapOf(ADVANCE to 2, BACK to 1, LONG to 0x0A, SHORT_BUTTON to 6, HIGH_BUTTON to 8, LOW_BUTTON to 4)
+    private val phoneSizes = listOf(360 to 640, 640 to 360, 800 to 360)
+
+    private fun ui(w: Int = 360, h: Int = 640, density: Float = 1f, test: Ui.() -> Unit) {
+        val ui = Ui(readyOrSkip() ?: return, w, h, density)
+        try { ui.test() } finally { ui.close() }
+    }
+
+    @Test
+    fun buttonsGiveTheirOrders() {
+        for ((w, h) in phoneSizes) ui(w, h) {
+            toBout()
+            assertEquals(fighting.keys + CANCEL, touchButtons())
+            for ((label, bits) in fighting) {
+                finger(1, button(label))
+                ticks(2)
+                assertEquals(bits, held, "${w}x$h: $label")
+                finger(1, null)
+                ticks(2)
+                assertEquals(0, held, "${w}x$h: $label up")
+            }
+        }
+    }
+
+    @Test
+    fun advanceAndLowTogetherAreShort() {
+        for ((first, second) in listOf(ADVANCE to LOW_BUTTON, LOW_BUTTON to ADVANCE)) ui {
+            toBout()
+            finger(1, button(first))
+            ticks(2)
+            finger(2, button(second))
+            ticks(2)
+            assertEquals(6, held, "$first, then $second")
+            finger(1, null)
+            ticks(2)
+            assertEquals(fighting[second], held, "$first up")
+            finger(2, null)
+            ticks(2)
+            assertEquals(0, held)
+        }
+    }
+
+    /** At level 0 an order is taken every 64 ticks; the tap falls between two. */
+    @Test
+    fun aTapOnShortAttacks() {
+        for ((w, h) in phoneSizes) ui(w, h) {
+            toBout('1')
+            ticks(10)
+            assertEquals(0, order)
+            tap(button(SHORT_BUTTON))
+            assertEquals(0, held, "let go before the next order")
+            assertEquals(listOf(0, 4, 0), orders(150), "${w}x$h: one tap, one attack")
+        }
+    }
+
+    @Test
+    fun aTapOnShortWhileAdvanceIsHeldAttacks() {
+        for ((w, h) in phoneSizes) ui(w, h) {
+            toBout('1')
+            ticks(3)
+            finger(1, button(ADVANCE))
+            ticks(8)
+            assertEquals(2, held)
+            tap(button(SHORT_BUTTON))
+            assertEquals(2, held, "Advance is still down")
+            assertEquals(listOf(0, 4, 1), orders(150), "${w}x$h: the attack, then the advance goes on")
+        }
+    }
+
+    /** Held since the bout, or since the box: neither votes until it is let go and pressed anew. */
+    @Test
+    fun Q_ARENA_06_aGuardButtonHeldOverTheEndDoesNotVote() {
+        for ((w, h) in listOf(360 to 640, 640 to 360)) for (guard in listOf(HIGH_BUTTON, LOW_BUTTON)) for (inTheBox in listOf(false, true)) ui(w, h) {
+            val label = "${w}x$h: $guard, pressed in the box: $inTheBox"
+            fun hold() { finger(1, button(guard)); ticks(2); assertEquals(fighting[guard], held, label) }
+            if (inTheBox) {
+                toThumbs()
+                hold()
+            } else {
+                toBout()
+                direction(LEFT, true)
+                ticks(300)
+                direction(LEFT, false)
+                direction(SHORT, true)
+                var n = 0
+                while (s.machine.ds.u8(0xAA74).toByte() > 0) { assertTrue(n++ < 9000, "$label: no winner"); ticks(1) }
+                direction(SHORT, false)
+                ticks(2)
+                hold()
+                assertTrue(s.live, label)
+                while (depth != 3) { assertTrue(n++ < 9500, "$label: no vote"); ticks(1) }
+                ticks(5)
+                assertEquals(0, held, label)
+            }
+            tap(at(10, 100))
+            ticks(100)
+            assertVoting(label)
+            assertEquals(0, held, label)
+            finger(1, null)
+            ticks(5)
+            assertVoting("$label, let go")
+
+            val before = generation
+            finger(1, button(guard))
+            ticks(3)
+            assertVoted(down = guard == LOW_BUTTON, before, "$label, pressed anew")
+        }
+    }
+
+    /**
+     * Between the buttons and beside a short row, over the box "Thumbs Up or Down?", which any click closes. In portrait
+     * the rows are below the picture; at 600x400 they are over it.
+     */
+    @Test
+    fun aTapInAGapReachesNothing() {
+        for ((w, h) in phoneSizes + (600 to 400)) ui(w, h) {
+            toThumbs()
+            val rects = (fighting.keys + CANCEL).map(buttonRects()::getValue)
+            val columns = rects[0].left == rects[1].left
+            val gaps = if (columns) {
+                rects.groupBy { it.left }.values.flatMap { c -> c.sortedBy { it.top }.zipWithNext { a, b -> Offset(a.center.x, (a.bottom + b.top) / 2) } }
+            } else {
+                val rows = rects.groupBy { it.center.y }.toSortedMap().values.toList()
+                rows.flatMap { row -> row.sortedBy { it.left }.zipWithNext { a, b -> Offset((a.right + b.left) / 2, a.center.y) } } +
+                    rows.zipWithNext { a, b -> Offset(w / 2f, (a.maxOf { it.bottom } + b.minOf { it.top }) / 2) } +
+                    // Beside a short row, still in the group.
+                    rows.map { Offset(rects.minOf { r -> r.left } + 2, it[0].center.y) }.filter { p -> rects.none { it.contains(p) } }
+            }
+            for (gap in gaps) {
+                assertTrue(rects.none { it.contains(gap) }, "${w}x$h: $gap is no gap")
+                tap(gap)
+                assertEquals(3 to false, depth to s.live, "${w}x$h: a tap at $gap closes the box")
+            }
+            if (w == 600) assertEquals(6, gaps.count { it.y < at(0, 199).y }, "gaps over the picture")
+            tap(at(10, 100))
+            assertVoting("${w}x$h: a tap on the picture closes it")
+        }
+    }
+
+    /** The buttons move between rows and columns: a held one is let go once, and the finger left over does nothing. */
+    @Test
+    fun rotationLetsGoOfAHeldButton() {
+        val (portrait, landscape) = phoneSizes
+        for ((from, to) in listOf(portrait to landscape, landscape to portrait)) for (label in listOf(ADVANCE, SHORT_BUTTON, LONG)) ui(from.first, from.second) {
+            val ctx = "$label, $from to $to"
+            val bits = fighting.getValue(label)
+            fun trace(n: Int) = List(n) { ticks(1); held }
+            toBout()
+            val at = button(label)
+            finger(1, at)
+            ticks(2)
+            assertEquals(bits, held, ctx)
+            rotate(to.first, to.second)
+            assertEquals(listOf(0), trace(10).dropWhile { it == bits }.distinct(), "$ctx: let go")
+            assertTrue(s.live, "$ctx: the bout goes on")
+            assertFalse(buttonRects().getValue(label).contains(at), "$ctx: the button moved from under the finger")
+            finger(1, at + Offset(3f, 3f))
+            assertEquals(listOf(0), trace(5).distinct(), "$ctx: the finger moves")
+            finger(2, button(label))
+            ticks(2)
+            assertEquals(bits, held, "$ctx: pressed anew")
+            finger(1, null)
+            assertEquals(listOf(bits), trace(5).distinct(), "$ctx: the first finger up")
+            finger(2, null)
+            ticks(2)
+            assertEquals(0, held, ctx)
+        }
+    }
+
+    /**
+     * Cancel is alone until the bout and leaves every item of the training menu free: a tap on it there loses the man
+     * (Q-ARENA-01). In landscape it stands beside the picture, where it stays in the bout.
+     */
+    @Test
+    fun onlyCancelCoversThePictureBeforeTheBout() {
+        for ((w, h) in phoneSizes) for (slot in 0..5) ui(w, h) {
+            fun cancel() = buttonRects().getValue(CANCEL)
+            val place = cancel()
+            fun assertOnlyCancel(label: String) {
+                assertEquals(setOf(CANCEL), touchButtons(), "${w}x$h: $label")
+                assertEquals(place, cancel(), "${w}x$h: $label")
+                assertFalse(cancel().overlaps(CanvasMapping.destRect(w.toFloat(), h.toFloat())), "${w}x$h: $label: over the picture")
+            }
+            fun assertTrainingFree(label: String) {
+                assertOnlyCancel(label)
+                val menu = MenuDesc(s.machine.ds, 0x7CB0)
+                assertEquals(4, menu.count)
+                for (i in 0 until menu.count) for ((name, rect) in buttonRects()) {
+                    assertFalse(itemRect(menu, i).overlaps(rect), "${w}x$h: $label: $name $rect over '${menu.label(i)}'")
+                }
+            }
+            /** The top left of the card, by finger. */
+            fun pick(slot: Int) = tap(at(106 * (slot % 3) + 17, 100 * (slot / 3) + 12))
+            ticks(2)
+            assertOnlyCancel("title")
+            tap(button(CANCEL))
+            assertOnlyCancel("the box over the cards")
+            tap(button(CANCEL))
+            assertOnlyCancel("cards")
+            val treasury = GameState(s.machine.ds).treasury
+            pick(slot)
+            assertTrainingFree("the player's training")
+            type('1')
+            assertEquals(treasury - 10, GameState(s.machine.ds).treasury, "${w}x$h: slot $slot is bought")
+            tap(button(CANCEL))
+            assertOnlyCancel("the opponent's cards")
+            pick(5 - slot)
+            assertTrainingFree("the opponent's training")
+            if (slot == 0) {
+                tap(button(CANCEL))
+                assertNotNull(s.outcome, "${w}x$h: Cancel leaves the menu")
+                return@ui
+            }
+            type('1')
+            assertEquals(3, depth, "versus")
+            assertOnlyCancel("versus")
+            tap(button(CANCEL))
+            assertTrue(s.live)
+            assertEquals(fighting.keys + CANCEL, touchButtons(), "${w}x$h: bout")
+            if (w > h) assertEquals(place, cancel(), "${w}x$h: Cancel does not move")
+        }
+    }
+
+    @Test
+    fun tapOnTheThumbVotes() {
+        for ((w, h) in phoneSizes) for ((x, down) in listOf(117 to false, 195 to true)) ui(w, h) {
+            toThumbs()
+            assertEquals(fighting.keys + CANCEL, touchButtons(), "${w}x$h: they stay")
+            tap(at(10, 100))
+            assertVoting("${w}x$h")
+            val before = generation
+            tap(at(x, 50))
+            assertVoted(down, before, "${w}x$h, down: $down")
+            tap(button(CANCEL))
+            assertNotNull(s.outcome, "${w}x$h: Cancel closes the last box")
+        }
+    }
+
+    /** Pictures of a real show under its touch buttons, for the eye. */
+    @Test
+    fun arenaControlsPictures() {
+        val dir = System.getenv("CENTURION_EVIDENCE_DIR")?.takeIf { it.isNotBlank() }?.let(::File) ?: return
+        dir.mkdirs()
+        for ((w, h) in listOf(360 to 640, 640 to 360)) {
+            fun picture(name: String, to: Ui.() -> Unit) = ui(w, h, density = 2f) { to(); save(File(dir, "task-9b-$name-${w}x$h-after.png")) }
+            picture("cards") {
+                ticks(2)
+                type('x')
+                type('x')
+            }
+            picture("bout") {
+                toBout()
+                finger(1, button(ADVANCE))
+                ticks(60)
+                finger(1, null)
+                finger(1, button(SHORT_BUTTON))
+                ticks(20)
+            }
+            picture("vote") {
+                toThumbs()
+                tap(at(10, 100))
+                assertVoting("vote")
+            }
         }
     }
 

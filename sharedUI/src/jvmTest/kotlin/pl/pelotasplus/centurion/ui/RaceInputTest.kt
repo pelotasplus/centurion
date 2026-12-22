@@ -1,28 +1,11 @@
 package pl.pelotasplus.centurion.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.pointer.PointerButtons as HostButtons
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.PointerId
-import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.ui.scene.ComposeScenePointer
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Density
-import org.jetbrains.skia.EncodedImageFormat
 import pl.pelotasplus.centurion.boot.BootOutcome
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
@@ -37,7 +20,6 @@ import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.MapOutcome
 import pl.pelotasplus.centurion.strategic.MenuDesc
 import pl.pelotasplus.centurion.text.FontLoader
-import pl.pelotasplus.centurion.text.TextLayout
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -56,7 +38,7 @@ class RaceInputTest {
     private val steering = setOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT)
     private val phoneSizes = listOf(360 to 640, 640 to 360, 800 to 360)
 
-    private inner class Host(ready: LoadResult.Ready, val w: Int, val h: Int, private val density: Float, races: Int) {
+    private inner class Host(ready: LoadResult.Ready, val w: Int, val h: Int, density: Float, races: Int) {
         val s = GameSession(ready, BootOptions(biosTicks = 0), script = { m ->
             m.context = InputContext.StrategicMap
             m.display.dac.loadCmap(m.assets.cmap)
@@ -71,21 +53,11 @@ class RaceInputTest {
             }
             BootOutcome.GameOver(MapOutcome.Quit)
         })
-        val pointer = CanvasPointer()
-        val scene = ImageComposeScene((w * density).toInt(), (h * density).toInt(), Density(density)) {
-            val frame = s.frameVersion
-            MaterialTheme {
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    GameCanvas(
-                        s.machine.display.screen, s.machine.display.dac.toPalette(),
-                        Modifier.fillMaxSize().gamePointer(s, pointer), frameVersion = frame,
-                    )
-                    ShellChrome(s.machine.context, true, false, pointer.touch, s.actionStarted, s::post, {}, {}, {}, {})
-                }
-            }
-        }
-        val ds get() = s.machine.ds
         private var now = 0L
+        private val ui = SessionScene(s, w, h, density) { now }
+        val pointer get() = ui.pointer
+        val scene get() = ui.scene
+        val ds get() = s.machine.ds
 
         /** `DS:8A9E`: 1 right, 2 left, 4 up, 8 down. */
         val direction get() = ds.u8(0x8A9E)
@@ -108,11 +80,13 @@ class RaceInputTest {
             scene.render(now * 1_000_000)
         }
 
-        /** The phone turned, or the window resized, to [w]x[h] pixels, the fingers still down. */
-        fun rotate(w: Int, h: Int) {
-            scene.constraints = Constraints(maxWidth = w, maxHeight = h)
-            scene.render(now * 1_000_000)
-        }
+        fun rotate(w: Int, h: Int) = ui.rotate(w, h)
+        fun finger(id: Long, at: Offset?) = ui.finger(id, at)
+        fun buttonRects() = ui.buttonRects()
+        fun button(label: String) = ui.button(label)
+        fun touchButtons() = ui.touchButtons()
+        fun itemRect(d: MenuDesc, i: Int) = ui.itemRect(d, i)
+        fun save(file: File) = ui.save(file)
 
         fun type(vararg keys: Char) = keys.forEach { s.post(GameAction.Char(it.code)); ticks(3) }
 
@@ -130,46 +104,6 @@ class RaceInputTest {
                 buttons = HostButtons(isPrimaryPressed = down and 1 != 0, isSecondaryPressed = down and 2 != 0),
             )
             scene.render(now * 1_000_000)
-        }
-
-        private val fingers = LinkedHashMap<Long, Offset>()
-
-        /** Finger [id] at [at], or lifted when null; the others stay. */
-        fun finger(id: Long, at: Offset?) {
-            val type = if (at == null) PointerEventType.Release else if (id in fingers) PointerEventType.Move else PointerEventType.Press
-            val lifted = fingers[id]
-            if (at != null) fingers[id] = at
-            scene.sendPointerEvent(
-                type,
-                fingers.map { (i, p) -> ComposeScenePointer(PointerId(i), if (at == null && i == id) lifted!! else p, !(at == null && i == id), PointerType.Touch) },
-                timeMillis = now,
-            )
-            if (at == null) fingers -= id
-            scene.render(now * 1_000_000)
-        }
-
-        /** Where the buttons are, by their text, once the scene has nothing left to draw. */
-        fun buttonRects(): Map<String, Rect> {
-            var n = 0
-            while (scene.hasInvalidations() && n++ < 10) scene.render(now * 1_000_000)
-            fun all(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::all)
-            return scene.semanticsOwners.flatMap { all(it.rootSemanticsNode) }
-                .mapNotNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.let { t -> t.joinToString("") { it.text } to n.boundsInRoot } }.toMap()
-        }
-
-        fun button(label: String): Offset = buttonRects().getValue(label).center
-
-        /** The touch buttons in view, without the shell's own three. */
-        fun touchButtons() = buttonRects().keys - setOf("Help", "Debug", "Settings")
-
-        /** Item [i] on the canvas, its mark and label; the box that takes the click goes on to the right. */
-        fun itemRect(d: MenuDesc, i: Int): Rect {
-            val image = CanvasMapping.destRect(w * density, h * density)
-            fun x(v: Int) = image.left + v * image.width / 320
-            fun y(v: Int) = image.top + v * image.height / 200
-            val left = d.x1 + d.boxX1(i)
-            val right = left + 0x0B + TextLayout.measure(s.machine.gfx.font(), d.label(i))
-            return Rect(x(left), y(d.y1 + d.boxY1(i)), x(right), y(d.y1 + d.boxY2(i) + 1))
         }
 
         fun key(key: Key, ch: Char, down: Boolean) = s.hostKey((HostKeys.map(key, ch.code, down) as HostInput.Game).key)
@@ -707,10 +641,7 @@ class RaceInputTest {
     fun raceControlsPictures() {
         val dir = System.getenv("CENTURION_EVIDENCE_DIR")?.takeIf { it.isNotBlank() }?.let(::File) ?: return
         dir.mkdirs()
-        fun Host.save(name: String) {
-            val png = assertNotNull(scene.render(1_000_000_000_000).encodeToData(EncodedImageFormat.PNG))
-            File(dir, "task-10-race-$name-${w}x$h-after.png").writeBytes(png.bytes)
-        }
+        fun Host.save(name: String) = save(File(dir, "task-10-race-$name-${w}x$h-after.png"))
         for ((w, h) in phoneSizes) host(w, h, density = 2f) {
             toTrack()
             repeat(20) { frame() }

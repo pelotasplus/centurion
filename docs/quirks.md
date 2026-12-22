@@ -1046,7 +1046,7 @@ This file is the source of truth for tests and debug behaviour.
 - Rationale: a vote must be meant. What is held when the box closes is dead until it is let go. `DS:00A2` cannot tell a press from a key repeat or from a shared bit coming back, so the host, which knows what is down, ends the holds. For bits still set in `DS:00A2` then, let go means clear for two ticks running, because a release that shares bits with another held key clears it for one tick
 - Limits: the host's releases are applied from the tick after the box has closed, one a tick. A new press of a bit that was held then does not count if it comes before that bit has been clear for two ticks (about 30 ms)
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: `ArenaShowTest.Q_ARENA_06_aHeldGuardDoesNotVote`, `ArenaShowTest.Q_ARENA_06_aSharedBitComingBackDoesNotVote`, `ArenaInputTest.Q_ARENA_06_aSharedBitComingBackAsTheBoxClosesDoesNotVote`, `ArenaInputTest.Q_ARENA_06_aKeyRepeatAfterTheVoteBeganDoesNotVote`, `ArenaInputTest.Q_ARENA_06_aPressAfterTheBoxHasClosedVotes`, `LiveInputTest.endHoldsDropsWhatLiveOffDrops`, `ArenaShowTest.aPressQueuedAsTheBoutEndsIsDropped`, `ArenaInputTest.theMachinesOwnLiveTakesTheKeysFromTheBoutToTheVote`; planned in Plan 4d Task 9b (`ArenaInputTest.Q_ARENA_06_aGuardButtonHeldOverTheEndDoesNotVote`)
+- Tests: `ArenaShowTest.Q_ARENA_06_aHeldGuardDoesNotVote`, `ArenaShowTest.Q_ARENA_06_aSharedBitComingBackDoesNotVote`, `ArenaInputTest.Q_ARENA_06_aSharedBitComingBackAsTheBoxClosesDoesNotVote`, `ArenaInputTest.Q_ARENA_06_aKeyRepeatAfterTheVoteBeganDoesNotVote`, `ArenaInputTest.Q_ARENA_06_aPressAfterTheBoxHasClosedVotes`, `LiveInputTest.endHoldsDropsWhatLiveOffDrops`, `ArenaShowTest.aPressQueuedAsTheBoutEndsIsDropped`, `ArenaInputTest.theMachinesOwnLiveTakesTheKeysFromTheBoutToTheVote`, `ArenaInputTest.Q_ARENA_06_aGuardButtonHeldOverTheEndDoesNotVote`
 - Status: decided
 
 ### Q-ARENA-07 A press between two orders is lost
@@ -1059,7 +1059,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: deterministic-default
 - Rationale: never drop a tap (`Q-INPUT-04`); most touch taps would do nothing at level 0
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: `ArenaShowTest.Q_ARENA_07_aShortPressCountsAtTheNextOrder`, `ArenaShowTest.Q_ARENA_07_aHeldKeyIsAsInDos`, `ArenaShowTest.Q_ARENA_07_aTapDuringAHoldCounts`, `ArenaShowTest.Q_ARENA_07_aSharedBitComingBackIsNoPress`; planned in Plan 4d Task 9b (`ArenaInputTest.aTapOnShortWhileAdvanceIsHeldAttacks`)
+- Tests: `ArenaShowTest.Q_ARENA_07_aShortPressCountsAtTheNextOrder`, `ArenaShowTest.Q_ARENA_07_aHeldKeyIsAsInDos`, `ArenaShowTest.Q_ARENA_07_aTapDuringAHoldCounts`, `ArenaShowTest.Q_ARENA_07_aSharedBitComingBackIsNoPress`, `ArenaInputTest.aTapOnShortAttacks`, `ArenaInputTest.aTapOnShortWhileAdvanceIsHeldAttacks`
 - Status: decided
 
 ### Q-ARENA-08 Length of a pass and of the crowd's cooling

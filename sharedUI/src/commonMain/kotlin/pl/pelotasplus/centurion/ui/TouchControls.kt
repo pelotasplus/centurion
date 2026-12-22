@@ -67,6 +67,12 @@ const val BRAKE = "Brake"
 const val WHIP = "Whip"
 const val LASH_LEFT = "Lash L"
 const val LASH_RIGHT = "Lash R"
+const val ADVANCE = "Advance"
+const val BACK = "Back"
+const val LONG = "Long"
+const val SHORT = "Short"
+const val HIGH = "High"
+const val LOW = "Low"
 
 /** Touch buttons for [context]; none unless the touch-controls setting is on. [actionStarted]: [GameSession.actionStarted]. */
 fun overlayActions(context: InputContext, touch: Boolean, actionStarted: Boolean = false): List<String> = if (!touch) emptyList() else when (context) {
@@ -80,12 +86,14 @@ fun overlayActions(context: InputContext, touch: Boolean, actionStarted: Boolean
     // place: the next tap, still meant for the track, would otherwise close the result box or cut the medics.
     InputContext.ChariotRace ->
         if (actionStarted) listOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT, CANCEL) else listOf(CANCEL)
-    InputContext.Arena -> listOf(CANCEL)
+    // As in the race. In the vote High and Low are the thumbs.
+    InputContext.Arena -> if (actionStarted) listOf(ADVANCE, BACK, LONG, SHORT, HIGH, LOW, CANCEL) else listOf(CANCEL)
 }
 
 /** The buttons of [overlayActions] that stand left and right of the picture where there is room; null: always in rows. */
 internal fun columnActions(context: InputContext): Pair<List<String>, List<String>>? = when (context) {
     InputContext.ChariotRace -> listOf(TURN_LEFT, TURN_RIGHT, CANCEL) to listOf(WHIP, LASH_LEFT, LASH_RIGHT, BRAKE)
+    InputContext.Arena -> listOf(ADVANCE, BACK, CANCEL) to listOf(LONG, SHORT, HIGH, LOW)
     else -> null
 }
 
@@ -119,6 +127,17 @@ internal fun chariotRaceDirectionBits(action: String): Int? = when (action) {
     else -> null
 }
 
+/** `DS:00A2` bits for a holdable Arena button (`ov3:B909`), or null for [CANCEL]. */
+internal fun arenaDirectionBits(action: String): Int? = when (action) {
+    ADVANCE -> 2
+    BACK -> 1
+    LONG -> 8 or 2
+    SHORT -> 4 or 2
+    HIGH -> 8
+    LOW -> 4
+    else -> null
+}
+
 /** Semantic [GameAction] emitted by a tap SeaDuel touch button (`'r'` lowercase per Q-NAVAL-08), or null. */
 internal fun seaDuelTapAction(action: String): GameAction? = when (action) {
     FIRE_POT -> GameAction.Char(' '.code)
@@ -141,13 +160,16 @@ internal class SideColumns(val left: List<String>, val right: List<String>, val 
 
 /**
  * The side columns in a window of [width] x [height] with [room] above the Help row, or null where the buttons stay in
- * rows: too narrow a bar for the labels, or too little room for every button of the longer column.
+ * rows: too narrow a bar for the labels, or too little room for every button of the longer column. Before the action
+ * they hold what [overlayActions] shows, each button where it will stay.
  */
 @Composable
 internal fun sideColumns(context: InputContext, actionStarted: Boolean, width: Dp, height: Dp, room: Dp): SideColumns? {
     val (left, right) = columnActions(context) ?: return null
     val bar = (width - height * 4 / 3) / 2
-    if (!context.rules.sideColumns || !actionStarted || bar < MIN_COLUMN_BAR) return null
+    if (!context.rules.sideColumns || bar < MIN_COLUMN_BAR) return null
+    // In rows the arena's Cancel would cover the training menu, where a tap on it loses the man (Q-ARENA-01).
+    if (!actionStarted && context != InputContext.Arena) return null
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelLarge
     val density = LocalDensity.current
@@ -163,7 +185,8 @@ internal fun sideColumns(context: InputContext, actionStarted: Boolean, width: D
             }
         }
     } ?: return null
-    return SideColumns(left, right, bar, fontSize)
+    val shown = overlayActions(context, touch = true, actionStarted)
+    return SideColumns(left.filter(shown::contains), right.filter(shown::contains), bar, fontSize)
 }
 
 /** One of the [SideColumns]. A touch between its buttons goes no further: on the track the canvas takes drags in the bars too. */
@@ -201,7 +224,8 @@ fun TouchControls(
     val actions = overlayActions(context, touch, actionStarted)
     if (actions.isEmpty()) return
     FlowRow(
-        modifier = modifier,
+        // In the arena a touch between the buttons goes no further: it would close a box or vote.
+        modifier = if (context == InputContext.Arena) modifier.pointerInput(Unit) {} else modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
@@ -225,6 +249,7 @@ private fun TouchButton(
     val dirBits = when (context) {
         InputContext.SeaDuel -> seaDuelDirectionBits(a)
         InputContext.ChariotRace -> chariotRaceDirectionBits(a)
+        InputContext.Arena -> arenaDirectionBits(a)
         else -> null
     }
     if (dirBits != null) {
