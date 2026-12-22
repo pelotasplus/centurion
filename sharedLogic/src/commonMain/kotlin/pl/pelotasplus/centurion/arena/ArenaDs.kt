@@ -163,6 +163,16 @@ internal fun DsImage.setFighterDead(f: Int, v: Int) = w8(f + FIGHTER_DEAD, v)
 internal fun DsImage.fighterHp(f: Int): Int = s8(f + FIGHTER_HP)
 internal fun DsImage.setFighterHp(f: Int, v: Int) = w8(f + FIGHTER_HP, v)
 
+// The animation entry of his state: s8 step, u8 next state, u8 sprite, u8 flags.
+
+private fun DsImage.fighterEntry(f: Int): Int = fighterTable(f) + 4 * fighterState(f)
+internal fun DsImage.fighterStep(f: Int): Int = s8(fighterEntry(f))
+internal fun DsImage.fighterNext(f: Int): Int = u8(fighterEntry(f) + 1)
+internal fun DsImage.fighterFlags(f: Int): Int = u8(fighterEntry(f) + 3)
+
+/** Free to take an order (`ov3:B8F9`, `BF36`). */
+internal fun DsImage.fighterIdle(f: Int): Boolean = fighterFlags(f) and 1 != 0
+
 private fun man(i: Int, field: Int) = GLADIATORS + GLADIATOR_SIZE * i + field
 
 /** Pointer to the name, which ends in a space ("Flavius "). */

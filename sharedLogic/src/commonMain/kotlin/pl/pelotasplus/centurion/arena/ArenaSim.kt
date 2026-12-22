@@ -23,7 +23,7 @@ private const val DECISION = 0x1E
 
 // Fighter states an order can give; a cat's attack is LONG_ATTACK. FFh, reached after a fall, ends the bout.
 private const val STAND = 0
-private const val ADVANCE = 1
+internal const val ADVANCE = 1
 private const val STEP_BACK = 2
 private const val LONG_ATTACK = 3
 private const val SHORT_ATTACK = 4
@@ -35,7 +35,6 @@ private const val CAT_FALL = 4
 private const val FALLEN = 0xFF
 
 // Flags of an animation entry.
-private const val IDLE = 1
 private const val ATTACK = 6
 private const val GUARD = 0x18
 
@@ -142,15 +141,13 @@ class ArenaSim(val ds: DsImage, val rng: Rng, val timer: PcTimer, private val so
         }
     }
 
-    private fun entry(f: Int) = ds.fighterTable(f) + 4 * ds.fighterState(f)
-    private fun flags(f: Int) = ds.u8(entry(f) + 3)
     private fun fallen(f: Int) = ds.fighterState(f) == FALLEN
 
     /** `B8D2..B8FD`, `B99D..B9C6`: the timer starts again even if he is busy, and the order is lost. */
     private fun orderDue(side: Side, f: Int, passesALevel: Int): Boolean {
         if (side.orderTimer > 0) return false
         side.orderTimer = (4 - ds.fighterLevel(f)) * passesALevel
-        return flags(f) and IDLE != 0
+        return ds.fighterIdle(f)
     }
 
     /** `B902..B98F`: P's order. One that is refused leaves the state as it is. */
@@ -240,7 +237,7 @@ class ArenaSim(val ds: DsImage, val rng: Rng, val timer: PcTimer, private val so
     }
 
     private fun steppedX(side: Side, f: Int): Int {
-        val x = ds.fighterX(f) + if (side.steps) ds.s8(entry(f)) else 0
+        val x = ds.fighterX(f) + if (side.steps) ds.fighterStep(f) else 0
         side.steps = false
         return x
     }
@@ -248,16 +245,16 @@ class ArenaSim(val ds: DsImage, val rng: Rng, val timer: PcTimer, private val so
     private fun endState(side: Side, f: Int, other: Int) {
         if (side.stateTimer != 0) return
         strike(f, other)
-        ds.setFighterState(f, ds.u8(entry(f) + 1))
+        ds.setFighterState(f, ds.fighterNext(f))
         side.steps = true
         side.stateTimer = PASSES_A_STATE
     }
 
     /** `BBC8`: a hit or a block, if [f] attacks and the other is in reach. The crowd likes both. */
     private fun strike(f: Int, other: Int) {
-        val attack = flags(f) and ATTACK
+        val attack = ds.fighterFlags(f) and ATTACK
         if (attack == 0 || abs(ds.fighterX(other) - ds.fighterX(f)) >= REACH) return
-        if ((flags(other) and GUARD) shr 2 == attack) {
+        if ((ds.fighterFlags(other) and GUARD) shr 2 == attack) {
             ds.w16(ARENA_BLOCKS, ds.u16(ARENA_BLOCKS) + 1)
         } else {
             ds.w16(ARENA_HITS, ds.u16(ARENA_HITS) + 1)

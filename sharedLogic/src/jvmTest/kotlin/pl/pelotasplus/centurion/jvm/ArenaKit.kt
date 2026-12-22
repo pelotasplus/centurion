@@ -1,17 +1,31 @@
 package pl.pelotasplus.centurion.jvm
 
+import pl.pelotasplus.centurion.arena.ARENA_BLOCKS
+import pl.pelotasplus.centurion.arena.ARENA_HITS
+import pl.pelotasplus.centurion.arena.ARENA_O
+import pl.pelotasplus.centurion.arena.ARENA_P
+import pl.pelotasplus.centurion.arena.ArenaSim
 import pl.pelotasplus.centurion.arena.Offers
+import pl.pelotasplus.centurion.arena.ShowEnd
+import pl.pelotasplus.centurion.arena.buyGladiators
+import pl.pelotasplus.centurion.arena.fighterHp
+import pl.pelotasplus.centurion.arena.fighterX
+import pl.pelotasplus.centurion.arena.loadShow
+import pl.pelotasplus.centurion.arena.setUpFighters
 import pl.pelotasplus.centurion.boot.GameAssets
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.machine.PcTimer
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.Rng
 import pl.pelotasplus.centurion.strategic.strategic
+import kotlin.math.abs
+import kotlin.test.assertTrue
 
-/** Shared by the arena tests: the recorded shows and the input that buys two gladiators. */
+/** Shared by the arena tests: the recorded shows, the input that buys two gladiators, and scripted bouts. */
 
 /**
  * A recorded show, `captures/[dir]`: (card slot 0..5, level 0..3) of the [player]'s man and of the [opponent]; level
@@ -99,4 +113,78 @@ internal fun LiveScene.buy(show: ShowSpec) {
         train(level)
     }
     if (show.opponent == null && !done) closeBox() // the refund
+}
+
+/** Counts how often the crowd's timer is started. */
+internal class CountingTimer(ds: DsImage) : PcTimer(ds) {
+    var crowdMarks = 0
+    override fun mark(slot: Int) {
+        if (slot == 1) crowdMarks++
+        super.mark(slot)
+    }
+}
+
+/** A pass and the tick it is on. */
+internal data class At(val pass: Int, val tick: Int)
+
+/** A bout at 4 ticks a pass. [ticks] are those waited, [hits] (blocks too) come before the wait of their pass. */
+internal class Bout(val m: GameMachine) {
+    val ds: DsImage = m.ds
+    val songs = mutableListOf<Int>()
+    private val timer = CountingTimer(ds)
+    val sim = ArenaSim(ds, Rng(ds), timer) { songs += it }
+    var passes = 0
+    var ticks = 0
+    var over = false
+    val hits = mutableListOf<At>()
+    val decays = mutableListOf<At>()
+
+    val hp get() = ds.fighterHp(ARENA_P) to ds.fighterHp(ARENA_O)
+    val x get() = ds.fighterX(ARENA_P) to ds.fighterX(ARENA_O)
+    val close get() = abs(ds.fighterX(ARENA_P) - ds.fighterX(ARENA_O)) < 0x14
+    val counts get() = ds.u16(ARENA_HITS) to ds.u16(ARENA_BLOCKS)
+
+    private fun marked(at: At, into: MutableList<At>, step: () -> Boolean): Boolean {
+        val before = timer.crowdMarks
+        return step().also { repeat(timer.crowdMarks - before) { into += at } }
+    }
+
+    fun run(limit: Int, orders: () -> Int) = apply {
+        while (!over && passes < limit) {
+            passes++
+            over = !sim.beginPass(orders)
+            if (over) break
+            marked(At(passes, ticks), hits) { sim.endPass(); true }
+            repeat(4) { timer.tick() }
+            ticks += 4
+            over = !marked(At(passes, ticks), decays) { sim.cool() }
+        }
+    }
+
+    /** To the end: the player walks up, then gives [attack]; null = he does nothing. */
+    fun fight(attack: Int?) = run(5000) { if (attack == null) 0 else if (close) attack else 2 }.also { assertTrue(over, "over") }
+}
+
+/** The bout after [player] and [opponent] (card slot, level) are bought; null (SKIPPED) without the data. */
+internal fun bout(player: Pair<Int, Int>, opponent: Pair<Int, Int>): Bout? {
+    val ready = readyOrSkip() ?: return null
+    val ds = capture("slice63/up/entry.bin") ?: return null
+    val scene = arenaScene(ready, ds)
+    var bought = false
+    val assets = loadShow(scene.m)
+    scene.start { bought = buyGladiators(scene.m, assets) }
+    scene.buy(ShowSpec("slice63/up", player, opponent))
+    assertTrue(bought)
+    setUpFighters(ds)
+    return Bout(scene.m).apply { sim.start() }
+}
+
+/** The end walk without its waits; [draw] is called where DOS draws (`ov3:BF8E`). Returns the number of passes. */
+internal fun ShowEnd.walk(draw: () -> Unit = {}): Int {
+    for (pass in 1..1000) {
+        walkBegin()
+        draw()
+        if (walkEnd()) return pass
+    }
+    throw AssertionError("the walk does not end")
 }

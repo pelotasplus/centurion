@@ -1,26 +1,16 @@
 package pl.pelotasplus.centurion.jvm
 
 import pl.pelotasplus.centurion.arena.ARENA_AI
-import pl.pelotasplus.centurion.arena.ARENA_BLOCKS
 import pl.pelotasplus.centurion.arena.ARENA_CROWD
-import pl.pelotasplus.centurion.arena.ARENA_HITS
 import pl.pelotasplus.centurion.arena.ARENA_MOOD
 import pl.pelotasplus.centurion.arena.ARENA_O
 import pl.pelotasplus.centurion.arena.ARENA_P
 import pl.pelotasplus.centurion.arena.ArenaSim
-import pl.pelotasplus.centurion.arena.buyGladiators
-import pl.pelotasplus.centurion.arena.fighterHp
 import pl.pelotasplus.centurion.arena.fighterState
-import pl.pelotasplus.centurion.arena.fighterX
-import pl.pelotasplus.centurion.arena.loadShow
 import pl.pelotasplus.centurion.arena.setFighterHp
 import pl.pelotasplus.centurion.arena.setFighterState
 import pl.pelotasplus.centurion.arena.setFighterX
-import pl.pelotasplus.centurion.arena.setUpFighters
-import pl.pelotasplus.centurion.machine.PcTimer
 import pl.pelotasplus.centurion.state.DsImage
-import pl.pelotasplus.centurion.state.Rng
-import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -28,66 +18,6 @@ import kotlin.test.assertTrue
 
 /** `ov3:B7FE..BB3A`: scripted bouts between men bought on `slice63/up/entry.bin`; the numbers are `tools/arena.py`'s. */
 class ArenaSimTest {
-    private class CountingTimer(ds: DsImage) : PcTimer(ds) {
-        /** How often the crowd's timer was started. */
-        var crowdMarks = 0
-        override fun mark(slot: Int) {
-            if (slot == 1) crowdMarks++
-            super.mark(slot)
-        }
-    }
-
-    /** A pass and the tick it is on. */
-    private data class At(val pass: Int, val tick: Int)
-
-    /** A bout at 4 ticks a pass. [ticks] are those waited, [hits] (blocks too) come before the wait of their pass. */
-    private class Bout(val ds: DsImage) {
-        val songs = mutableListOf<Int>()
-        private val timer = CountingTimer(ds)
-        val sim = ArenaSim(ds, Rng(ds), timer) { songs += it }
-        var passes = 0
-        var ticks = 0
-        var over = false
-        val hits = mutableListOf<At>()
-        val decays = mutableListOf<At>()
-
-        val hp get() = ds.fighterHp(ARENA_P) to ds.fighterHp(ARENA_O)
-        val x get() = ds.fighterX(ARENA_P) to ds.fighterX(ARENA_O)
-        val close get() = abs(ds.fighterX(ARENA_P) - ds.fighterX(ARENA_O)) < 0x14
-        val counts get() = ds.u16(ARENA_HITS) to ds.u16(ARENA_BLOCKS)
-
-        private fun marked(at: At, into: MutableList<At>, step: () -> Boolean): Boolean {
-            val before = timer.crowdMarks
-            return step().also { repeat(timer.crowdMarks - before) { into += at } }
-        }
-
-        fun run(limit: Int, orders: () -> Int) = apply {
-            while (!over && passes < limit) {
-                passes++
-                over = !sim.beginPass(orders)
-                if (over) break
-                marked(At(passes, ticks), hits) { sim.endPass(); true }
-                repeat(4) { timer.tick() }
-                ticks += 4
-                over = !marked(At(passes, ticks), decays) { sim.cool() }
-            }
-        }
-    }
-
-    /** The bout after [player] and [opponent] (card slot, level) are bought; null (SKIPPED) without the data. */
-    private fun bout(player: Pair<Int, Int>, opponent: Pair<Int, Int>): Bout? {
-        val ready = readyOrSkip() ?: return null
-        val ds = capture("slice63/up/entry.bin") ?: return null
-        val scene = arenaScene(ready, ds)
-        var bought = false
-        val assets = loadShow(scene.m)
-        scene.start { bought = buyGladiators(scene.m, assets) }
-        scene.buy(ShowSpec("slice63/up", player, opponent))
-        assertTrue(bought)
-        setUpFighters(ds)
-        return Bout(ds).apply { sim.start() }
-    }
-
     private class Script(
         val player: Pair<Int, Int>, val opponent: Pair<Int, Int>, val attack: Int?,
         val passes: Int, val ticks: Int, val decays: Int, val start: Pair<Int, Int>, val end: Pair<Int, Int>, val crowd: Int,
@@ -106,8 +36,7 @@ class ArenaSimTest {
         for ((n, s) in scripts.withIndex()) {
             val b = bout(s.player, s.opponent) ?: return
             assertEquals(s.start, b.hp, "bout $n: HP at the start")
-            b.run(5000) { if (s.attack == null) 0 else if (b.close) s.attack else LEFT }
-            assertTrue(b.over, "bout $n is over")
+            b.fight(s.attack)
             assertEquals(
                 listOf(s.passes, s.ticks, s.decays, s.end, s.crowd, s.counts),
                 listOf(b.passes, b.ticks, b.decays.size, b.hp, b.ds.u16(ARENA_CROWD), b.counts),
@@ -172,24 +101,27 @@ class ArenaSimTest {
     }
 
     /** The first pass of a new bout with the men at these x, O ready to decide. */
-    private fun firstPass(opponent: Pair<Int, Int>, xP: Int, xO: Int, held: Int = 0, hpO: Int = 10): DsImage? {
+    private fun firstPass(opponent: Pair<Int, Int>, xP: Int, xO: Int, held: Int = 0, hpO: Int = 10, stateP: Int = 0): DsImage? {
         val b = bout(0 to 3, opponent) ?: return null
         b.ds.setFighterX(ARENA_P, xP)
         b.ds.setFighterX(ARENA_O, xO)
         b.ds.setFighterHp(ARENA_O, hpO)
+        b.ds.setFighterState(ARENA_P, stateP)
         b.ds.w8(ARENA_AI, 0x1D)
         assertTrue(b.sim.beginPass { held })
         return b.ds
     }
 
-    /** `ov3:B937`, `B946`: at the wall itself an order out is refused. */
+    /** `ov3:B937`, `B946`: at the wall itself an order out is refused, and a guard (idle too) stays up. */
     @Test
     fun thePlayerStopsAtTheWalls() {
-        fun state(x: Int, held: Int) = firstPass(4 to 0, x, 0x10, held)?.fighterState(ARENA_P)
-        assertEquals(2, state(0x121, RIGHT) ?: return)
-        assertEquals(0, state(0x122, RIGHT))
-        assertEquals(1, state(0x1F, LEFT))
-        assertEquals(0, state(0x1E, LEFT))
+        fun state(before: Int, x: Int, held: Int) = firstPass(4 to 0, x, 0x10, held, stateP = before)?.fighterState(ARENA_P)
+        for (before in listOf(0, 5, 6)) {
+            assertEquals(2, state(before, 0x121, RIGHT) ?: return)
+            assertEquals(before, state(before, 0x122, RIGHT))
+            assertEquals(1, state(before, 0x1F, LEFT))
+            assertEquals(before, state(before, 0x1E, LEFT))
+        }
     }
 
     /** `ov3:BCA4`: man 9 (personality 2) advances from 24h on, farther away he guards. */

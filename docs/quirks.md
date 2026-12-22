@@ -1000,7 +1000,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: original behaviour; saves stay byte-compatible
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: planned in Plan 4d Task 6 (`ShowEndTest.Q_ARENA_02_catsDieWithoutANewBody`)
+- Tests: `ShowEndTest.Q_ARENA_02_catsDieWithoutANewBody`
 - Status: decided
 
 ### Q-ARENA-03 A click beside the cards hangs the game
