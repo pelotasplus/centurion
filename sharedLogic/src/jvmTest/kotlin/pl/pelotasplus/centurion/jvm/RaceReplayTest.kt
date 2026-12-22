@@ -36,8 +36,11 @@ import kotlin.test.assertTrue
 class RaceReplayTest {
     /**
      * [records] frame records; [missed]: the records after which the recorder missed a frame head, once for each.
-     * [skill] is the skill base before and after, [medics] the frames of the medics scene, [paradeCut] the pose frame of
-     * the win parade at which a key ended it, null when it ran out.
+     * [skill] is the skill base before and after, [paradeCut] the pose frame of the win parade at which a key ended it,
+     * null when it ran out.
+     *
+     * [medics], the frames of the medics scene, is the port's own count: no record falls inside the scene. The recorder's
+     * clock confirms it, with 8 * medics + 3 ticks in both races that have one ([theClockAgreesWithTheMissedHeads]).
      *
      * [compared] and [changed] count bytes of the frame and end records: compared, and of those the ones the game had
      * changed since the record before. [afterChanged]: bytes of `after.bin` compared that differ from `frame0.bin`; the
@@ -333,39 +336,56 @@ class RaceReplayTest {
         assertEquals(emptyList(), unused.map { "%04X".format(it) })
     }
 
-    /** `DS:C322` aside, one frame fewer or more never gives the next record: [Spec.missed] cannot hide an error. */
+    /**
+     * `DS:C322` aside, one frame fewer or more never gives the next record: [Spec.missed] cannot hide an error. The
+     * right number, tried the same way, always does, so it is the count that makes the difference.
+     */
     @Test
     fun aWrongNumberOfFramesNeverMatches() {
         val recordings = recordings() ?: return
         val except = hostBytes + (RACE_FRAMES..RACE_FRAMES + 1)
-        var tried = 0
+        var right = 0
+        var wrong = 0
         for ((spec, rec) in recordings) {
             val run = race(spec, rec) { n, frames ->
-                for (wrong in listOf(frames - 1, frames + 1)) {
+                fun after(count: Int): List<String> {
                     val other = run(ds.bytes)
-                    repeat(wrong) { other.frame() }
-                    assertTrue(other.ds.diff(rec.log[n + 1], except).isNotEmpty(), "${spec.dir} record ${n + 1} after $wrong frames")
-                    tried++
+                    other.m.mouse.feed(rec.log[n])
+                    repeat(count) { other.frame() }
+                    return other.ds.diff(rec.log[n + 1], except)
+                }
+                assertEquals(emptyList(), after(frames), "${spec.dir} record ${n + 1} after the right $frames frames")
+                right++
+                for (count in listOf(frames - 1, frames + 1)) {
+                    assertTrue(after(count).isNotEmpty(), "${spec.dir} record ${n + 1} matches after $count frames, not $frames")
+                    wrong++
                 }
             }
             assertSame(run, spec)
         }
-        assertEquals(2 * TOTALS[0], tried)
+        assertEquals(TOTALS[0] to 2 * TOTALS[0], right to wrong)
     }
 
-    /** The recorder's clock gives the same missed heads: a frame takes 7 ticks. */
+    /** The recorder's clock gives the same missed heads, 7 ticks a frame, and the same [Spec.medics], 8 a frame and 3 over. */
     @Test
     fun theClockAgreesWithTheMissedHeads() {
         val recordings = recordings() ?: return
         val slow = mutableListOf<String>()
+        val medics = mutableListOf<String>()
         for ((spec, rec) in recordings) {
             for (n in 0 until spec.records) {
                 val ticks = rec.log[n + 1].t - rec.log[n].t
                 if (ticks / 7 != 1L + spec.missed.count { it == n }) slow += "${spec.dir} $n: $ticks"
+                // The scene is in the last frame.
+                if (spec.medics > 0 && n == spec.records - 1) {
+                    assertEquals(8L * spec.medics + 3, ticks, "${spec.dir}: ticks of the medics scene")
+                    medics += spec.dir
+                }
             }
         }
         // The two medics scenes, and one frame of the lash race that took 14 ticks.
         assertEquals(listOf("slice7/race1 175: 763", "slice19/race5 232: 595", "slice58/lash 0: 14"), slow)
+        assertEquals(listOf("slice7/race1", "slice19/race5"), medics)
     }
 
     /** The third contact of a rect lands on the next one's: `DS:C34C` in race4. */
@@ -425,7 +445,7 @@ class RaceReplayTest {
     /**
      * How long the win parades were. The recorder did not log them; `after.bin` has the brazier's byte, stepped mod 5 in
      * every frame, and the RNG, called on the first 34 pose frames only. For race3 both ask for 18 pose frames, as
-     * `tools/proofs.py` gives it. The other two match the listing's full 76 (`ov4:C1FE`), but also 36, 41, .. 71.
+     * `tools/proofs.py` gives it. The other two match the listing's full 76 (`ov4:C207..C20B`), but also 36, 41, .. 71.
      */
     @Test
     fun theWinParadesHaveTheirRecordedLength() {
@@ -460,7 +480,7 @@ class RaceReplayTest {
             mapOf(0x83A0 to 0x50, 0x87D0 to 0x60, 0xAAB0 to 0x18, 0xC080 to 0x90, 0xC2B0 to 0xC0)
         val PROVINCES = 0x526C to 27 * 32
 
-        /** Frames of the win parade: the four gallop past, the player poses (`ov4:C055..C10C`, `C1FE` n > 4Bh). */
+        /** Frames of the win parade: the four gallop past, the player poses (`ov4:C055..C10C`, `C207..C20B` n > 4Bh). */
         const val PARADE_GALLOP = 99
         const val PARADE_POSES = 76
 

@@ -117,7 +117,11 @@ import kotlin.test.assertTrue
  */
 class RaceSimTest {
     /** `A xor B` of the first draws from 0000/0000, from a separate Python LCG. */
-    private val raw = intArrayOf(0x61B2, 0xA1F2, 0x8BC4, 0xD5F4, 0xCE0E, 0x3066, 0x1E00, 0xADA8, 0x2F2A, 0xC35A)
+    private val raw = intArrayOf(
+        0x61B2, 0xA1F2, 0x8BC4, 0xD5F4, 0xCE0E, 0x3066, 0x1E00, 0xADA8, 0x2F2A, 0xC35A,
+        0x9B1C, 0x4B5C, 0xC706, 0x850E, 0x9358, 0x9050, 0xEEA2, 0x7122, 0x2D54, 0x7404,
+        0x913E, 0xD896, 0xA290, 0x0E78, 0x411A, 0xF00A, 0xF3EC, 0x7AEC, 0x0636, 0x5D3E,
+    )
 
     /** Heap address of chariot i's tree: horses, body, wreck, thrown driver; four driver poses under the body. */
     private fun node(i: Int, k: Int) = 0xD000 + 0x100 * i + 0x10 * k
@@ -532,6 +536,20 @@ class RaceSimTest {
         assertEquals(listOf(0xA, 0xA, 0x19), beside(100, 53))  // ahead: round the outside from an inner lane
     }
 
+    /**
+     * Chariots 1 and 2 fill rect 1 outside, so the player there runs on into rect 2 inside (Q-RACE-01) and is on both
+     * sides at once: the outside is asked first (`ov4:DBC5`, then `DBCD`), and lashes at rect 0 (`DDE8..DE06`).
+     */
+    @Test
+    fun aiAsksForThePlayerOutsideBeforeInside() = onRace {
+        ds.w16(RACE_STACK_GARBAGE, 0xFFFF)
+        place(0, 100, 100); place(1, 144, 140); place(2, 144, 140); place(3, 144, 100)
+        sim.ai()
+        assertEquals(listOf(3, 0, 0x19), listOf(ds.raceOrder(0), ds.u8(HOLD_ORD), ds.u8(HOLD_N)))
+        sim.contacts(0) // ai() went on to the other chariots
+        assertEquals(listOf(0x13, 0x23, 0x11, 0x12, 0x13, 0x23), ds.bytesAt(RACE_CONT, 6))
+    }
+
     @Test
     fun aiBrakesForTheFallenPlayerOnlyWhenBehind() {
         fun order(cbaa: Int) = race {
@@ -915,13 +933,16 @@ class RaceSimTest {
 
     // ------------------------------------------------------------------ dust
 
+    /** `ov4:B0E6..B10E`. The first dot alone would not tell rand(4Dh) from rand(4Eh); the second does. */
     @Test
     fun dustInitRollsColumnRowPattern() = onRace {
         sim.dustInit()
         assertEquals(30, draws())
         assertEquals(
-            listOf((raw[0] * 0x4D ushr 16) * 4 + 5, (raw[1] * 0x6D ushr 16) + 0x2D, (raw[2].toLong() * 0xFFFF ushr 16).toInt()),
-            ds.wordsAt(RACE_DUST, 3),
+            (0 until 30 step 3).flatMap { k ->
+                listOf((raw[k] * 0x4D ushr 16) * 4 + 5, (raw[k + 1] * 0x6D ushr 16) + 0x2D, (raw[k + 2].toLong() * 0xFFFF ushr 16).toInt())
+            },
+            ds.wordsAt(RACE_DUST, 30),
         )
     }
 
@@ -1008,6 +1029,10 @@ class RaceSimTest {
         assertEquals(-18 to 0xFFFF, row(80, 88, -30))
         assertEquals(292 to 0, row(100, 76, 171))
         assertEquals(300 to 0, row(100, 75, 100))
+        // Exactly 24 is no jump (`ov4:BB0D`, jle), to either side; 25 is.
+        assertEquals(104 to 0xFFFF, row(100, 76, 100))
+        assertEquals(96 to 0xFFFF, row(76, 100, 100))
+        assertEquals(-100 to 0, row(75, 100, 100))
         assertEquals(244 to 0, row(10, 360, 200)) // 18 ahead across the line
         assertEquals(100 + 8 * 184 to 0, row(184, 0, 100))
         assertEquals(100 - 8 * 183 to 0, row(185, 0, 100))
