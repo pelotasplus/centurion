@@ -20,11 +20,10 @@ import androidx.compose.ui.scene.ComposeScenePointer
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import org.jetbrains.skia.EncodedImageFormat
 import pl.pelotasplus.centurion.boot.BootOutcome
-import pl.pelotasplus.centurion.data.DataSource
-import pl.pelotasplus.centurion.data.GameDataLoader
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
@@ -39,12 +38,10 @@ import pl.pelotasplus.centurion.strategic.MapOutcome
 import pl.pelotasplus.centurion.strategic.MenuDesc
 import pl.pelotasplus.centurion.text.FontLoader
 import pl.pelotasplus.centurion.text.TextLayout
-import pl.pelotasplus.centurion.util.findCaseInsensitive
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -55,21 +52,7 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
 class RaceInputTest {
-    private fun ready(): LoadResult.Ready? {
-        val path = System.getenv("CENTURION_DATA_DIR")
-        if (path.isNullOrBlank()) {
-            println("SKIPPED: CENTURION_DATA_DIR not set")
-            return null
-        }
-        val dir = File(path)
-        val source = object : DataSource {
-            override fun list() = dir.list()?.toList().orEmpty()
-            override fun read(name: String) = findCaseInsensitive(list(), name)?.let { File(dir, it).readBytes() }
-        }
-        return assertIs<LoadResult.Ready>(GameDataLoader.validate(source))
-    }
-
-    private val data by lazy(::ready)
+    private val data by lazy(::readyOrSkip)
     private val steering = setOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT)
     private val phoneSizes = listOf(360 to 640, 640 to 360, 800 to 360)
 
@@ -122,6 +105,12 @@ class RaceInputTest {
             val f = frames
             var n = 0
             while (frames == f) { assertTrue(n++ < 10, "the race stands still"); now += 14; s.onFrame(now) }
+            scene.render(now * 1_000_000)
+        }
+
+        /** The phone turned to [w]x[h] pixels, the fingers still down. */
+        fun rotate(w: Int, h: Int) {
+            scene.constraints = Constraints(maxWidth = w, maxHeight = h)
             scene.render(now * 1_000_000)
         }
 
@@ -536,6 +525,77 @@ class RaceInputTest {
         }
     }
 
+    /** Between the buttons and beside them, in the bars: no drag on the track, no click on the box. */
+    @Test
+    fun aTapInAColumnGapReachesNothing() {
+        for ((w, h) in listOf(640 to 360, 800 to 360)) host(w, h) {
+            fun drag(from: Offset): List<Int> {
+                finger(1, from)
+                frame()
+                finger(1, from + Offset(-10f, 0f))
+                frame()
+                val steered = listOf(direction, buttons)
+                finger(1, null)
+                frame(); frame()
+                return steered
+            }
+            toTrack()
+            val rects = buttonRects()
+            val (left, right) = assertNotNull(columnActions(InputContext.ChariotRace))
+            val gaps = listOf(left, right).flatMap { column ->
+                val places = column.map(rects::getValue)
+                val between = places.zipWithNext { a, b ->
+                    assertTrue(b.top > a.bottom, "a gap between $a and $b")
+                    Offset(a.center.x, (a.bottom + b.top) / 2)
+                }
+                between + Offset(places[0].left - 2, places[0].center.y) + Offset(places[0].right + 2, places[0].center.y)
+            }
+            val above = Offset(rects.getValue(WHIP).center.x, rects.getValue(WHIP).top - 20)
+            assertEquals(listOf(2, 0), drag(above), "${w}x$h: a drag in the bar above the buttons steers")
+            for (gap in gaps) assertEquals(listOf(0, 0), drag(gap), "${w}x$h: a drag from $gap")
+            endTrack()
+            ticks(20)
+            for (gap in gaps) {
+                tap(gap)
+                assertNull(s.outcome, "${w}x$h: a tap at $gap closes the box")
+                assertEquals(2, depth, "${w}x$h: $gap")
+            }
+            tap(Offset(w / 2f, h / 2f))
+            assertNotNull(s.outcome, "${w}x$h: a tap on the picture closes it")
+        }
+    }
+
+    /** Between rows and columns the buttons are new ones: the old lets go once, and the finger left over does nothing. */
+    @Test
+    fun rotationLetsGoOfAHeldRaceButton() {
+        for ((from, to) in listOf((640 to 360) to (360 to 640), (360 to 640) to (640 to 360))) {
+            for ((label, bits) in listOf(WHIP to 8, TURN_LEFT to 2, LASH_RIGHT to 9)) host(from.first, from.second) {
+                val ctx = "$label, $from to $to"
+                fun trace(n: Int) = List(n) { ticks(1); held }
+                toTrack()
+                val at = button(label)
+                finger(1, at)
+                ticks(2)
+                assertEquals(bits, held, ctx)
+                rotate(to.first, to.second)
+                assertEquals(listOf(0), trace(10).dropWhile { it == bits }.distinct(), "$ctx: let go")
+                assertTrue(s.relativePointer, "$ctx: the race runs on")
+                assertTrue((button(label) - at).getDistance() > 50, "$ctx: the button moved")
+                finger(1, at + Offset(3f, 3f))
+                assertEquals(listOf(0), trace(5).distinct(), "$ctx: the finger moves")
+                // Another finger presses the new button; the first one going up is not its release.
+                finger(2, button(label))
+                ticks(2)
+                assertEquals(bits, held, "$ctx: pressed anew")
+                finger(1, null)
+                assertEquals(listOf(bits), trace(5).distinct(), "$ctx: the first finger up")
+                finger(2, null)
+                ticks(2)
+                assertNothingHeld(ctx)
+            }
+        }
+    }
+
     @Test
     fun Q_RACE_06_theNextRaceStartsWithCancelOnly() = host(races = 2) {
         toTrack()
@@ -637,7 +697,7 @@ class RaceInputTest {
             val png = assertNotNull(scene.render(1_000_000_000_000).encodeToData(EncodedImageFormat.PNG))
             File(dir, "task-10-race-$name-${w}x$h-after.png").writeBytes(png.bytes)
         }
-        for ((w, h) in listOf(360 to 640, 640 to 360)) host(w, h, density = 2f) {
+        for ((w, h) in phoneSizes) host(w, h, density = 2f) {
             toTrack()
             repeat(20) { frame() }
             finger(1, button(WHIP))

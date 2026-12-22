@@ -5,6 +5,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -123,7 +124,7 @@ private fun ErrorText(message: String) {
 }
 
 @Composable
-private fun Shell(
+internal fun Shell(
     state: ShellState,
     session: GameSession,
     pointerIcon: PointerIcon,
@@ -260,31 +261,45 @@ internal fun BoxScope.ShellChrome(
             shellBar()
         }
     } else {
-        // Help/Debug/Settings stay at BottomEnd. Touch controls (+ text entry) sit centred directly above that row,
-        // while open panels sit at BottomEnd above the same row and draw on top of the touch controls.
-        Column(
-            Modifier.align(Alignment.BottomEnd).fillMaxWidth().padding(8.dp),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-                Column(
-                    Modifier.align(Alignment.BottomCenter),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (showTextEntry) textEntry()
-                    TouchControls(context, touchControls, post, onTypeAnswer = onTypeAnswer, touchPress, actionStarted)
+        // Help/Debug/Settings stay at BottomEnd. Touch controls (+ text entry) sit directly above that row, centred or
+        // in the bars beside the picture, while open panels sit at BottomEnd above the same row and draw on top of the
+        // touch controls.
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val columns = if (touchControls) sideColumns(context, actionStarted, maxWidth, maxHeight) else null
+            Column(
+                Modifier.align(Alignment.BottomEnd).fillMaxWidth().padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                    if (columns != null) {
+                        TouchColumn(
+                            columns.left, columns, context, post, onTypeAnswer, touchPress, Modifier.align(Alignment.BottomStart),
+                        )
+                        TouchColumn(
+                            columns.right, columns, context, post, onTypeAnswer, touchPress, Modifier.align(Alignment.BottomEnd),
+                        )
+                    }
+                    Column(
+                        Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (showTextEntry) textEntry()
+                        if (columns == null) {
+                            TouchControls(context, touchControls, post, onTypeAnswer = onTypeAnswer, touchPress, actionStarted)
+                        }
+                    }
+                    Column(
+                        Modifier.align(Alignment.BottomEnd).padding(horizontal = 8.dp).verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        panels()
+                    }
                 }
-                Column(
-                    Modifier.align(Alignment.BottomEnd).verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    panels()
-                }
+                Box(Modifier.padding(horizontal = 8.dp)) { shellBar() }
             }
-            shellBar()
         }
     }
 }

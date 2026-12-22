@@ -6,10 +6,14 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -26,13 +30,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.input.ScanCodes
+import pl.pelotasplus.centurion.input.rules
 
 const val SKIP = "Skip"
 const val TYPE_ANSWER = "Type answer"
@@ -70,6 +81,12 @@ fun overlayActions(context: InputContext, touch: Boolean, actionStarted: Boolean
     InputContext.ChariotRace ->
         if (actionStarted) listOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT, CANCEL) else listOf(CANCEL)
     InputContext.Arena -> listOf(CANCEL)
+}
+
+/** The buttons of [overlayActions] that stand left and right of the picture where there is room; null: always in rows. */
+internal fun columnActions(context: InputContext): Pair<List<String>, List<String>>? = when (context) {
+    InputContext.ChariotRace -> listOf(TURN_LEFT, TURN_RIGHT, CANCEL) to listOf(WHIP, LASH_LEFT, LASH_RIGHT, BRAKE)
+    else -> null
 }
 
 /** Semantic [GameAction] emitted by a LandBattle touch button, or null for non-battle buttons. */
@@ -111,6 +128,53 @@ internal fun seaDuelTapAction(action: String): GameAction? = when (action) {
 }
 
 private val TOUCH_BUTTON_PADDING = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+private val COLUMN_TEXT_MARGIN = 4.dp
+private val COLUMN_BUTTON_PADDING = PaddingValues(horizontal = COLUMN_TEXT_MARGIN, vertical = 8.dp)
+private val COLUMN_MARGIN = 4.dp
+private val MIN_COLUMN_BAR = 76.dp
+
+/** Touch buttons in the bars of [bar] beside the picture, all labels at [fontSize]. */
+internal class SideColumns(val left: List<String>, val right: List<String>, val bar: Dp, val fontSize: TextUnit)
+
+/** The side columns in a window of [width] x [height], or null where the buttons stay in rows. */
+@Composable
+internal fun sideColumns(context: InputContext, actionStarted: Boolean, width: Dp, height: Dp): SideColumns? {
+    val (left, right) = columnActions(context) ?: return null
+    val bar = (width - height * 4 / 3) / 2
+    if (!context.rules.sideColumns || !actionStarted || bar < MIN_COLUMN_BAR) return null
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    val density = LocalDensity.current
+    // Remembered: the game's every frame comes through here.
+    val fontSize = remember(context, bar, density, style, measurer) {
+        val room = with(density) { (bar - COLUMN_MARGIN * 2).roundToPx() - COLUMN_TEXT_MARGIN.roundToPx() * 2 }
+        listOf(14.sp, 13.sp, 12.sp).firstOrNull { size ->
+            (left + right).all { measurer.measure(it, style.copy(fontSize = size), softWrap = false, maxLines = 1).size.width <= room }
+        }
+    } ?: return null
+    return SideColumns(left, right, bar, fontSize)
+}
+
+/** One of the [SideColumns]. A touch between its buttons goes no further: on the track the canvas takes drags in the bars too. */
+@Composable
+internal fun TouchColumn(
+    actions: List<String>,
+    columns: SideColumns,
+    context: InputContext,
+    post: (GameAction) -> Unit,
+    onTypeAnswer: () -> Unit,
+    touchPress: TouchPress,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier.width(columns.bar).pointerInput(Unit) {}.padding(horizontal = COLUMN_MARGIN),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val style = MaterialTheme.typography.labelLarge.copy(fontSize = columns.fontSize)
+        val button = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        actions.forEach { TouchButton(it, context, post, onTypeAnswer, touchPress, button, COLUMN_BUTTON_PADDING, style) }
+    }
+}
 
 /** [onTypeAnswer] focuses the text field (shows the soft keyboard); "Right click" arms [touchPress]'s next tap. */
 @Composable
@@ -131,44 +195,59 @@ fun TouchControls(
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        actions.forEach { a ->
-            val dirBits = when (context) {
-                InputContext.SeaDuel -> seaDuelDirectionBits(a)
-                InputContext.ChariotRace -> chariotRaceDirectionBits(a)
-                else -> null
-            }
-            if (dirBits != null) {
-                HoldableDirectionButton(a, dirBits, post)
+        actions.forEach { TouchButton(it, context, post, onTypeAnswer, touchPress) }
+    }
+}
+
+/** The button for [a]; [modifier] sizes its visible shape. */
+@Composable
+private fun TouchButton(
+    a: String,
+    context: InputContext,
+    post: (GameAction) -> Unit,
+    onTypeAnswer: () -> Unit,
+    touchPress: TouchPress,
+    modifier: Modifier = Modifier,
+    padding: PaddingValues = TOUCH_BUTTON_PADDING,
+    style: TextStyle = MaterialTheme.typography.labelLarge,
+) {
+    val dirBits = when (context) {
+        InputContext.SeaDuel -> seaDuelDirectionBits(a)
+        InputContext.ChariotRace -> chariotRaceDirectionBits(a)
+        else -> null
+    }
+    if (dirBits != null) {
+        HoldableDirectionButton(a, dirBits, post, modifier, padding, style)
+        return
+    }
+    Button(
+        onClick = {
+            if (context == InputContext.SeaDuel) {
+                seaDuelTapAction(a)?.let(post)
             } else {
-                Button(
-                    onClick = {
-                        if (context == InputContext.SeaDuel) {
-                            seaDuelTapAction(a)?.let(post)
-                        } else {
-                            when (a) {
-                                SKIP -> post(GameAction.Skip)
-                                TYPE_ANSWER, TYPE_DESCRIPTION -> onTypeAnswer()
-                                OK -> post(GameAction.Confirm)
-                                CANCEL -> post(GameAction.Cancel)
-                                RIGHT_CLICK -> touchPress.rightNext = !touchPress.rightNext
-                                MENU -> {
-                                    post(GameAction.Key(ScanCodes.ESC, 0x1B, pressed = true))
-                                    post(GameAction.Key(ScanCodes.ESC, 0x1B, pressed = false))
-                                }
-                                else -> landBattleTouchAction(a)?.let(post)
-                            }
-                        }
-                    },
-                    contentPadding = TOUCH_BUTTON_PADDING,
-                ) {
-                    Text(
-                        if (a == RIGHT_CLICK && touchPress.rightNext) "$a (next tap)" else a,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
+                when (a) {
+                    SKIP -> post(GameAction.Skip)
+                    TYPE_ANSWER, TYPE_DESCRIPTION -> onTypeAnswer()
+                    OK -> post(GameAction.Confirm)
+                    CANCEL -> post(GameAction.Cancel)
+                    RIGHT_CLICK -> touchPress.rightNext = !touchPress.rightNext
+                    MENU -> {
+                        post(GameAction.Key(ScanCodes.ESC, 0x1B, pressed = true))
+                        post(GameAction.Key(ScanCodes.ESC, 0x1B, pressed = false))
+                    }
+                    else -> landBattleTouchAction(a)?.let(post)
                 }
             }
-        }
+        },
+        modifier = modifier,
+        contentPadding = padding,
+    ) {
+        Text(
+            if (a == RIGHT_CLICK && touchPress.rightNext) "$a (next tap)" else a,
+            maxLines = 1,
+            softWrap = false,
+            style = style,
+        )
     }
 }
 
@@ -182,6 +261,9 @@ private fun HoldableDirectionButton(
     label: String,
     bits: Int,
     post: (GameAction) -> Unit,
+    modifier: Modifier,
+    padding: PaddingValues,
+    style: TextStyle,
 ) {
     val currentPost by rememberUpdatedState(post)
     var pressed by remember(bits) { mutableStateOf(false) }
@@ -216,16 +298,17 @@ private fun HoldableDirectionButton(
         contentAlignment = Alignment.Center,
     ) {
         Surface(
+            modifier = modifier,
             shape = ButtonDefaults.shape,
             color = containerColor,
             contentColor = contentColor,
             border = border,
         ) {
-            ProvideTextStyle(MaterialTheme.typography.labelLarge) {
+            ProvideTextStyle(style) {
                 Box(
                     Modifier
                         .defaultMinSize(minWidth = ButtonDefaults.MinWidth, minHeight = ButtonDefaults.MinHeight)
-                        .padding(TOUCH_BUTTON_PADDING),
+                        .padding(padding),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(label, maxLines = 1, softWrap = false)

@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
@@ -49,6 +50,9 @@ class TouchControlsLayoutTest {
         640 to 360,
         800 to 360,
     )
+
+    /** Where the race's buttons stand beside the picture. */
+    private val columnSizes = listOf(640 to 360, 800 to 360)
 
     private val shellLabels = listOf("Help", "Debug", "Settings")
 
@@ -192,6 +196,7 @@ class TouchControlsLayoutTest {
         widthDp: Int,
         heightDp: Int,
         density: Float = 1f,
+        fontScale: Float = 1f,
         context: InputContext,
         touchControls: Boolean,
         actionStarted: () -> Boolean = { false },
@@ -204,7 +209,7 @@ class TouchControlsLayoutTest {
         val scene = ImageComposeScene(
             width = widthPx,
             height = heightPx,
-            density = Density(density),
+            density = Density(density, fontScale),
         ) {
             val touchPress = TouchPress()
             val showTextEntry = textEntryVisible(context, touchControls)
@@ -246,20 +251,20 @@ class TouchControlsLayoutTest {
 
     @Test
     fun seaDuelTouchButtonsWrapVisibleSingleLineAndNeverOverlapShellRow() = assertHoldableLayout(
-        InputContext.SeaDuel, setOf(OAR_UP, OAR_DOWN, TURN_LEFT, TURN_RIGHT), densities = listOf(1f), evidence = "task-9-touch",
+        InputContext.SeaDuel, setOf(OAR_UP, OAR_DOWN, TURN_LEFT, TURN_RIGHT), phoneSizes, densities = listOf(1f), evidence = "task-9-touch",
     )
 
     @Test
     fun chariotRaceTouchButtonsWrapVisibleSingleLineAndNeverOverlapShellRow() = assertHoldableLayout(
-        InputContext.ChariotRace, setOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT), densities = listOf(1f, 2f), evidence = null,
+        InputContext.ChariotRace, setOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT), phoneSizes - columnSizes, densities = listOf(1f, 2f), evidence = null,
     )
 
-    private fun assertHoldableLayout(context: InputContext, holdables: Set<String>, densities: List<Float>, evidence: String?) {
+    private fun assertHoldableLayout(context: InputContext, holdables: Set<String>, sizes: List<Pair<Int, Int>>, densities: List<Float>, evidence: String?) {
         val actions = overlayActions(context, touch = true, actionStarted = true)
         assertEquals(7, actions.size)
         val evidenceDir = System.getenv("CENTURION_EVIDENCE_DIR")?.takeIf { it.isNotBlank() && evidence != null }?.let(::File)
 
-        for ((widthDp, heightDp) in phoneSizes) for (density in if (evidenceDir != null) listOf(2f) else densities) {
+        for ((widthDp, heightDp) in sizes) for (density in if (evidenceDir != null) listOf(2f) else densities) {
             val ctx = "$context x$density ${widthDp}x${heightDp}dp"
             withChromeScene(
                 widthDp = widthDp,
@@ -338,6 +343,79 @@ class TouchControlsLayoutTest {
             }
         }
     }
+
+    private fun raceColumns() = assertNotNull(columnActions(InputContext.ChariotRace))
+
+    private fun withRaceScene(w: Int, h: Int, density: Float = 1f, fontScale: Float = 1f, block: (ImageComposeScene) -> Unit) =
+        withChromeScene(w, h, density, fontScale, InputContext.ChariotRace, touchControls = true, actionStarted = { true }) { scene, _ -> block(scene) }
+
+    private fun rectOf(scene: ImageComposeScene, label: String, ctx: String): Rect =
+        assertNotNull(findByText(scene, label), "$ctx: missing '$label'").boundsInRoot
+
+    @Test
+    fun columnActionsAreTheRaceButtons() {
+        assertEquals(listOf(TURN_LEFT, TURN_RIGHT, CANCEL) to listOf(WHIP, LASH_LEFT, LASH_RIGHT, BRAKE), raceColumns())
+        assertEquals(overlayActions(InputContext.ChariotRace, touch = true, actionStarted = true).toSet(), raceColumns().toList().flatten().toSet())
+        for (context in InputContext.entries - InputContext.ChariotRace) assertEquals(null, columnActions(context), "$context")
+    }
+
+    @Test
+    fun sideColumnsLeaveThePictureFree() {
+        val (left, right) = raceColumns()
+        for ((w, h) in columnSizes) for (density in listOf(1f, 2f)) withRaceScene(w, h, density) { scene ->
+            val ctx = "x$density ${w}x$h"
+            val widthPx = w * density
+            val picture = CanvasMapping.destRect(widthPx, h * density)
+            val shell = unionRect(shellLabels.map { rectOf(scene, it, ctx) })
+            assertShellRowBottomRight(shell, widthPx, h * density, density, ctx)
+            val columns = listOf(left, right).map { column -> column.map { rectOf(scene, it, ctx) } }
+            for ((labels, rects) in listOf(left, right).zip(columns)) for ((label, rect) in labels.zip(rects)) {
+                assertInsideViewport(label, rect, widthPx, h * density, ctx)
+                assertFalse(overlaps(rect, picture), "$ctx: '$label' $rect over the picture $picture")
+                if (labels == left) assertTrue(rect.right <= picture.left, "$ctx: '$label' $rect in the left bar")
+                else assertTrue(rect.left >= picture.right, "$ctx: '$label' $rect in the right bar")
+                assertTrue(rect.width >= 48 * density && rect.height >= 48 * density, "$ctx: '$label' $rect < 48 dp")
+                assertEquals(picture.left - 8 * density, rect.width, 1f, "$ctx: '$label' fills the column")
+                assertAbove(label, rect, "Help/Debug/Settings", shell, ctx)
+            }
+            for (rects in columns) rects.zipWithNext { a, b -> assertTrue(a.bottom < b.top, "$ctx: $a above $b") }
+            val (l, r) = columns
+            assertEquals(l[0].left, widthPx - r[0].right, 1f, "$ctx: the same distance from the edge")
+            assertEquals(l.last().bottom, r.last().bottom, "$ctx: bottom-aligned")
+        }
+    }
+
+    @Test
+    fun columnLabelsFitOnOneLine() {
+        // At the font scale of 1.5 Cancel is 70 dp wide at 14 sp, 65 at 13 and 60 at 12; the column has 64.
+        for ((fontScale, w, sp) in listOf(Triple(1f, 632, 14), Triple(1f, 640, 14), Triple(1f, 800, 14), Triple(1.5f, 640, 12), Triple(1.5f, 800, 14))) {
+            for (density in listOf(1f, 2f)) withRaceScene(w, 360, density, fontScale) { scene ->
+                val ctx = "x$density font x$fontScale ${w}x360"
+                assertColumns(scene, ctx)
+                for (label in raceColumns().toList().flatten()) {
+                    assertSingleLineFits(scene, label, rectOf(scene, label, ctx), ctx)
+                    assertEquals(sp.sp, textLayoutOf(scene, label).layoutInput.style.fontSize, "$ctx: '$label'")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aLabelTooWideForTheColumnKeepsTheRows() {
+        for (density in listOf(1f, 2f)) withRaceScene(640, 360, density, fontScale = 2f) { assertRows(it, "x$density") }
+    }
+
+    /** Portrait, and landscape without room beside the picture: bars of 0, 33 and 75.5 dp. */
+    @Test
+    fun portraitKeepsTheRows() {
+        for ((w, h) in listOf(360 to 640, 1024 to 768, 600 to 400, 631 to 360)) withRaceScene(w, h) { assertRows(it, "${w}x$h") }
+    }
+
+    private fun assertRows(scene: ImageComposeScene, ctx: String) =
+        assertEquals(rectOf(scene, TURN_LEFT, ctx).top, rectOf(scene, TURN_RIGHT, ctx).top, "$ctx: Left and Right in one row")
+
+    private fun assertColumns(scene: ImageComposeScene, ctx: String) =
+        assertEquals(rectOf(scene, TURN_LEFT, ctx).left, rectOf(scene, TURN_RIGHT, ctx).left, "$ctx: Left and Right in one column")
 
     /** Nothing else on the screen changes here: the buttons must follow the session by themselves, both ways. */
     @Test
@@ -511,18 +589,21 @@ class TouchControlsLayoutTest {
     }
 
     @Test
-    fun openPanelSitsAboveShellRowDrawsOnTopAndStaysUsableWithTouchControls() = assertPanelsOnTop(InputContext.SeaDuel, RETREAT)
+    fun openPanelSitsAboveShellRowDrawsOnTopAndStaysUsableWithTouchControls() = assertPanelsOnTop(InputContext.SeaDuel, RETREAT, phoneSizes)
 
     @Test
-    fun openPanelsDrawOnTopOfTheChariotRaceButtons() = assertPanelsOnTop(InputContext.ChariotRace, CANCEL)
+    fun openPanelsDrawOnTopOfTheChariotRaceButtons() = assertPanelsOnTop(InputContext.ChariotRace, CANCEL, phoneSizes - columnSizes)
 
-    /** [covered]: the last touch button, which open panels cover. */
-    private fun assertPanelsOnTop(context: InputContext, covered: String) {
+    @Test
+    fun panelsDrawOverTheColumns() = assertPanelsOnTop(InputContext.ChariotRace, BRAKE, columnSizes)
+
+    /** [covered]: the touch button at the bottom right, which open panels cover. */
+    private fun assertPanelsOnTop(context: InputContext, covered: String, sizes: List<Pair<Int, Int>>) {
         val noData = object : DataSource {
             override fun read(name: String): ByteArray? = null
             override fun list(): List<String> = emptyList()
         }
-        for ((widthDp, heightDp) in phoneSizes) {
+        for ((widthDp, heightDp) in sizes) {
             val widthPx = widthDp.toFloat()
             val heightPx = heightDp.toFloat()
 
@@ -633,6 +714,7 @@ class TouchControlsLayoutTest {
                 assertInsideViewport("Settings", settingsPanelRect, widthPx, heightPx, settingsCtx)
                 assertAbove("Settings", settingsPanelRect, "Help/Debug/Settings", shellRect, settingsCtx)
 
+                assertTrue(overlaps(settingsPanelRect, coveredRect), "$settingsCtx: the panel covers '$covered'")
                 if (overlaps(settingsPanelRect, coveredRect)) {
                     val intersection = settingsPanelRect.intersect(coveredRect)
                     val coveredPixels = readRegionPixels(img, intersection)
