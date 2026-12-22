@@ -33,12 +33,16 @@ object StrategicEntryStub : StrategicEntry {
     }
 }
 
-/** MAIN `07D0..09AE`: [showMap], then [strategicLoop] until it ends; the outcome goes to [GameMachine.gameOver]. */
+/**
+ * MAIN `07D0..09B1`: [showMap], then [strategicLoop] until it ends; the outcome goes to [GameMachine.gameOver].
+ * However it ended, `0EE7` stops the song (`0EEF` -> `5D20`) before it exits the program.
+ */
 class StrategicMapEntry(private val hooks: StrategicHooks = GameHooks()) : StrategicEntry {
     override suspend fun GameScheduler.run(m: GameMachine) {
         m.context = InputContext.StrategicMap
         showMap(m)
         m.gameOver = strategicLoop(m, hooks)
+        m.stopSong()
     }
 }
 

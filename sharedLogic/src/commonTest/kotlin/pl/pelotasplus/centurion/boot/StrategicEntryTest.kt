@@ -6,9 +6,12 @@ import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.MainStartup
+import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.strategic.MapOutcome
 import pl.pelotasplus.centurion.strategic.RecordingHooks
+import pl.pelotasplus.centurion.strategic.StrategicHooks
 import pl.pelotasplus.centurion.strategic.SyntheticMap
+import pl.pelotasplus.centurion.timing.GameScheduler
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -73,5 +76,52 @@ class StrategicEntryTest {
         assertEquals(MapOutcome.Quit, m.gameOver)
         assertEquals(BootOutcome.GameOver(MapOutcome.Quit), outcome)
         assertEquals(emptyList(), hooks.calls)
+    }
+
+    private class Events : MusicSink {
+        val list = mutableListOf<String>()
+        override fun play(song: Int) { list += "play($song)" }
+        override fun stop() { list += "stop" }
+    }
+
+    /**
+     * MAIN `09AE` -> `0EE7` -> `5D20`: whatever ended the loop, the song stops once, last. The victory leaves song 0
+     * on (`ov4:C216`), Quit and the loss box the map's song 1. A restarted game then starts its own music.
+     */
+    @Test
+    fun songStopsOnceHoweverTheGameEnds() {
+        for (end in MapOutcome.entries) {
+            val music = Events()
+            val m = SyntheticMap.machine(music)
+            m.ds.w8(GameMachine.CURRENT_SONG_DS, 0xFF)
+            when (end) {
+                MapOutcome.Quit -> {}
+                MapOutcome.Fallen -> for (p in 0 until 27) m.ds.w8(GameState.PROVINCES + 32 * p + 0x19, 0)
+                MapOutcome.Victory -> m.ds.w8(0x5971, 8)
+            }
+            val recording = RecordingHooks()
+            val hooks = object : StrategicHooks by recording {
+                override suspend fun GameScheduler.victory(m: GameMachine) = m.playSong(0)
+            }
+            m.start { with(StrategicMapEntry(hooks)) { run(m) } }
+            assertEquals(listOf("play(1)"), music.list, "$end")
+            for (c in "qyx") {
+                if (m.gameOver == null) m.post(GameAction.Char(c.code))
+                repeat(4) { m.tick() }
+            }
+            assertEquals(end, m.gameOver)
+            assertEquals(if (end == MapOutcome.Victory) listOf("play(1)", "play(0)", "stop") else listOf("play(1)", "stop"), music.list)
+            assertEquals(0xFF, m.ds.u8(GameMachine.CURRENT_SONG_DS), "$end")
+
+            music.list.clear()
+            val again = SyntheticMap.machine(music)
+            again.ds.w8(GameMachine.CURRENT_SONG_DS, 0xFF)
+            again.start { play(again, StrategicMapEntry(RecordingHooks())) }
+            again.post(GameAction.Confirm)
+            again.tick()
+            again.post(GameAction.Char('x'.code))
+            while (again.context != InputContext.StrategicMap) again.tick()
+            assertEquals(listOf("stop", "play(0)", "stop", "play(1)"), music.list, "restart after $end")
+        }
     }
 }

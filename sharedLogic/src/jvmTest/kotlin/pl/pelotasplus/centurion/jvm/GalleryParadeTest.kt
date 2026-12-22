@@ -415,6 +415,8 @@ class GalleryParadeTest {
             val start = IntArray(10) { before.s16(bp - 0x28 + 2 * it) }
             assertEquals(listOf(1186, endX), listOf(start[9], hit.s16(bp - 0x28 + 18)))
             val s = rewound(ready, before, frames = 0, draws = 10)
+            val rolls = Rng(DsImage()).apply { s.m.rng.state().let { (a, b) -> seed(a, b) } }
+            assertEquals(List(10) { rolls.next(3) }.dropLast(1) + 0, body.toList(), "$tag: rolled bodies, the tenth zeroed")
             s.start { runParade(s.m, s.assets, 1) }
             assertEquals(before.u16(0xC8) to before.u16(0xCA), s.m.rng.state(), "$tag: ten rolls")
             if (tag == "key") {
@@ -430,8 +432,9 @@ class GalleryParadeTest {
             assertEquals(hit.u16(RACE_BRAZIER), s.brazier)
             assertEquals(0, s.song)
             assertEquals(listOf("play(0)"), s.music.events)
-            // All of DS but the clock and its marks, 6887's page flag (not modelled) and the stack.
-            val skip = (0x42..0x85).toSet() + 0x8A + (0x4F96..0x4F97) + (0xCA00..0xCBCF)
+            // All of DS but the low bytes of the clock and mark 0, the ISR's divider, 6887's page flag (not modelled)
+            // and the stack.
+            val skip = setOf(0x42, 0x46, 0x8A, 0x4F96) + (0xCAE2..0xCBCD)
             assertEquals(emptyList(), s.m.ds.differences(hit, (0..0xFFFF).filter { it !in skip }), tag)
             if (tag == "mouse") {
                 s.postAt(300, button(false))
