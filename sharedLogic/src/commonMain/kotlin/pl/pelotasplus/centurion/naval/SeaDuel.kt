@@ -10,6 +10,7 @@ import pl.pelotasplus.centurion.strategic.HELD
 import pl.pelotasplus.centurion.strategic.MESSAGE
 import pl.pelotasplus.centurion.strategic.NONE
 import pl.pelotasplus.centurion.strategic.messageBox
+import pl.pelotasplus.centurion.strategic.waitRelease
 import pl.pelotasplus.centurion.strategic.waitSinceMark0
 import pl.pelotasplus.centurion.strategic.yesNo
 import pl.pelotasplus.centurion.text.FontLoader
@@ -59,9 +60,12 @@ suspend fun GameScheduler.seaDuel(m: GameMachine, player: Int, ai: Int): Int {
         navalMusicActive = true
         m.playSong(SONG_CRUISING) // ov5:C0FA (13 = CN9A)
 
-        // 5. Intro loop (ov5:C105..C18B, Q-NAVAL-07): mouse click (00B2 != 0) or ASCII key (03AA != 0) exits;
-        // dead ov5:C18C is never called so modified water DAC persists.
+        // 5. Intro loop (ov5:C105..C18B, Q-NAVAL-07, Q-NAVAL-10): mouse click (00B2 != 0) or ASCII key (03AA != 0)
+        // exits; dead ov5:C18C is never called so modified water DAC persists. Poll & waitRelease first so a held
+        // attack click does not skip the intro under 0-tick asset loading (0 ticks added when no button is held).
         NavalRenderer.drawIntroBackground(m, assets) // ov5:BF70, BFFB, C16F
+        m.mouse.poll() // Q-NAVAL-10: refresh DS:00B2 before waitRelease
+        waitRelease(m) // Q-NAVAL-10 (017f:35DB)
         m.timer.mark0() // ov5:C118
         var pennantFrame = 0
         while (true) {

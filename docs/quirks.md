@@ -859,6 +859,17 @@ This file is the source of truth for tests and debug behaviour.
 - Tests: none (no failure path modelled)
 - Status: decided
 
+### Q-NAVAL-10 Sea intro waits for mouse button release before accepting click-to-skip
+- Subsystem: naval battle / intro (`ov5:C105..C18B`)
+- Proof: `ov5:C11D..C122` (`cmp word ptr [00B2h], 0; jnz 0C17Ch`) and `ov5:C172` (`call 0644`) exit the intro loop immediately when `DS:00B2` (`MouseDriver.BUTTONS`) is non-zero. On DOS, disk loading of `MNAVAL`/`NAVL` assets (`ov5:BF50..C104`) elapsed before `ov5:C105`, giving the player time to release the click that initiated the attack (`017f:2B40` `moveFleet` enters `seaDuel` with the mouse button still held from `waitInput`, and single-ship-kind fleets skip the flagship menu at `ov5:C2D4`). Because the port loads assets in 0 ticks (cf. `Q-BOOT-08`), the click that starts the attack would also skip the intro immediately on entry
+- Observed: Host I/O timing vs player button release; with 0-tick asset loads, holding the attack click skips the intro on tick 0
+- Test vector: (1) Mouse button held on `seaDuel` entry (both `DS:00B2 == 1` and stale `DS:00B2 == 0` with `mouse.buttons == 1`): stays in intro while held, stamps `mark0` as the intro loop starts after release, and exits on a fresh click or ASCII key. (2) No button held on entry (both `DS:00B2 == 0` and stale `DS:00B2 == 1` with `mouse.buttons == 0`): adds 0 ticks (`mark0 == entryTick`, pennant advances at `+4`)
+- Decision: deterministic-default
+- Rationale: refresh `DS:00B2` via `m.mouse.poll()` and reuse `waitRelease(m)` (`017f:35DB`) after `drawIntroBackground` and before `m.timer.mark0()` and the intro loop; adds 0 ticks when no button is held while preventing 0-tick asset loads from skipping the intro on a held attack click
+- Owner discussion: 2026-12-22, Task 9 directive (deterministic-default)
+- Tests: `SeaDuelTest.Q_NAVAL_10_heldButtonDoesNotSkipIntroAndFreshClickDoes`, `SeaDuelTest.Q_NAVAL_10_noButtonHeldAddsZeroTicks`
+- Status: decided
+
 ## Pending
 
 Stubs from design candidates. No decision yet; complete the entry with the owner before the subsystem is implemented.

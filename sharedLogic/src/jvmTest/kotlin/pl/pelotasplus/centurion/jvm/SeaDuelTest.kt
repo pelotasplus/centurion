@@ -7,6 +7,7 @@ import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.Bindings
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
+import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.input.SoftwareCursor
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
@@ -436,6 +437,110 @@ class SeaDuelTest {
         mClick.post(GameAction.PointerButton(1, pressed = false))
         assertEquals(NavalRenderer.SEA_CLIP_Y2, mClick.ds.u16(CLIP_RECT + 6), "mouse click exited intro into combat")
         assertEquals(dacAfterCycle, mClick.snapshotDac(), "modified DAC intact after click exit (no C18C)")
+    }
+
+    @Test
+    fun Q_NAVAL_10_heldButtonDoesNotSkipIntroAndFreshClickDoes() {
+        // Case A: mouse button held on entry with DS:00B2 == 1 (as after moveFleet's waitInput click).
+        val envA = freshEnv() ?: return
+        val mA = envA.m
+        mA.post(GameAction.PointerButton(1, pressed = true))
+        mA.tick()
+        mA.mouse.poll()
+        assertEquals(1, mA.mouse.buttons)
+        assertEquals(1, mA.ds.u16(MouseDriver.BUTTONS))
+        val mark0BeforeA = mA.ds.u32(0x46)
+
+        mA.start { seaDuel(mA, 0, 3) }
+        assertEquals(InputContext.SeaDuel, mA.context, "entered SeaDuel")
+        assertEquals(NavalRenderer.FULL_CLIP_Y2, mA.ds.u16(CLIP_RECT + 6), "held attack click must not skip intro on entry")
+
+        // Still held across multiple ticks -> stays in intro, mark0 not yet started.
+        repeat(3) { mA.tick() }
+        assertEquals(NavalRenderer.FULL_CLIP_Y2, mA.ds.u16(CLIP_RECT + 6), "still in intro while button remains held")
+        assertEquals(mark0BeforeA, mA.ds.u32(0x46), "mark0 not stamped until button released and intro loop starts")
+
+        // Release button: waitRelease polls DS:00B2 == 0 on release tick, exits on following tick and stamps mark0.
+        mA.post(GameAction.PointerButton(1, pressed = false))
+        mA.tick()
+        mA.tick()
+        val introStartTickA = mA.ticks
+        assertEquals(NavalRenderer.FULL_CLIP_Y2, mA.ds.u16(CLIP_RECT + 6), "releasing held button enters intro without skipping")
+        assertEquals(introStartTickA, mA.ds.u32(0x46), "mark0 stamped right as intro loop starts")
+
+        // Extra idle ticks keep playing intro until a fresh click arrives.
+        repeat(2) { mA.tick() }
+        assertEquals(NavalRenderer.FULL_CLIP_Y2, mA.ds.u16(CLIP_RECT + 6), "intro stays active after release until fresh input")
+
+        // Fresh click after release skips intro into combat.
+        mA.post(GameAction.PointerButton(1, pressed = true))
+        mA.tick()
+        mA.post(GameAction.PointerButton(1, pressed = false))
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, mA.ds.u16(CLIP_RECT + 6), "fresh click after release skips intro")
+
+        // Case B: host button held on entry while DS:00B2 is stale 0 (must poll before waitRelease), then key skips.
+        val envB = freshEnv() ?: return
+        val mB = envB.m
+        mB.post(GameAction.PointerButton(1, pressed = true))
+        mB.tick()
+        assertEquals(1, mB.mouse.buttons)
+        assertEquals(0, mB.ds.u16(MouseDriver.BUTTONS), "precondition: DS:00B2 stale 0 while host button is down")
+
+        mB.start { seaDuel(mB, 0, 3) }
+        assertEquals(NavalRenderer.FULL_CLIP_Y2, mB.ds.u16(CLIP_RECT + 6), "held button with stale DS:00B2=0 must not skip intro")
+        repeat(2) { mB.tick() }
+        assertEquals(NavalRenderer.FULL_CLIP_Y2, mB.ds.u16(CLIP_RECT + 6), "still waiting for release")
+
+        mB.post(GameAction.PointerButton(1, pressed = false))
+        mB.tick()
+        mB.tick()
+        assertEquals(NavalRenderer.FULL_CLIP_Y2, mB.ds.u16(CLIP_RECT + 6), "still in intro after release")
+        assertEquals(mB.ticks, mB.ds.u32(0x46), "mark0 stamped on intro loop entry")
+
+        // Fresh ASCII key skips intro into combat.
+        mB.tapChar(' ')
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, mB.ds.u16(CLIP_RECT + 6), "ASCII key after release skips intro")
+    }
+
+    @Test
+    fun Q_NAVAL_10_noButtonHeldAddsZeroTicks() {
+        // Case A: clean entry with no button held adds 0 ticks; mark0 stamped at entryTick, pennant advances at +4.
+        val envA = freshEnv() ?: return
+        val mA = envA.m
+        assertEquals(0, mA.mouse.buttons)
+        assertEquals(0, mA.ds.u16(MouseDriver.BUTTONS))
+        val entryTickA = mA.ticks
+
+        mA.start { seaDuel(mA, 0, 3) }
+        assertEquals(entryTickA, mA.ticks, "0 ticks added when no button held")
+        assertEquals(entryTickA, mA.ds.u32(0x46), "mark0 stamped immediately at entry tick")
+        assertEquals(NavalRenderer.FULL_CLIP_Y2, mA.ds.u16(CLIP_RECT + 6), "in intro loop")
+
+        repeat(3) { mA.tick() }
+        assertEquals(entryTickA, mA.ds.u32(0x46), "pennant has not advanced yet at +3")
+        mA.tick()
+        assertEquals(entryTickA + 4L, mA.ds.u32(0x46), "pennant advanced at exact +4 (no extra waitRelease tick)")
+
+        // Case B: stale DS:00B2 == 1 while host button is already released adds 0 ticks (poll clears stale state).
+        val envB = freshEnv() ?: return
+        val mB = envB.m
+        mB.post(GameAction.PointerButton(1, pressed = true))
+        mB.tick()
+        mB.mouse.poll()
+        mB.post(GameAction.PointerButton(1, pressed = false))
+        mB.tick()
+        assertEquals(0, mB.mouse.buttons)
+        assertEquals(1, mB.ds.u16(MouseDriver.BUTTONS), "precondition: stale DS:00B2 == 1 while button is released")
+        val entryTickB = mB.ticks
+
+        mB.start { seaDuel(mB, 0, 3) }
+        assertEquals(entryTickB, mB.ticks, "stale DS:00B2 cleared by poll; 0 ticks added")
+        assertEquals(0, mB.ds.u16(MouseDriver.BUTTONS), "DS:00B2 refreshed to 0")
+        assertEquals(entryTickB, mB.ds.u32(0x46), "mark0 stamped at entryTickB with 0 extra ticks")
+        assertEquals(NavalRenderer.FULL_CLIP_Y2, mB.ds.u16(CLIP_RECT + 6), "in intro loop")
+
+        mB.tapChar(' ')
+        assertEquals(NavalRenderer.SEA_CLIP_Y2, mB.ds.u16(CLIP_RECT + 6), "key exits immediately on entryTickB+1")
     }
 
     @Test
