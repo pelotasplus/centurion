@@ -3,6 +3,7 @@ package pl.pelotasplus.centurion.strategic
 import pl.pelotasplus.centurion.battle.landBattle as runLandBattle
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.naval.seaDuel as runSeaDuel
+import pl.pelotasplus.centurion.race.victoryParade
 import pl.pelotasplus.centurion.timing.GameScheduler
 
 /** The hooks implemented so far; later sub-plans subclass or extend it. */
@@ -28,6 +29,8 @@ open class GameHooks : StrategicHooks {
     override suspend fun GameScheduler.endTurn(m: GameMachine) = with(EndTurn(m, this@GameHooks)) { play() }
 
     override suspend fun GameScheduler.victory(m: GameMachine) = victory(m, this@GameHooks)
+
+    override suspend fun GameScheduler.parade(m: GameMachine) = victoryParade(m)
 
     override suspend fun GameScheduler.parley(m: GameMachine, p: Int, legion: Int) =
         with(Parley(m, p, legion, this@GameHooks)) { talk() }
