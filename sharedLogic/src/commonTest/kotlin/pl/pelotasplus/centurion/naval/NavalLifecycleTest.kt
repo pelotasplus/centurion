@@ -529,11 +529,19 @@ class NavalLifecycleTest {
         }
         assertEquals(60, ds.navalHull(1), "hull not zeroed before final step")
 
-        // Step 20 -> over, hull[1] zeroed since crew[1] == 0
+        // Step 20 -> over, but hull[1] stays intact for final HUD frame until finishBoarding() (ov5:BCA0..BCA9)
         val last = sim.boardingStep()
         assertTrue(last.over)
+        assertNull(last.burnFrame1)
+        assertNull(last.burnFrame0)
+        assertEquals(60, ds.navalHull(1), "boardingStep must NOT zero hull[1] before finishBoarding()")
+        assertEquals(45, ds.navalHull(0))
+
+        // finishBoarding() (ov5:BCA9..BCD9) zeroes hull[1] and sets DS:96D2 outcome pointer
+        sim.finishBoarding()
         assertEquals(0, ds.navalHull(1))
         assertEquals(45, ds.navalHull(0))
+        assertEquals(ds.u16(NAVAL_BOARD_TEXTS + 4), ds.u16(NAVAL_BOARD_TEXTS + 14))
 
         // Build boarding result text: Roman board (bits=2), Rome lost
         val textRomeLost = sim.buildBoardingResultText(bits = 2)
@@ -608,30 +616,432 @@ class NavalLifecycleTest {
         // bits == 1 (Rome sunk): heading 6 -> step -1 toward 4, overlapping survivor nudged
         ds.setNavalHeading(1, 6)
         ds.setNavalHeading(0, 8)
-        ds.setNavalShipX(1, 150)
-        ds.setNavalShipY(1, 100)
-        ds.setNavalShipX(0, 150)
-        ds.setNavalShipY(0, 100)
+        ds.setNavalShipX(1, 140)
+        ds.setNavalShipY(1, 90)
+        ds.setNavalShipX(0, 155)
+        ds.setNavalShipY(0, 101)
         val turn = assertIs<WreckTurnState.Turning>(sim.initWreckTurn(1))
         assertEquals(1, turn.wreck)
         assertEquals(0, turn.surv)
         assertEquals(-1, turn.step)
         assertEquals(6, ds.navalOarFrame(0))
         assertEquals(3, ds.navalOarFrame(1))
-        // Overlapping initial rects -> smoke at midpoint (150, 100)
-        assertEquals(150, turn.smokeX)
-        assertEquals(100, turn.smokeY)
+        // Overlapping initial rects -> smoke at midpoint ((140+155)/2=147, (90+101)/2=95)
+        assertEquals(147, turn.smokeX)
+        assertEquals(95, turn.smokeY)
 
         var steps = 0
         while (!turn.done) {
-            sim.stepWreckTurn(turn)
+            val stepRes = sim.stepWreckTurn(turn)
+            assertNull(stepRes.survBurnFrame)
+            assertNull(stepRes.wreckBurnFrame)
             steps++
             assertTrue(steps < 200, "wreck turn must terminate")
         }
-        sim.finishWreckTurn(turn)
+        assertNull(sim.finishWreckTurn(turn))
         assertEquals(4, ds.navalHeading(1))
         assertEquals(6, ds.navalOarFrame(1))
-        assertTrue(ds.navalShipY(0) < 100, "survivor heading 8 nudges Y by -1 each overlap frame")
+        assertTrue(ds.navalShipY(0) < 101, "survivor heading 8 nudges Y by -1 each overlap frame")
+    }
+
+    @Test
+    fun stepSinkingSharkSuppressedInsideOpposingWreckRectVsOutside() {
+        val ds = testDs()
+        val sim = testSim(ds)
+
+        // Enemy (side 0, kind 1: -27,-21,21,20) at (100, 80) -> enemyRect = (73, 59, 121, 100)
+        // Rome  (side 1, kind 0: -28,-19,19,17) at (110, 60) -> romeRect  = (82, 41, 129, 77)
+        ds.setNavalKind(0, 1)
+        ds.setNavalKind(1, 0)
+        ds.setNavalShipX(0, 100)
+        ds.setNavalShipY(0, 80)
+        ds.setNavalShipX(1, 110)
+        ds.setNavalShipY(1, 60)
+
+        val sink = sim.initSinking(bits = 3)
+        assertEquals(NavalRect(82, 41, 129, 77), sink.romeRect)
+        assertEquals(NavalRect(73, 59, 121, 100), sink.enemyRect)
+        // Rome shark at (82, 81) is INSIDE enemyRect (73..121, 59..100); enemy shark at (73, 104) is OUTSIDE romeRect
+        assertEquals(82, ds.s16(SHARK_X))
+        assertEquals(81, ds.s16(SHARK_Y))
+        assertEquals(73, ds.s16(SHARK_X + 2))
+        assertEquals(104, ds.s16(SHARK_Y + 2))
+
+        // Set Rome shark frame to 4 so calling stepShark(0) would advance to 5 and consume RNG
+        ds.w8(SHARK_FRAME, 4)
+        val rngBefore = ds.u16(0x00C8) to ds.u16(0x00CA)
+
+        val r0 = sim.stepSinking(sink)
+        assertEquals(0, r0.frame)
+        assertEquals(0, r0.drawRomeFrame)
+        assertEquals(0, r0.drawEnemyFrame)
+        assertNull(r0.shark0, "Rome shark inside enemyRect must be suppressed (ov5:D7AE..D7C5)")
+        assertEquals(82, ds.s16(SHARK_X), "suppressed Rome shark X unchanged")
+        assertEquals(4, ds.u8(SHARK_FRAME), "suppressed Rome shark frame unchanged")
+        assertEquals(rngBefore, ds.u16(0x00C8) to ds.u16(0x00CA), "suppressed shark must not draw RNG")
+        assertEquals(
+            SharkDrawInfo(oldX = 73, newX = 74, y = 104, frameDrawn = 1),
+            r0.shark1,
+            "enemy shark outside romeRect must step",
+        )
+        assertEquals(74, ds.s16(SHARK_X + 2))
+        assertEquals(2, ds.u8(SHARK_FRAME + 1))
+
+        // Exact inclusive boundary of enemyRect (x2=121, y2=100) still suppresses Rome shark (017f:8238 jl/jg)
+        ds.w16(SHARK_X, 121)
+        ds.w16(SHARK_Y, 100)
+        ds.w8(SHARK_FRAME, 4)
+        // Place enemy shark on exact inclusive corner of romeRect (x1=82, y1=41) -> suppressed too!
+        ds.w16(SHARK_X + 2, 82)
+        ds.w16(SHARK_Y + 2, 41)
+        ds.w8(SHARK_FRAME + 1, 4)
+        val rngBeforeBoundary = ds.u16(0x00C8) to ds.u16(0x00CA)
+
+        val r1 = sim.stepSinking(sink)
+        assertNull(r1.shark0, "Rome shark on inclusive enemyRect corner (121, 100) must be suppressed")
+        assertNull(r1.shark1, "enemy shark on inclusive romeRect corner (82, 41) must be suppressed")
+        assertEquals(121, ds.s16(SHARK_X))
+        assertEquals(82, ds.s16(SHARK_X + 2))
+        assertEquals(4, ds.u8(SHARK_FRAME))
+        assertEquals(4, ds.u8(SHARK_FRAME + 1))
+        assertEquals(rngBeforeBoundary, ds.u16(0x00C8) to ds.u16(0x00CA))
+
+        // 1 pixel outside each opposing rect -> BOTH step and draw RNG (frame 4 -> 5)
+        ds.w16(SHARK_X, 122)
+        ds.w16(SHARK_Y, 100)
+        ds.w16(SHARK_X + 2, 81)
+        ds.w16(SHARK_Y + 2, 41)
+
+        val r2 = sim.stepSinking(sink)
+        assertEquals(SharkDrawInfo(oldX = 122, newX = 123, y = 100, frameDrawn = 4), r2.shark0)
+        assertEquals(SharkDrawInfo(oldX = 81, newX = 82, y = 41, frameDrawn = 4), r2.shark1)
+        assertEquals(123, ds.s16(SHARK_X))
+        assertEquals(82, ds.s16(SHARK_X + 2))
+        assertNotEquals(rngBeforeBoundary, ds.u16(0x00C8) to ds.u16(0x00CA), "stepping frame 4->5 must draw RNG")
+    }
+
+    @Test
+    fun Q_NAVAL_06_stepSinkingAfterSameKindBothSunkAndAsymmetricFrames() {
+        // Case 1: Q-NAVAL-06 same-kind both-sunk (kind 0 == kind 0, 22 frames -> 23 loop iterations 0..22)
+        run {
+            val ds = testDs()
+            val sim = testSim(ds)
+            ds.setNavalKind(0, 0)
+            ds.setNavalKind(1, 0)
+            ds.setNavalShipX(0, 100)
+            ds.setNavalShipY(0, 80) // enemyRect = (72, 61, 119, 97)
+            ds.setNavalShipX(1, 200)
+            ds.setNavalShipY(1, 110) // romeRect = (172, 91, 219, 127)
+            // Pre-seeded enemy shark outside romeRect (x=42 < 172)
+            ds.w16(SHARK_X + 2, 42)
+            ds.w16(SHARK_Y + 2, 55)
+            ds.w8(SHARK_FRAME + 1, 3)
+
+            val sink = sim.initSinking(bits = 3)
+            val results = mutableListOf<SinkingStepResult>()
+            while (!sink.done) {
+                results += sim.stepSinking(sink)
+                assertTrue(results.size <= 40, "sinking must terminate")
+            }
+
+            // ov5:D7CD / D827 uses cmp frameCount, si; jle done -> 22 frames runs si = 0..22 (23 iterations)
+            assertEquals(23, results.size)
+            assertEquals(0, results.first().frame)
+            assertEquals(0, results.first().drawRomeFrame)
+            assertEquals(0, results.first().drawEnemyFrame)
+            assertEquals(SharkDrawInfo(oldX = 172, newX = 173, y = 131, frameDrawn = 0), results.first().shark0)
+            assertEquals(SharkDrawInfo(oldX = 42, newX = 43, y = 55, frameDrawn = 3), results.first().shark1)
+            assertFalse(results.first().done)
+
+            for (i in 0 until 22) {
+                assertEquals(i, results[i].drawRomeFrame)
+                assertEquals(i, results[i].drawEnemyFrame)
+                assertFalse(results[i].done)
+            }
+            val last = results.last()
+            assertEquals(22, last.frame)
+            assertNull(last.drawRomeFrame)
+            assertNull(last.drawEnemyFrame)
+            assertTrue(last.done)
+            assertEquals(195, ds.s16(SHARK_X), "Rome shark advances 23 pixels (172 + 23)")
+            assertEquals(65, ds.s16(SHARK_X + 2), "Q-NAVAL-06 enemy shark still advances 23 pixels from pre-seeded X (42 + 23)")
+        }
+
+        // Case 2: Asymmetric kinds (Rome kind 0 = 22 frames, enemy kind 1 = 27 frames -> 28 iterations 0..27)
+        // ov5:D7A8 checks sinksRome (not romeDone), so Rome's shark keeps stepping on frames 22..27!
+        run {
+            val ds = testDs()
+            val sim = testSim(ds)
+            ds.setNavalKind(1, 0) // 22 frames
+            ds.setNavalKind(0, 1) // 27 frames
+            ds.setNavalShipX(0, 60)
+            ds.setNavalShipY(0, 60) // enemyRect = (33, 39, 81, 80)
+            ds.setNavalShipX(1, 220)
+            ds.setNavalShipY(1, 100) // romeRect = (192, 81, 239, 117)
+
+            val sink = sim.initSinking(bits = 3)
+            val results = mutableListOf<SinkingStepResult>()
+            while (!sink.done) {
+                results += sim.stepSinking(sink)
+            }
+            assertEquals(28, results.size)
+            for (i in 22 until 27) {
+                assertNull(results[i].drawRomeFrame, "Rome finished drawing at frame 22")
+                assertEquals(i, results[i].drawEnemyFrame, "enemy keeps drawing through frame 26")
+                assertEquals(192 + i, results[i].shark0?.oldX, "Rome shark keeps stepping while enemy sinks (ov5:D7A8)")
+                assertFalse(results[i].done)
+            }
+            assertTrue(results[27].done)
+            assertNull(results[27].drawEnemyFrame)
+            assertEquals(192 + 28, ds.s16(SHARK_X))
+            assertEquals(33 + 28, ds.s16(SHARK_X + 2))
+        }
+    }
+
+    @Test
+    fun burningDuringBoardingWreckTurnAndFinishWreckTurn() {
+        // 1. Boarding (ov5:BC7B..BC81): stepBurning(1) then stepBurning(0), exposing drawn fire frames 0..2 / null
+        run {
+            val ds = testDs()
+            val sim = testSim(ds)
+            ds.setNavalCrew(0, 40)
+            ds.setNavalCrew(1, 40)
+            ds.setNavalHull(1, 40)
+            ds.setNavalHull(0, 50)
+            ds.setNavalBurning(1, 1) // BURN 1 -> 0: (0 & 0xF) == 0 -> hull 40 -> 39, BURNF 2 -> 0, draws frame 0!
+            ds.w8(NAVAL_BURN_FRAME + 1, 2)
+            ds.setNavalBurning(0, 17) // BURN 17 -> 16: (16 & 0xF) == 0 -> hull 50 -> 49, BURNF 0 -> 1, draws frame 1
+            ds.w8(NAVAL_BURN_FRAME + 0, 0)
+
+            sim.initBoarding(bits = 2)
+            sim.timer.mark(8)
+
+            val step1 = sim.boardingStep()
+            assertEquals(0, step1.burnFrame1, "BURN: 1 -> 0 MUST still report drawn fire frame 0 (ov5:CD61..CD75)")
+            assertEquals(1, step1.burnFrame0)
+            assertEquals(0, ds.navalBurning(1))
+            assertEquals(39, ds.navalHull(1))
+            assertEquals(0, ds.u8(NAVAL_BURN_FRAME + 1))
+            assertEquals(16, ds.navalBurning(0))
+            assertEquals(49, ds.navalHull(0))
+            assertEquals(1, ds.u8(NAVAL_BURN_FRAME + 0))
+
+            val step2 = sim.boardingStep()
+            assertNull(step2.burnFrame1, "BURN == 0 returns null fire frame")
+            assertEquals(2, step2.burnFrame0)
+            assertEquals(39, ds.navalHull(1))
+            assertEquals(15, ds.navalBurning(0))
+            assertEquals(49, ds.navalHull(0), "(15 & 0xF) != 0 must not decrement hull")
+            assertEquals(2, ds.u8(NAVAL_BURN_FRAME + 0))
+        }
+
+        // 2. Wreck turn (ov5:D5A6..D5AF) and finishWreckTurn (ov5:D601, Ruling 3)
+        run {
+            val ds = testDs()
+            val sim = testSim(ds)
+            // bits = 1 -> wreck = 1 (Rome), surv = 0 (enemy), non-overlapping, heading 5 -> 4
+            ds.setNavalKind(0, 0)
+            ds.setNavalKind(1, 0)
+            ds.setNavalHeading(1, 5)
+            ds.setNavalHeading(0, 8)
+            ds.setNavalShipX(1, 50)
+            ds.setNavalShipY(1, 50)
+            ds.setNavalShipX(0, 250)
+            ds.setNavalShipY(0, 150)
+            ds.setNavalHull(0, 40)
+            ds.setNavalHull(1, 10)
+            ds.setNavalBurning(0, 3) // step1: 3->2 (f=2), step2: 2->1 (f=0), finishWreckTurn: 1->0 (f=1, hull 40->39!)
+            ds.w8(NAVAL_BURN_FRAME + 0, 1)
+            ds.setNavalBurning(1, 1) // step1: 1->0 (f=0, hull 10->9), step2: null
+            ds.w8(NAVAL_BURN_FRAME + 1, 2)
+
+            val turn = assertIs<WreckTurnState.Turning>(sim.initWreckTurn(bits = 1))
+
+            val s1 = sim.stepWreckTurn(turn)
+            assertFalse(s1.done)
+            assertEquals(2, s1.survBurnFrame)
+            assertEquals(0, s1.wreckBurnFrame, "wreck BURN: 1 -> 0 must report drawn fire frame 0")
+            assertEquals(2, ds.navalBurning(0))
+            assertEquals(40, ds.navalHull(0))
+            assertEquals(0, ds.navalBurning(1))
+            assertEquals(9, ds.navalHull(1))
+
+            val s2 = sim.stepWreckTurn(turn)
+            assertTrue(s2.done)
+            assertEquals(0, s2.survBurnFrame)
+            assertNull(s2.wreckBurnFrame)
+            assertEquals(1, ds.navalBurning(0))
+            assertEquals(40, ds.navalHull(0))
+
+            // Seed wreck BURN = 5 to prove finishWreckTurn (ov5:D601) steps ONLY surv, NOT wreck
+            ds.setNavalBurning(1, 5)
+            val finishBurn = sim.finishWreckTurn(turn)
+            assertEquals(1, finishBurn, "finishWreckTurn must step surv BURN: 1 -> 0 and return frame 1")
+            assertEquals(0, ds.navalBurning(0))
+            assertEquals(39, ds.navalHull(0), "(0 & 0xF) == 0 decrements surv hull in finishWreckTurn")
+            assertEquals(6, ds.navalOarFrame(1), "OAR_FRAME[wreck] reset to 6")
+            assertEquals(5, ds.navalBurning(1), "finishWreckTurn must NOT step wreck burning")
+
+            // When surv BURN == 0, finishWreckTurn returns null and leaves hull untouched
+            assertNull(sim.finishWreckTurn(turn))
+            assertEquals(39, ds.navalHull(0))
+        }
+    }
+
+    @Test
+    fun wreckTurnSmokeMidpointDistinctOddNegativeAndNonOverlapping() {
+        // 1. Overlapping distinct ships with positive odd sums: (140+155)/2 = 147, (90+101)/2 = 95
+        run {
+            val ds = testDs()
+            val sim = testSim(ds)
+            ds.setNavalKind(0, 0)
+            ds.setNavalKind(1, 0)
+            ds.setNavalHeading(1, 6)
+            ds.setNavalHeading(0, 8)
+            ds.setNavalShipX(1, 140)
+            ds.setNavalShipY(1, 90)
+            ds.setNavalShipX(0, 155)
+            ds.setNavalShipY(0, 101)
+            val turn = assertIs<WreckTurnState.Turning>(sim.initWreckTurn(bits = 1))
+            assertEquals(147, turn.smokeX, "(140 + 155) / 2 = 147")
+            assertEquals(95, turn.smokeY, "(90 + 101) / 2 = 95")
+        }
+
+        // 2. Overlapping distinct ships with negative odd sums: cwd; idiv 2 truncates toward 0 (-7/2=-3, -5/2=-2)
+        run {
+            val ds = testDs()
+            val sim = testSim(ds)
+            ds.setNavalKind(0, 0)
+            ds.setNavalKind(1, 0)
+            ds.setNavalHeading(1, 6)
+            ds.setNavalHeading(0, 8)
+            ds.setNavalShipX(1, -10)
+            ds.setNavalShipY(1, -7)
+            ds.setNavalShipX(0, 3)
+            ds.setNavalShipY(0, 2)
+            val turn = assertIs<WreckTurnState.Turning>(sim.initWreckTurn(bits = 1))
+            assertEquals(-3, turn.smokeX, "(-10 + 3) / 2 truncated toward 0 must be -3 (not -4)")
+            assertEquals(-2, turn.smokeY, "(-7 + 2) / 2 truncated toward 0 must be -2 (not -3)")
+        }
+
+        // 3. Non-overlapping ships: smoke stays at wreck (x, y), NOT midpoint (ov5:D4D2 jz D4FE)
+        run {
+            val ds = testDs()
+            val sim = testSim(ds)
+            ds.setNavalKind(0, 0)
+            ds.setNavalKind(1, 0)
+            ds.setNavalHeading(1, 6)
+            ds.setNavalHeading(0, 8)
+            ds.setNavalShipX(1, 50)
+            ds.setNavalShipY(1, 50)
+            ds.setNavalShipX(0, 250)
+            ds.setNavalShipY(0, 150)
+            val turn = assertIs<WreckTurnState.Turning>(sim.initWreckTurn(bits = 1))
+            assertEquals(50, turn.smokeX, "non-overlapping smokeX must stay at wreck X")
+            assertEquals(50, turn.smokeY, "non-overlapping smokeY must stay at wreck Y")
+        }
+    }
+
+    @Test
+    fun lifecycleTimerMarksSetExactSlots() {
+        fun writeSlot(ds: DsImage, slot: Int, value: Long) {
+            val off = 0x46 + 4 * slot
+            ds.w16(off, (value and 0xFFFFL).toInt())
+            ds.w16(off + 2, ((value ushr 16) and 0xFFFFL).toInt())
+        }
+
+        // 1. boardingStep timer.mark(8) (ov5:BC20)
+        run {
+            val ds = testDs()
+            val sim = testSim(ds)
+            ds.setNavalCrew(0, 30)
+            ds.setNavalCrew(1, 30)
+            ds.setNavalRate(0, 50)
+            ds.setNavalRate(1, 50)
+            sim.initBoarding(bits = 2)
+            for (s in 0 until 16) writeSlot(ds, s, 100L + s)
+            // Set now = 108 + 0x48 (elapsed(8) == 0x48 <= ROLLT -> must NOT mark slot 8)
+            ds.w16(0x42, 108 + 0x48)
+            ds.w16(0x44, 0)
+            sim.boardingStep()
+            assertEquals(108L, u32(ds, 0x46 + 4 * 8), "elapsed(8) == ROLLT must NOT re-mark slot 8")
+            assertEquals(0x48, ds.u16(NAVAL_ROLLT))
+
+            // Advance 1 tick -> elapsed(8) == 0x49 > ROLLT -> MUST call timer.mark(8) and roll new ROLLT
+            val expectedRollt = Rng(DsImage(ds.bytes.copyOf())).next(0x6C)
+            sim.timer.tick()
+            val markTick = sim.timer.now
+            sim.boardingStep()
+            assertEquals(markTick, u32(ds, 0x46 + 4 * 8), "boardingStep must mark slot 8 (ov5:BC20)")
+            assertEquals(0, sim.timer.elapsed(8))
+            assertEquals(expectedRollt, ds.u16(NAVAL_ROLLT))
+            assertEquals(100L, u32(ds, 0x46), "other slots must stay untouched")
+        }
+
+        // 2. applyTidesChoice(true) timer.markAll() (ov5:BEB3); false must not mark
+        run {
+            val ds = testDs()
+            val sim = testSim(ds)
+            for (s in 0 until 16) writeSlot(ds, s, 200L + s)
+            ds.w16(0x42, 500)
+            ds.w16(0x44, 0)
+
+            sim.applyTidesChoice(reengage = false, edgeBits = 4)
+            for (s in 0 until 16) {
+                assertEquals(200L + s, u32(ds, 0x46 + 4 * s), "Tides No must not modify slot $s")
+            }
+
+            sim.applyTidesChoice(reengage = true, edgeBits = 4)
+            for (s in 0 until 16) {
+                assertEquals(500L, u32(ds, 0x46 + 4 * s), "Tides Yes must markAll() slot $s (ov5:BEB3)")
+                assertEquals(0, sim.timer.elapsed(s))
+            }
+        }
+
+        // 3. stepWreckTurn timer.mark0() (ov5:D507)
+        run {
+            val ds = testDs()
+            val sim = testSim(ds)
+            ds.setNavalKind(1, 0)
+            ds.setNavalKind(0, 0)
+            ds.setNavalHeading(1, 6)
+            ds.setNavalHeading(0, 8)
+            ds.setNavalShipX(1, 50)
+            ds.setNavalShipY(1, 50)
+            ds.setNavalShipX(0, 250)
+            ds.setNavalShipY(0, 150)
+            val turn = assertIs<WreckTurnState.Turning>(sim.initWreckTurn(bits = 1))
+            for (s in 0 until 16) writeSlot(ds, s, 300L + s)
+            ds.w16(0x42, 700)
+            ds.w16(0x44, 0)
+
+            sim.stepWreckTurn(turn)
+            assertEquals(700L, u32(ds, 0x46), "stepWreckTurn must mark0() (ov5:D507)")
+            assertEquals(0, sim.timer.elapsed0())
+            for (s in 1 until 16) {
+                assertEquals(300L + s, u32(ds, 0x46 + 4 * s), "stepWreckTurn must not modify slot $s")
+            }
+        }
+
+        // 4. stepSinking timer.mark0() (ov5:D7A5)
+        run {
+            val ds = testDs()
+            val sim = testSim(ds)
+            ds.setNavalKind(1, 0)
+            ds.setNavalShipX(1, 150)
+            ds.setNavalShipY(1, 100)
+            val sink = sim.initSinking(bits = 1)
+            for (s in 0 until 16) writeSlot(ds, s, 400L + s)
+            ds.w16(0x42, 900)
+            ds.w16(0x44, 0)
+
+            sim.stepSinking(sink)
+            assertEquals(900L, u32(ds, 0x46), "stepSinking must mark0() (ov5:D7A5)")
+            assertEquals(0, sim.timer.elapsed0())
+            for (s in 1 until 16) {
+                assertEquals(400L + s, u32(ds, 0x46 + 4 * s), "stepSinking must not modify slot $s")
+            }
+        }
     }
 
     @Test

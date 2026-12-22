@@ -53,6 +53,8 @@ data class BoardingState(
 /** Result of one boarding animation/combat step (`ov5:BC06..BCA8`). */
 data class BoardingStepResult(
     val smokeFrame: Int,
+    val burnFrame1: Int?,
+    val burnFrame0: Int?,
     val over: Boolean,
 )
 
@@ -83,6 +85,8 @@ sealed interface WreckTurnState {
 /** Result of one wreck-turn animation step (`ov5:D507..D5CE`). */
 data class WreckTurnStepResult(
     val smokeFrame: Int,
+    val survBurnFrame: Int?,
+    val wreckBurnFrame: Int?,
     val done: Boolean,
 )
 
@@ -890,20 +894,23 @@ class NavalSim(
     // --------------------------------------------------------- Redraw-pass side effects (Step 9)
 
     /**
-     * `ov5:CD4B..CD95` (invoked from `ov5:B96A` drawShip in order `rammer xor 1` then `rammer`):
-     * decrements `BURN[i]`, decrements `HULL[i]` when `(b & 0xF) == 0`, and cycles `BURNF[i]` `0..2`.
-     * No-op when `BURN[i] == 0`.
+     * `ov5:B958..B960`, `ov5:CD4B..CD95` (invoked from `drawShip`):
+     * returns `null` when `BURN[i] == 0` (no fire drawn). Otherwise decrements `BURN[i]`,
+     * decrements `HULL[i]` when `(b & 0xF) == 0`, cycles `BURNF[i]` `0..2`, and returns
+     * the drawn fire sprite frame `0..2` (`BOMBS[0x30 + frame]`).
      */
-    fun stepBurning(i: Int) {
+    fun stepBurning(i: Int): Int? {
         val cur = ds.navalBurning(i)
-        if (cur == 0) return
+        if (cur == 0) return null
         val b = (cur - 1) and 0xFF
         ds.setNavalBurning(i, b)
         if ((b and 0x0F) == 0) {
             ds.setNavalHull(i, (ds.navalHull(i) - 1) and 0xFF)
         }
         val f = ds.s8(NAVAL_BURN_FRAME + i) + 1
-        ds.w8(NAVAL_BURN_FRAME + i, if (f >= 3) 0 else f)
+        val frame = if (f >= 3) 0 else f
+        ds.w8(NAVAL_BURN_FRAME + i, frame)
+        return frame
     }
 
     /**
@@ -1277,8 +1284,12 @@ class NavalSim(
         return (ds.navalCrew(0) == 0 || ds.navalCrew(1) == 0) && st.count == 0
     }
 
-    /** `ov5:BCA9..BCD9`: zeroes hull(s) with zero crew and updates `DS:96D2` outcome pointer. */
-    private fun finishBoardingHullsAndOutcomePtr() {
+    /**
+     * `ov5:BCA9..BCD9`: zeroes hull(s) with zero crew and updates `DS:96D2` outcome pointer.
+     * Call after the `while (!isBoardingOver())` loop exits (after rendering the final boarding frame's
+     * HUD bar from `ov5:BCA0..BCA3`). Idempotent.
+     */
+    fun finishBoarding() {
         if (ds.navalCrew(0) == 0) {
             ds.setNavalHull(0, 0)
             ds.w16(NAVAL_BOARD_TEXTS + 14, ds.u16(NAVAL_BOARD_TEXTS + 6))
@@ -1295,8 +1306,9 @@ class NavalSim(
     }
 
     /**
-     * `ov5:BC06..BCA8` (+ `BCA9..BCD9` hull zeroing on finish): executes one boarding step after
-     * the caller's `elapsed(2) > 8` / `mark(2)` gate.
+     * `ov5:BC06..BCA8`: executes one boarding step after the caller's `elapsed(2) > 8` / `mark(2)` gate.
+     * Leaves loser hull intact so the caller can render the final frame's HUD (`ov5:BCA0..BCA3`) before
+     * calling [finishBoarding] (`ov5:BCA9..BCD9`).
      */
     fun boardingStep(): BoardingStepResult {
         val st = requireNotNull(boardingState) { "Call initBoarding() before boardingStep()" }
@@ -1312,15 +1324,16 @@ class NavalSim(
             ds.setNavalCrew(0, subFloor(ds.navalCrew(0), byRome, 0))
         }
         // ov5:BC77..BC81 drawShip(1), drawShip(0) -> stepBurning(1), stepBurning(0)
-        stepBurning(1)
-        stepBurning(0)
+        val burnFrame1 = stepBurning(1)
+        val burnFrame0 = stepBurning(0)
         val smokeFrame = rng.next(3)
         clampHulls()
-        val over = isBoardingOver()
-        if (over) {
-            finishBoardingHullsAndOutcomePtr()
-        }
-        return BoardingStepResult(smokeFrame = smokeFrame, over = over)
+        return BoardingStepResult(
+            smokeFrame = smokeFrame,
+            burnFrame1 = burnFrame1,
+            burnFrame0 = burnFrame0,
+            over = isBoardingOver(),
+        )
     }
 
     /**
@@ -1328,7 +1341,7 @@ class NavalSim(
      * -> `96D2`), concatenates `[96CE] + [96D0] + [96D2]` into `DS:AC60` ([MESSAGE]), and returns the string.
      */
     fun buildBoardingResultText(bits: Int): String {
-        finishBoardingHullsAndOutcomePtr()
+        finishBoarding()
         val introPtr = if ((bits and 2) != 0) ds.u16(NAVAL_BOARD_TEXTS) else ds.u16(NAVAL_BOARD_TEXTS + 2)
         ds.w16(NAVAL_BOARD_TEXTS + 10, introPtr)
         val text = ds.cstr(ds.u16(NAVAL_BOARD_TEXTS + 10)) +
@@ -1494,16 +1507,24 @@ class NavalSim(
             ds.setNavalHeading(state.wreck, (ds.navalHeading(state.wreck) + state.step) and 0x0F)
         }
         // ov5:D5A6..D5AF drawShip(surv), drawShip(wreck)
-        stepBurning(state.surv)
-        stepBurning(state.wreck)
+        val survBurnFrame = stepBurning(state.surv)
+        val wreckBurnFrame = stepBurning(state.wreck)
         val smokeFrame = rng.next(3)
-        return WreckTurnStepResult(smokeFrame = smokeFrame, done = state.done)
+        return WreckTurnStepResult(
+            smokeFrame = smokeFrame,
+            survBurnFrame = survBurnFrame,
+            wreckBurnFrame = wreckBurnFrame,
+            done = state.done,
+        )
     }
 
-    /** `ov5:D5DE..D604`: finalizes wreck turn (`OAR_FRAME[wreck] = 6` and final `drawShip(surv)`). */
-    fun finishWreckTurn(state: WreckTurnState.Turning) {
+    /**
+     * `ov5:D5DE..D604`: finalizes wreck turn (`OAR_FRAME[wreck] = 6` and final `drawShip(surv)`),
+     * returning the drawn survivor fire frame `0..2`, or `null` if not burning.
+     */
+    fun finishWreckTurn(state: WreckTurnState.Turning): Int? {
         ds.setNavalOarFrame(state.wreck, 6)
-        stepBurning(state.surv)
+        return stepBurning(state.surv)
     }
 
     // --------------------------------------------------------- Sinking & sharks (ov5:D60C..D916)

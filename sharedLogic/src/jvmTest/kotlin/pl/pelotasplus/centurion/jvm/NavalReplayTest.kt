@@ -32,6 +32,10 @@ class NavalReplayTest {
         val duelBits: Int?,
         val outcome: Int?,
         val comparedRecords: Int,
+        val unseenPassStops: Int,
+        val missedReads: Int,
+        val refilledPasses: Int,
+        val fleetChunkBytes: Int = 7 * 12,
         val legacyTidesAnswers: List<Boolean> = emptyList(),
     )
 
@@ -53,43 +57,43 @@ class NavalReplayTest {
      * + Appendix C: 1 slice42/duel-army10 from pass0.bin).
      */
     private val replaySpecs = listOf(
-        // Appendix A: 29 proofs.py duels
-        ReplaySpec("slice6/duel1", executedPasses = 1298, boardCount = 0, resolveCount = 0, duelBits = null, outcome = null, comparedRecords = 1295),
-        ReplaySpec("slice6/duel2", executedPasses = 1283, boardCount = 47, resolveCount = 1, duelBits = 1, outcome = 1, comparedRecords = 1326),
-        ReplaySpec("slice6/duel3", executedPasses = 4589, boardCount = 20, resolveCount = 1, duelBits = 1, outcome = 1, comparedRecords = 4584, legacyTidesAnswers = listOf(true)),
-        ReplaySpec("slice14/duel4", executedPasses = 1093, boardCount = 20, resolveCount = 1, duelBits = 2, outcome = 2, comparedRecords = 1114),
-        ReplaySpec("slice14/duel5", executedPasses = 4752, boardCount = 20, resolveCount = 1, duelBits = 1, outcome = 1, comparedRecords = 4741),
-        ReplaySpec("slice14/duel6", executedPasses = 317, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 316),
-        ReplaySpec("slice21/tides-no", executedPasses = 1, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 3),
-        ReplaySpec("slice21/flight", executedPasses = 1, boardCount = 0, resolveCount = 7, duelBits = 0, outcome = 1, comparedRecords = 10),
-        ReplaySpec("slice21/both-sunk", executedPasses = 1, boardCount = 0, resolveCount = 1, duelBits = 3, outcome = 3, comparedRecords = 4),
-        ReplaySpec("slice21/cross/t037-duel1", executedPasses = 296, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 297),
-        ReplaySpec("slice21/cross2/t037-duel1", executedPasses = 246, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 248),
-        ReplaySpec("slice22/cross-won/t037-duel1", executedPasses = 1, boardCount = 0, resolveCount = 3, duelBits = 2, outcome = 2, comparedRecords = 6),
-        ReplaySpec("slice22/cross-lost/t037-duel1", executedPasses = 1, boardCount = 0, resolveCount = 4, duelBits = 1, outcome = 1, comparedRecords = 7),
-        ReplaySpec("slice30/two/t037-duel1", executedPasses = 160, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 162),
-        ReplaySpec("slice30/two/t037-duel2", executedPasses = 136, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 136),
-        ReplaySpec("slice30/onto/m-duel1", executedPasses = 1, boardCount = 0, resolveCount = 4, duelBits = 2, outcome = 1, comparedRecords = 7),
-        ReplaySpec("slice30/onto2/m-duel1", executedPasses = 1, boardCount = 0, resolveCount = 2, duelBits = 2, outcome = 2, comparedRecords = 5),
-        ReplaySpec("slice30/onto2/m-duel2", executedPasses = 171, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 173),
-        ReplaySpec("slice31/won/m-duel1", executedPasses = 1, boardCount = 0, resolveCount = 1, duelBits = 2, outcome = 2, comparedRecords = 4),
-        ReplaySpec("slice31/won/m-duel2", executedPasses = 1, boardCount = 0, resolveCount = 1, duelBits = 2, outcome = 2, comparedRecords = 4),
-        ReplaySpec("slice31/won/m-duel3", executedPasses = 1, boardCount = 0, resolveCount = 1, duelBits = 2, outcome = 2, comparedRecords = 4),
-        ReplaySpec("slice31/won/m-duel4", executedPasses = 1, boardCount = 0, resolveCount = 1, duelBits = 2, outcome = 2, comparedRecords = 4),
-        ReplaySpec("slice32/sunk/m-duel1", executedPasses = 1, boardCount = 0, resolveCount = 1, duelBits = 3, outcome = 3, comparedRecords = 4),
-        ReplaySpec("slice35/drive", executedPasses = 1853, boardCount = 0, resolveCount = 1, duelBits = 1, outcome = 1, comparedRecords = 1849),
-        ReplaySpec("slice35/oar0", executedPasses = 1, boardCount = 20, resolveCount = 6, duelBits = 2, outcome = 1, comparedRecords = 30),
-        ReplaySpec("slice37/ghost/t037-duel1", executedPasses = 1, boardCount = 0, resolveCount = 1, duelBits = 2, outcome = 2, comparedRecords = 4),
-        ReplaySpec("slice37/ghost/t037-duel2", executedPasses = 1, boardCount = 0, resolveCount = 1, duelBits = 2, outcome = 2, comparedRecords = 4),
-        ReplaySpec("slice70/tides-natural", executedPasses = 1856, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 1838),
-        ReplaySpec("slice73/flight-natural", executedPasses = 2201, boardCount = 0, resolveCount = 1, duelBits = 0, outcome = 1, comparedRecords = 2190),
+        // Appendix A: 29 proofs.py duels (slice6..slice21 log 6 fleets = 72 B; slice22+ log 7 fleets = 84 B)
+        ReplaySpec("slice6/duel1", executedPasses = 1298, boardCount = 0, resolveCount = 0, duelBits = null, outcome = null, comparedRecords = 1295, unseenPassStops = 2, missedReads = 339, refilledPasses = 0, fleetChunkBytes = 6 * 12),
+        ReplaySpec("slice6/duel2", executedPasses = 1283, boardCount = 47, resolveCount = 1, duelBits = 1, outcome = 1, comparedRecords = 1326, unseenPassStops = 8, missedReads = 318, refilledPasses = 1, fleetChunkBytes = 6 * 12),
+        ReplaySpec("slice6/duel3", executedPasses = 4589, boardCount = 20, resolveCount = 1, duelBits = 1, outcome = 1, comparedRecords = 4584, unseenPassStops = 29, missedReads = 1023, refilledPasses = 2, fleetChunkBytes = 6 * 12, legacyTidesAnswers = listOf(true)),
+        ReplaySpec("slice14/duel4", executedPasses = 1093, boardCount = 20, resolveCount = 1, duelBits = 2, outcome = 2, comparedRecords = 1114, unseenPassStops = 3, missedReads = 230, refilledPasses = 0, fleetChunkBytes = 6 * 12),
+        ReplaySpec("slice14/duel5", executedPasses = 4752, boardCount = 20, resolveCount = 1, duelBits = 1, outcome = 1, comparedRecords = 4741, unseenPassStops = 35, missedReads = 942, refilledPasses = 1, fleetChunkBytes = 6 * 12),
+        ReplaySpec("slice14/duel6", executedPasses = 317, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 316, unseenPassStops = 3, missedReads = 72, refilledPasses = 0, fleetChunkBytes = 6 * 12),
+        ReplaySpec("slice21/tides-no", executedPasses = 1, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 3, unseenPassStops = 0, missedReads = 0, refilledPasses = 0, fleetChunkBytes = 6 * 12),
+        ReplaySpec("slice21/flight", executedPasses = 1, boardCount = 0, resolveCount = 7, duelBits = 0, outcome = 1, comparedRecords = 10, unseenPassStops = 0, missedReads = 0, refilledPasses = 0, fleetChunkBytes = 6 * 12),
+        ReplaySpec("slice21/both-sunk", executedPasses = 1, boardCount = 0, resolveCount = 1, duelBits = 3, outcome = 3, comparedRecords = 4, unseenPassStops = 0, missedReads = 0, refilledPasses = 0, fleetChunkBytes = 6 * 12),
+        ReplaySpec("slice21/cross/t037-duel1", executedPasses = 296, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 297, unseenPassStops = 1, missedReads = 55, refilledPasses = 0, fleetChunkBytes = 6 * 12),
+        ReplaySpec("slice21/cross2/t037-duel1", executedPasses = 246, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 248, unseenPassStops = 0, missedReads = 47, refilledPasses = 0, fleetChunkBytes = 6 * 12),
+        ReplaySpec("slice22/cross-won/t037-duel1", executedPasses = 1, boardCount = 0, resolveCount = 3, duelBits = 2, outcome = 2, comparedRecords = 6, unseenPassStops = 0, missedReads = 0, refilledPasses = 0),
+        ReplaySpec("slice22/cross-lost/t037-duel1", executedPasses = 1, boardCount = 0, resolveCount = 4, duelBits = 1, outcome = 1, comparedRecords = 7, unseenPassStops = 0, missedReads = 0, refilledPasses = 0),
+        ReplaySpec("slice30/two/t037-duel1", executedPasses = 160, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 162, unseenPassStops = 0, missedReads = 21, refilledPasses = 0),
+        ReplaySpec("slice30/two/t037-duel2", executedPasses = 136, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 136, unseenPassStops = 2, missedReads = 17, refilledPasses = 0),
+        ReplaySpec("slice30/onto/m-duel1", executedPasses = 1, boardCount = 0, resolveCount = 4, duelBits = 2, outcome = 1, comparedRecords = 7, unseenPassStops = 0, missedReads = 0, refilledPasses = 0),
+        ReplaySpec("slice30/onto2/m-duel1", executedPasses = 1, boardCount = 0, resolveCount = 2, duelBits = 2, outcome = 2, comparedRecords = 5, unseenPassStops = 0, missedReads = 0, refilledPasses = 0),
+        ReplaySpec("slice30/onto2/m-duel2", executedPasses = 171, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 173, unseenPassStops = 0, missedReads = 22, refilledPasses = 0),
+        ReplaySpec("slice31/won/m-duel1", executedPasses = 1, boardCount = 0, resolveCount = 1, duelBits = 2, outcome = 2, comparedRecords = 4, unseenPassStops = 0, missedReads = 0, refilledPasses = 0),
+        ReplaySpec("slice31/won/m-duel2", executedPasses = 1, boardCount = 0, resolveCount = 1, duelBits = 2, outcome = 2, comparedRecords = 4, unseenPassStops = 0, missedReads = 0, refilledPasses = 0),
+        ReplaySpec("slice31/won/m-duel3", executedPasses = 1, boardCount = 0, resolveCount = 1, duelBits = 2, outcome = 2, comparedRecords = 4, unseenPassStops = 0, missedReads = 0, refilledPasses = 0),
+        ReplaySpec("slice31/won/m-duel4", executedPasses = 1, boardCount = 0, resolveCount = 1, duelBits = 2, outcome = 2, comparedRecords = 4, unseenPassStops = 0, missedReads = 0, refilledPasses = 0),
+        ReplaySpec("slice32/sunk/m-duel1", executedPasses = 1, boardCount = 0, resolveCount = 1, duelBits = 3, outcome = 3, comparedRecords = 4, unseenPassStops = 0, missedReads = 0, refilledPasses = 0),
+        ReplaySpec("slice35/drive", executedPasses = 1853, boardCount = 0, resolveCount = 1, duelBits = 1, outcome = 1, comparedRecords = 1849, unseenPassStops = 7, missedReads = 441, refilledPasses = 1),
+        ReplaySpec("slice35/oar0", executedPasses = 1, boardCount = 20, resolveCount = 6, duelBits = 2, outcome = 1, comparedRecords = 30, unseenPassStops = 0, missedReads = 0, refilledPasses = 0),
+        ReplaySpec("slice37/ghost/t037-duel1", executedPasses = 1, boardCount = 0, resolveCount = 1, duelBits = 2, outcome = 2, comparedRecords = 4, unseenPassStops = 0, missedReads = 0, refilledPasses = 0),
+        ReplaySpec("slice37/ghost/t037-duel2", executedPasses = 1, boardCount = 0, resolveCount = 1, duelBits = 2, outcome = 2, comparedRecords = 4, unseenPassStops = 0, missedReads = 0, refilledPasses = 0),
+        ReplaySpec("slice70/tides-natural", executedPasses = 1856, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 1838, unseenPassStops = 20, missedReads = 294, refilledPasses = 0),
+        ReplaySpec("slice73/flight-natural", executedPasses = 2201, boardCount = 0, resolveCount = 1, duelBits = 0, outcome = 1, comparedRecords = 2190, unseenPassStops = 14, missedReads = 466, refilledPasses = 0),
         // Appendix B: 4 clean slice42..44 End Turn sea duels
-        ReplaySpec("slice42/duel-stale/t037-duel1", executedPasses = 1, boardCount = 0, resolveCount = 6, duelBits = 1, outcome = 1, comparedRecords = 9),
-        ReplaySpec("slice43/nowhere/t037-duel1", executedPasses = 148, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 150),
-        ReplaySpec("slice43/retreat/t037-duel1", executedPasses = 134, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 134),
-        ReplaySpec("slice44/disband/t037-duel1", executedPasses = 110, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 111),
+        ReplaySpec("slice42/duel-stale/t037-duel1", executedPasses = 1, boardCount = 0, resolveCount = 6, duelBits = 1, outcome = 1, comparedRecords = 9, unseenPassStops = 0, missedReads = 0, refilledPasses = 0),
+        ReplaySpec("slice43/nowhere/t037-duel1", executedPasses = 148, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 150, unseenPassStops = 0, missedReads = 31, refilledPasses = 0),
+        ReplaySpec("slice43/retreat/t037-duel1", executedPasses = 134, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 134, unseenPassStops = 2, missedReads = 22, refilledPasses = 0),
+        ReplaySpec("slice44/disband/t037-duel1", executedPasses = 110, boardCount = 0, resolveCount = 0, duelBits = 0, outcome = 4, comparedRecords = 111, unseenPassStops = 1, missedReads = 19, refilledPasses = 0),
         // Appendix C: slice42/duel-army10 from pass0.bin
-        ReplaySpec("slice42/duel-army10/t037-duel1", executedPasses = 1, boardCount = 0, resolveCount = 6, duelBits = 1, outcome = 1, comparedRecords = 9),
+        ReplaySpec("slice42/duel-army10/t037-duel1", executedPasses = 1, boardCount = 0, resolveCount = 6, duelBits = 1, outcome = 1, comparedRecords = 9, unseenPassStops = 0, missedReads = 0, refilledPasses = 0),
     )
 
     /**
@@ -218,8 +222,16 @@ class NavalReplayTest {
         var cur: Int = 0
         var nowTick: Long = 0L
         var missedReads: Int = 0
+        var missedSlot0: Boolean = false
         var guessedCount: Int = 0
         var fills: IntArray = IntArray(0)
+        var inBoarding: Boolean = false
+
+        fun resetForBoarding() {
+            fills = IntArray(0)
+            guessedCount = 0
+            inBoarding = true
+        }
 
         fun setNow(tick: Long) {
             nowTick = tick
@@ -228,12 +240,16 @@ class NavalReplayTest {
         }
 
         override fun elapsed(slot: Int): Int {
+            if (inBoarding) {
+                return super.elapsed(slot)
+            }
             val rec = log.getOrNull(cur)
             if (rec is ReadRecord && rec.slot == slot) {
                 setNow(rec.now)
                 cur++
             } else {
                 missedReads++
+                if (slot == 0) missedSlot0 = true
                 val nextTick = findNextTick()
                 if (nextTick != nowTick) {
                     val pick = if (guessedCount < fills.size) fills[guessedCount] else 0
@@ -263,9 +279,113 @@ class NavalReplayTest {
      * Feeds ONLY host inputs from a logged stop into DS: PIT timer & mark slots (`DS:0042..0085`)
      * and keyboard directional bitmask (`DS:00A2`). Never touches simulation state or RNG.
      */
-    private fun applyHost(ds: DsImage, clock: ReplayClock, rec: SnapshotRecord) {
+    private enum class HostApplyKind {
+        PASS0,
+        PASS,
+        PASS_AFTER_TIDES_YES,
+        BOARD,
+        LAST_PASS,
+    }
+
+    private fun readU32(bytes: ByteArray, off: Int): Long =
+        (bytes[off].toLong() and 0xFFL) or
+            ((bytes[off + 1].toLong() and 0xFFL) shl 8) or
+            ((bytes[off + 2].toLong() and 0xFFL) shl 16) or
+            ((bytes[off + 3].toLong() and 0xFFL) shl 24)
+
+    private fun dsU32(ds: DsImage, addr: Int): Long =
+        ds.u16(addr).toLong() or (ds.u16(addr + 2).toLong() shl 16)
+
+    /**
+     * Verifies the 16 timer mark slots (`DS:0046..0085`) before overwriting them with host inputs:
+     * - `PASS0`: exact `0`-tick match against `pass0.bin`.
+     * - `PASS` / `LAST_PASS`: all 16 slots match within `0..1` ticks (PIT may tick +1 between `elapsed` and `mark`),
+     *   except slot 0 on a pass where the `slot=0` read was missed (`0..3` when unrefilled `combo=0` skipped a no-op
+     *   redraw at `slot0+3`, or `-2..1` when refilled with `nextTick = rec.t` after a 2-tick redraw).
+     * - `PASS_AFTER_TIDES_YES`: `yesNo` prompt wall-clock wait is unlogged, so absolute ticks are incomparable;
+     *   instead verifies all 16 model slots equal `clock.nowTick` (proving `markAll()`) and all 16 game slots agree
+     *   within `0..1` tick.
+     * - `BOARD`: slot 2 is marked by the outer boarding UI wait loop (`ov5:BBF3..BC03`, outside `boardingStep()`),
+     *   so slot 2 is checked against `rec.t` (`0..1`), while all other 15 slots (including slot 8 `ov5:BC20`) match
+     *   the model within `0..1` tick.
+     */
+    private fun applyHost(
+        ds: DsImage,
+        clock: ReplayClock,
+        rec: SnapshotRecord,
+        kind: HostApplyKind,
+        capDir: String,
+        missedSlot0: Boolean = false,
+        refilled: Boolean = false,
+    ) {
         val chunk0040 = rec.chunks.firstOrNull { it.first == 0x0040 }?.second
-            ?: error("Missing 0040 chunk in ${rec.kind}")
+            ?: error("$capDir rec ${clock.cur}: missing 0040 chunk in ${rec.kind}")
+        assertTrue(
+            chunk0040.size >= 0x46,
+            "$capDir rec ${clock.cur}: truncated 0040 chunk (${chunk0040.size} bytes)",
+        )
+
+        when (kind) {
+            HostApplyKind.PASS0 -> {
+                for (s in 0 until 16) {
+                    val modelMark = dsU32(ds, 0x46 + 4 * s)
+                    val gameMark = readU32(chunk0040, 0x06 + 4 * s)
+                    assertEquals(gameMark, modelMark, "$capDir pass0 mark slot $s")
+                }
+            }
+            HostApplyKind.PASS_AFTER_TIDES_YES -> {
+                val game0 = readU32(chunk0040, 0x06)
+                for (s in 0 until 16) {
+                    val modelMark = dsU32(ds, 0x46 + 4 * s)
+                    val gameMark = readU32(chunk0040, 0x06 + 4 * s)
+                    assertEquals(
+                        clock.nowTick,
+                        modelMark,
+                        "$capDir rec ${clock.cur} after Tides Yes: slot $s not marked by markAll()",
+                    )
+                    val gameSpread = gameMark - game0
+                    assertTrue(
+                        gameSpread in 0L..1L,
+                        "$capDir rec ${clock.cur} after Tides Yes: game slot $s ($gameMark) vs slot 0 ($game0)",
+                    )
+                }
+            }
+            HostApplyKind.BOARD -> {
+                val gameSlot2 = readU32(chunk0040, 0x06 + 4 * 2)
+                val slot2Lag = rec.t - gameSlot2
+                assertTrue(
+                    slot2Lag in 0L..1L,
+                    "$capDir rec ${clock.cur} board: game slot 2 ($gameSlot2) vs rec.t (${rec.t})",
+                )
+                for (s in 0 until 16) {
+                    if (s == 2) continue
+                    val modelMark = dsU32(ds, 0x46 + 4 * s)
+                    val gameMark = readU32(chunk0040, 0x06 + 4 * s)
+                    val delta = gameMark - modelMark
+                    assertTrue(
+                        delta in 0L..1L,
+                        "$capDir rec ${clock.cur} board mark slot $s: model=$modelMark game=$gameMark delta=$delta",
+                    )
+                }
+            }
+            HostApplyKind.PASS, HostApplyKind.LAST_PASS -> {
+                for (s in 0 until 16) {
+                    val modelMark = dsU32(ds, 0x46 + 4 * s)
+                    val gameMark = readU32(chunk0040, 0x06 + 4 * s)
+                    val delta = gameMark - modelMark
+                    val allowed = when {
+                        s == 0 && refilled -> -2L..1L
+                        s == 0 && missedSlot0 -> 0L..3L
+                        else -> 0L..1L
+                    }
+                    assertTrue(
+                        delta in allowed,
+                        "$capDir rec ${clock.cur} $kind mark slot $s: model=$modelMark game=$gameMark delta=$delta (allowed $allowed)",
+                    )
+                }
+            }
+        }
+
         for (addr in 0x42..0x85) {
             ds.w8(addr, chunk0040[addr - 0x40].toInt() and 0xFF)
         }
@@ -276,6 +396,7 @@ class NavalReplayTest {
     private fun compareSnapshot(
         ds: DsImage,
         rec: SnapshotRecord,
+        fleetChunkBytes: Int,
         includeSharks: Boolean = false,
     ): List<String> {
         val diffs = mutableListOf<String>()
@@ -284,10 +405,19 @@ class NavalReplayTest {
             byBase[base] = bytes
         }
 
-        fun checkField(label: String, base: Int, len: Int, ignore: Set<Int> = emptySet()) {
-            val expected = byBase[base] ?: return
-            val n = minOf(len, expected.size)
-            for (i in 0 until n) {
+        fun requireChunk(label: String, base: Int, expectedLen: Int): ByteArray {
+            val bytes = byBase[base]
+                ?: error("Missing required $label chunk ${base.toString(16).uppercase().padStart(4, '0')} in ${rec.kind} (t=${rec.t})")
+            assertTrue(
+                bytes.size >= expectedLen,
+                "Truncated $label chunk ${base.toString(16).uppercase().padStart(4, '0')} in ${rec.kind}: got ${bytes.size}, expected >= $expectedLen",
+            )
+            return bytes
+        }
+
+        fun checkField(label: String, base: Int, expectedLen: Int, ignore: Set<Int> = emptySet()) {
+            val expected = requireChunk(label, base, expectedLen)
+            for (i in 0 until expectedLen) {
                 val addr = base + i
                 if (addr in ignore) continue
                 val actual = ds.u8(addr)
@@ -300,39 +430,31 @@ class NavalReplayTest {
         }
 
         checkField("duel", 0xC36E, 0xA2, ignoredDuelBytes)
-        checkField("fleets", GameState.FLEETS, 7 * 12)
+        checkField("fleets", GameState.FLEETS, fleetChunkBytes)
         checkField("legions", GameState.LEGIONS, 12 * 20)
-        checkField("career", 0xC080, 0x92, ignoredCareerBytes)
+        checkField("career", 0xC080, 0x80, ignoredCareerBytes)
         checkField("armies", GameState.ARMIES, 14 * 14)
 
-        val chunk0040 = byBase[0x0040]
-        if (chunk0040 != null) {
-            for (addr in 0x00C8..0x00CB) {
-                val idx = addr - 0x0040
-                if (idx in chunk0040.indices) {
-                    val actual = ds.u8(addr)
-                    val want = chunk0040[idx].toInt() and 0xFF
-                    if (actual != want) {
-                        diffs += "rng DS:${addr.toString(16).uppercase().padStart(4, '0')}: " +
-                            "model=${actual.toString(16).padStart(2, '0')} game=${want.toString(16).padStart(2, '0')}"
-                    }
-                }
+        val chunk0040 = requireChunk("rng", 0x0040, 0x8C)
+        for (addr in 0x00C8..0x00CB) {
+            val idx = addr - 0x0040
+            val actual = ds.u8(addr)
+            val want = chunk0040[idx].toInt() and 0xFF
+            if (actual != want) {
+                diffs += "rng DS:${addr.toString(16).uppercase().padStart(4, '0')}: " +
+                    "model=${actual.toString(16).padStart(2, '0')} game=${want.toString(16).padStart(2, '0')}"
             }
         }
 
         if (includeSharks) {
-            val chunkAAC0 = byBase[0xAAC0]
-            if (chunkAAC0 != null) {
-                for (addr in SHARK_FRAME..0xAACF) {
-                    val idx = addr - 0xAAC0
-                    if (idx in chunkAAC0.indices) {
-                        val actual = ds.u8(addr)
-                        val want = chunkAAC0[idx].toInt() and 0xFF
-                        if (actual != want) {
-                            diffs += "sharks DS:${addr.toString(16).uppercase().padStart(4, '0')}: " +
-                                "model=${actual.toString(16).padStart(2, '0')} game=${want.toString(16).padStart(2, '0')}"
-                        }
-                    }
+            val chunkAAC0 = requireChunk("sharks", 0xAAC0, 0x10)
+            for (addr in SHARK_FRAME..0xAACF) {
+                val idx = addr - 0xAAC0
+                val actual = ds.u8(addr)
+                val want = chunkAAC0[idx].toInt() and 0xFF
+                if (actual != want) {
+                    diffs += "sharks DS:${addr.toString(16).uppercase().padStart(4, '0')}: " +
+                        "model=${actual.toString(16).padStart(2, '0')} game=${want.toString(16).padStart(2, '0')}"
                 }
             }
         }
@@ -424,6 +546,9 @@ class NavalReplayTest {
         var boardBits = 0
         var legacyTidesIdx = 0
         var stuckCur = -1
+        var justDidTidesYes = false
+        var missedSlot0SinceHost = false
+        var refilledSinceHost = false
 
         fun classifyPassEnd(keyResult: Int, nextEdge: Int, bits: Int): Pair<String, Int> {
             edge = nextEdge
@@ -447,7 +572,7 @@ class NavalReplayTest {
                 is SnapshotRecord -> {
                     assertEquals("pass", rec.kind, "${spec.dir} rec ${clock.cur}: expected pass, got ${rec.kind}")
                     if (executedPasses > 0) {
-                        val diffs = compareSnapshot(ds, rec)
+                        val diffs = compareSnapshot(ds, rec, spec.fleetChunkBytes)
                         assertEquals(
                             emptyList(),
                             diffs,
@@ -455,7 +580,23 @@ class NavalReplayTest {
                         )
                         compared++
                     }
-                    applyHost(ds, clock, rec)
+                    val hostKind = when {
+                        executedPasses == 0 -> HostApplyKind.PASS0
+                        justDidTidesYes -> HostApplyKind.PASS_AFTER_TIDES_YES
+                        else -> HostApplyKind.PASS
+                    }
+                    applyHost(
+                        ds = ds,
+                        clock = clock,
+                        rec = rec,
+                        kind = hostKind,
+                        capDir = spec.dir,
+                        missedSlot0 = missedSlot0SinceHost,
+                        refilled = refilledSinceHost,
+                    )
+                    justDidTidesYes = false
+                    missedSlot0SinceHost = false
+                    refilledSinceHost = false
                     clock.cur++
                 }
                 is ReadRecord -> {
@@ -479,34 +620,33 @@ class NavalReplayTest {
 
             clock.fills = IntArray(0)
             clock.guessedCount = 0
+            clock.missedSlot0 = false
             val key0 = keyCodeFromLog(log, clock)
             val res0 = sim.stepPass(held = ds.u8(HELD), key = key0, edge = edge, runRedraw = true)
             var (nextWhat, nextBits) = classifyPassEnd(res0.keyResult, res0.edge, res0.boardBits)
 
             val guessed = clock.guessedCount
             val nextIsPass = (log.getOrNull(clock.cur) as? SnapshotRecord)?.kind == "pass"
+            if (clock.missedSlot0) missedSlot0SinceHost = true
             if (guessed > 0 && nextIsPass) {
                 fun agreesWithNextPass(): Boolean {
                     if (nextWhat != "pass") return false
                     val nxt = log.getOrNull(clock.cur) as? SnapshotRecord ?: return false
-                    return nxt.kind == "pass" && compareSnapshot(ds, nxt).isEmpty()
+                    return nxt.kind == "pass" && compareSnapshot(ds, nxt, spec.fleetChunkBytes).isEmpty()
                 }
                 if (!agreesWithNextPass()) {
-                    val after0Ds = ds.bytes.copyOf()
-                    val after0Cur = clock.cur
-                    val after0Now = clock.nowTick
-                    val after0Missed = clock.missedReads
-                    val after0Edge = edge
-                    val after0What = nextWhat
-                    val after0Bits = nextBits
-                    val after0Rams = rams.toList()
+                    assertTrue(
+                        guessed <= 6,
+                        "${spec.dir} pass $executedPasses (rec ${clock.cur}): guessed=$guessed exceeds retry limit 6",
+                    )
                     var matched = false
-                    val limit = 1 shl minOf(guessed, 6)
+                    val limit = 1 shl guessed
                     for (combo in 1 until limit) {
                         savedDs.copyInto(ds.bytes)
                         clock.cur = savedCur
                         clock.setNow(savedNow)
                         clock.missedReads = savedMissed
+                        clock.missedSlot0 = false
                         clock.guessedCount = 0
                         clock.fills = IntArray(guessed) { j -> (combo ushr j) and 1 }
                         edge = savedEdge
@@ -519,21 +659,16 @@ class NavalReplayTest {
                         nextBits = bTry
                         if (agreesWithNextPass()) {
                             refilledPasses++
+                            refilledSinceHost = true
+                            if (clock.missedSlot0) missedSlot0SinceHost = true
                             matched = true
                             break
                         }
                     }
-                    if (!matched) {
-                        after0Ds.copyInto(ds.bytes)
-                        clock.cur = after0Cur
-                        clock.setNow(after0Now)
-                        clock.missedReads = after0Missed
-                        edge = after0Edge
-                        nextWhat = after0What
-                        nextBits = after0Bits
-                        rams.clear()
-                        rams.addAll(after0Rams)
-                    }
+                    assertTrue(
+                        matched,
+                        "${spec.dir} pass $executedPasses (rec ${clock.cur}): missed-read retry loop found no match for guessed=$guessed",
+                    )
                 }
             }
 
@@ -555,6 +690,7 @@ class NavalReplayTest {
                 val tidesRes = sim.applyTidesChoice(reengage = reengage, edgeBits = edge)
                 edge = tidesRes.edgeBits
                 what = if (tidesRes.end) "end" else "pass"
+                if (!tidesRes.end) justDidTidesYes = true
                 clock.cur = j
             }
         }
@@ -581,24 +717,28 @@ class NavalReplayTest {
                     refilledPasses = refilledPasses,
                 )
             }
-            val headDiffs = compareSnapshot(ds, head)
+            val headDiffs = compareSnapshot(ds, head, spec.fleetChunkBytes)
             assertEquals(emptyList(), headDiffs, "${spec.dir} boarding head: ${headDiffs.take(12)}")
             compared++
             clock.cur++
 
             sim.initBoarding(boardBits)
+            clock.resetForBoarding()
             while (!sim.isBoardingOver()) {
                 val brec = log.getOrNull(clock.cur) as? SnapshotRecord
                     ?: error("${spec.dir} rec ${clock.cur}: expected board snapshot")
                 assertEquals("board", brec.kind, "${spec.dir} rec ${clock.cur}: expected board, got ${brec.kind}")
-                val bdiffs = compareSnapshot(ds, brec)
+                val bdiffs = compareSnapshot(ds, brec, spec.fleetChunkBytes)
                 assertEquals(emptyList(), bdiffs, "${spec.dir} board step $boardCount: ${bdiffs.take(12)}")
                 compared++
-                applyHost(ds, clock, brec)
+                applyHost(ds = ds, clock = clock, rec = brec, kind = HostApplyKind.BOARD, capDir = spec.dir)
                 clock.cur++
                 sim.boardingStep()
                 boardCount++
             }
+            sim.finishBoarding()
+            missedSlot0SinceHost = false
+            refilledSinceHost = false
         } else {
             assertEquals("end", what, "${spec.dir}: unexpected duel loop exit $what")
         }
@@ -610,10 +750,18 @@ class NavalReplayTest {
         val lastPass = log.getOrNull(clock.cur) as? SnapshotRecord
             ?: error("${spec.dir} rec ${clock.cur}: expected final pass record")
         assertEquals("pass", lastPass.kind, "${spec.dir} rec ${clock.cur}: expected final pass, got ${lastPass.kind}")
-        val lastDiffs = compareSnapshot(ds, lastPass)
+        val lastDiffs = compareSnapshot(ds, lastPass, spec.fleetChunkBytes)
         assertEquals(emptyList(), lastDiffs, "${spec.dir} last pass: ${lastDiffs.take(12)}")
         compared++
-        applyHost(ds, clock, lastPass)
+        applyHost(
+            ds = ds,
+            clock = clock,
+            rec = lastPass,
+            kind = HostApplyKind.LAST_PASS,
+            capDir = spec.dir,
+            missedSlot0 = missedSlot0SinceHost,
+            refilled = refilledSinceHost,
+        )
         clock.cur++
 
         // Post-duel: flagship return, wreck turns, sinking & sharks, enemy flight (ov5:B419..B49D)
@@ -639,7 +787,7 @@ class NavalReplayTest {
             while (true) {
                 val rrec = log.getOrNull(clock.cur)
                 if (rrec is SnapshotRecord && rrec.kind == "resolve") {
-                    val rdiffs = compareSnapshot(ds, rrec)
+                    val rdiffs = compareSnapshot(ds, rrec, spec.fleetChunkBytes)
                     assertEquals(emptyList(), rdiffs, "${spec.dir} resolve $resolveCount: ${rdiffs.take(12)}")
                     compared++
                     clock.cur++
@@ -660,7 +808,7 @@ class NavalReplayTest {
         val endRec = log.getOrNull(clock.cur) as? SnapshotRecord
             ?: error("${spec.dir} rec ${clock.cur}: expected end record")
         assertEquals("end", endRec.kind, "${spec.dir} rec ${clock.cur}: expected end, got ${endRec.kind}")
-        val endDiffs = compareSnapshot(ds, endRec, includeSharks = true)
+        val endDiffs = compareSnapshot(ds, endRec, spec.fleetChunkBytes, includeSharks = true)
         assertEquals(emptyList(), endDiffs, "${spec.dir} end record: ${endDiffs.take(12)}")
         compared++
 
@@ -706,9 +854,12 @@ class NavalReplayTest {
             assertEquals(spec.resolveCount, res.resolveCount, "${spec.dir}: resolveCount")
             assertEquals(spec.duelBits, res.duelBits, "${spec.dir}: duelBits")
             assertEquals(spec.outcome, res.outcome, "${spec.dir}: outcome")
+            assertEquals(spec.unseenPassStops, res.unseenPassStops, "${spec.dir}: unseenPassStops")
+            assertEquals(spec.missedReads, res.missedReads, "${spec.dir}: missedReads")
+            assertEquals(spec.refilledPasses, res.refilledPasses, "${spec.dir}: refilledPasses")
             totalCompared += res.comparedRecords
         }
-        assertTrue(totalCompared > 19_000, "Expected >19,000 compared records across 34 duels, got $totalCompared")
+        assertEquals(20_782, totalCompared, "Total compared records across all 34 duels")
     }
 
     @Test
