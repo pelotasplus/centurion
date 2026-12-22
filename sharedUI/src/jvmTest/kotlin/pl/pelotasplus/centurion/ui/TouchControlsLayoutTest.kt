@@ -194,7 +194,7 @@ class TouchControlsLayoutTest {
         density: Float = 1f,
         context: InputContext,
         touchControls: Boolean,
-        trackStarted: () -> Boolean = { false },
+        actionStarted: () -> Boolean = { false },
         post: (GameAction) -> Unit = {},
         panels: @Composable () -> Unit = {},
         block: (ImageComposeScene, Image) -> Unit,
@@ -217,7 +217,7 @@ class TouchControlsLayoutTest {
                         touchControls = touchControls,
                         showTextEntry = showTextEntry,
                         touchPress = touchPress,
-                        trackStarted = trackStarted(),
+                        actionStarted = actionStarted(),
                         post = post,
                         onTypeAnswer = {},
                         onToggleHelp = {},
@@ -255,7 +255,7 @@ class TouchControlsLayoutTest {
     )
 
     private fun assertHoldableLayout(context: InputContext, holdables: Set<String>, densities: List<Float>, evidence: String?) {
-        val actions = overlayActions(context, touch = true, trackStarted = true)
+        val actions = overlayActions(context, touch = true, actionStarted = true)
         assertEquals(7, actions.size)
         val evidenceDir = System.getenv("CENTURION_EVIDENCE_DIR")?.takeIf { it.isNotBlank() && evidence != null }?.let(::File)
 
@@ -267,7 +267,7 @@ class TouchControlsLayoutTest {
                 density = density,
                 context = context,
                 touchControls = true,
-                trackStarted = { true },
+                actionStarted = { true },
             ) { scene, img ->
                 val widthPx = widthDp * density
                 val heightPx = heightDp * density
@@ -345,12 +345,12 @@ class TouchControlsLayoutTest {
         var relative = false
         val s = TestSessions.session(TestSessions::keypadDs).also {
             it.machine.context = InputContext.ChariotRace
-            it.relativePointerProvider = { relative }
+            it.liveProvider = { relative }
         }
         var now = 0L
         val steering = listOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT)
         s.onFrame(0)
-        withChromeScene(360, 640, context = InputContext.ChariotRace, touchControls = true, trackStarted = { s.trackStarted }, post = s::post) { scene, _ ->
+        withChromeScene(360, 640, context = InputContext.ChariotRace, touchControls = true, actionStarted = { s.actionStarted }, post = s::post) { scene, _ ->
             fun step(on: Boolean, context: InputContext = InputContext.ChariotRace) {
                 relative = on
                 s.machine.context = context
@@ -539,7 +539,7 @@ class TouchControlsLayoutTest {
                     heightDp = heightDp,
                     context = context,
                     touchControls = true,
-                    trackStarted = { true },
+                    actionStarted = { true },
                     panels = panelContent,
                 ) { scene, _ ->
                     val shellRect = unionRect(
@@ -562,7 +562,7 @@ class TouchControlsLayoutTest {
                 heightDp = heightDp,
                 context = context,
                 touchControls = true,
-                trackStarted = { true },
+                actionStarted = { true },
             ) { scene, img ->
                 coveredRect = assertNotNull(findButtonByText(scene, covered)).boundsInRoot
                 baselineImg = img
@@ -576,7 +576,7 @@ class TouchControlsLayoutTest {
                 heightDp = heightDp,
                 context = context,
                 touchControls = true,
-                trackStarted = { true },
+                actionStarted = { true },
                 post = { debugPosted += it },
                 panels = { Panel("Debug", "tick 0\ncontext $context") },
             ) { scene, img ->
@@ -615,7 +615,7 @@ class TouchControlsLayoutTest {
                 heightDp = heightDp,
                 context = context,
                 touchControls = true,
-                trackStarted = { true },
+                actionStarted = { true },
                 post = { posted += it },
                 panels = { SettingsPanel(state) },
             ) { scene, img ->

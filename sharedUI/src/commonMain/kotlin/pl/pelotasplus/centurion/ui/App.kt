@@ -205,7 +205,7 @@ private fun Shell(
             touchControls = state.touchControls,
             showTextEntry = showTextEntry,
             touchPress = pointer.touch,
-            trackStarted = session.trackStarted,
+            actionStarted = session.actionStarted,
             post = session::post,
             onTypeAnswer = { textFocus.requestFocus() },
             onToggleHelp = state::toggleHelp,
@@ -234,7 +234,7 @@ internal fun BoxScope.ShellChrome(
     touchControls: Boolean,
     showTextEntry: Boolean,
     touchPress: TouchPress,
-    trackStarted: Boolean,
+    actionStarted: Boolean,
     post: (GameAction) -> Unit,
     onTypeAnswer: () -> Unit,
     onToggleHelp: () -> Unit,
@@ -274,7 +274,7 @@ internal fun BoxScope.ShellChrome(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (showTextEntry) textEntry()
-                    TouchControls(context, touchControls, post, onTypeAnswer = onTypeAnswer, touchPress, trackStarted)
+                    TouchControls(context, touchControls, post, onTypeAnswer = onTypeAnswer, touchPress, actionStarted)
                 }
                 Column(
                     Modifier.align(Alignment.BottomEnd).verticalScroll(rememberScrollState()),
@@ -301,13 +301,14 @@ internal fun Modifier.gamePointer(session: GameSession, pointer: CanvasPointer):
                 } else {
                     withTimeoutOrNull((due - lastUptime).coerceAtLeast(1)) { awaitPointerEvent() }
                 }
-                // Read for every event: it changes on the game's tick and is no Compose state.
+                // Read for every event: they change on the game's tick and are no Compose state.
                 val relative = session.relativePointer
+                val live = session.live
                 val context = session.machine.context
                 if (e == null) {
                     // Held without events until the long-press deadline.
                     lastUptime = due!!
-                    pointer.timeout(relative, context, due).forEach(session::hostPointer)
+                    pointer.timeout(relative, context, due, live).forEach(session::hostPointer)
                     continue
                 }
                 val c = e.changes.firstOrNull() ?: continue
@@ -328,7 +329,7 @@ internal fun Modifier.gamePointer(session: GameSession, pointer: CanvasPointer):
                         CanvasEvent.Pointer(it.id.value, it.position.x, it.position.y, it.pressed, it.previousPressed)
                     },
                 )
-                pointer.update(relative, context, event).forEach(session::hostPointer)
+                pointer.update(relative, context, event, live).forEach(session::hostPointer)
             }
         }
     }

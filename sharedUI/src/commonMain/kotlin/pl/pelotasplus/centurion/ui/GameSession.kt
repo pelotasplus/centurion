@@ -12,6 +12,8 @@ import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.input.ScanCodes
+import pl.pelotasplus.centurion.input.Steering
+import pl.pelotasplus.centurion.input.rules
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.MainStartup
@@ -62,23 +64,29 @@ class GameSession(
     private val heldKeys = LinkedHashMap<Int, Int>()
     private val heldButtons = LinkedHashSet<Int>()
     private val heldDirections = LinkedHashSet<Int>()
-    /** Keys (raw scans) down when the track ended: silent until let go, as their repeats would close the result box. */
+    /** Keys (raw scans) down when [live] went off: silent until let go, as their repeats would close the box after it. */
     private val spentKeys = HashSet<Int>()
 
     /** [GameMachine.relativePointer]; a test may set its own. */
     internal var relativePointerProvider: () -> Boolean = { machine.relativePointer }
 
-    /** On the race track (Q-RACE-06): the mouse and touch steer by their moves, and W/A/S/D steer. */
+    /** On the race track (Q-RACE-06): the mouse and touch steer by their moves. */
     internal val relativePointer: Boolean get() = relativePointerProvider()
 
-    /** [relativePointer] after the last tick. */
-    private var wasRelative = false
+    /** [GameMachine.live]; a test may set its own. */
+    internal var liveProvider: () -> Boolean = { machine.live }
+
+    /** On the race track and in the bout: held directions steer, W/A/S/D among them. */
+    internal val live: Boolean get() = liveProvider()
+
+    /** [live] after the last tick. */
+    private var wasLive = false
 
     /**
-     * From the start of the race track until the race context ends, the medics, result box and parade included. Compose
+     * From the first [live] until the context ends, the medics, result box and parade of the race included. Compose
      * state for the steering buttons: they must not move away from under a finger at the finish.
      */
-    var trackStarted by mutableStateOf(false)
+    var actionStarted by mutableStateOf(false)
         private set
 
     /** [totalMillis]: integer frame time from any fixed origin; only deltas are used. */
@@ -98,17 +106,17 @@ class GameSession(
 
     private fun checkContextExit() {
         val cur = machine.context
-        val left = cur != lastContext && (lastContext == InputContext.SeaDuel || lastContext == InputContext.ChariotRace)
-        val relative = relativePointer
-        val trackOver = wasRelative && !relative
-        if (trackOver) spentKeys += heldKeys.keys
-        if (left || trackOver) {
+        val changed = cur != lastContext
+        val nowLive = live
+        val liveOver = wasLive && !nowLive
+        if (liveOver) spentKeys += heldKeys.keys
+        if (liveOver || (changed && lastContext.rules.steering != Steering.Never)) {
             releaseHeld()
             machine.clearPendingPointerDelta()
         }
         lastContext = cur
-        wasRelative = relative
-        trackStarted = cur == InputContext.ChariotRace && (trackStarted || relative)
+        wasLive = nowLive
+        actionStarted = cur.rules.steering == Steering.WhileLive && (nowLive || (actionStarted && !changed))
     }
 
     fun setPaused(reason: Pause, on: Boolean) {
@@ -134,7 +142,7 @@ class GameSession(
             return
         }
         if (!accepting) return
-        val mapped = wasdDirectionRemap(machine.context, relativePointer, a, heldKeys)
+        val mapped = wasdDirectionRemap(machine.context, live, a, heldKeys)
         if (a.pressed) {
             heldKeys[a.scan] = mapped.scan
             machine.post(mapped)
@@ -143,7 +151,7 @@ class GameSession(
             heldKeys.remove(a.scan)
             if (isScanHeld(mapped.scan)) return
             // Between two keys the original's handler decides, and the sea duel is left as it was.
-            val buttons = if (machine.context == InputContext.ChariotRace) heldButtonPresses() else emptyList()
+            val buttons = if (machine.context.rules.keepsSharedBits) heldButtonPresses() else emptyList()
             postRelease(mapped, machine.keyboard.keypadBits(mapped.scan), buttons)
         }
     }
@@ -181,12 +189,13 @@ class GameSession(
 
     /**
      * Posts [release], which clears [bits] in `DS:00A2`, and presses again those of [stillHeld] that share a bit with it.
-     * In the race a release whose bits are all still held is left out: for the tick between the two a lash would be a whip.
+     * With `keepsSharedBits` a release whose bits are all still held is left out: for the tick between the two a lash
+     * would be a whip.
      */
     private fun postRelease(release: GameAction, bits: Int, stillHeld: List<Pair<Int, GameAction>>) {
         val sharing = stillHeld.filter { (held, _) -> held and bits != 0 }
         val covered = sharing.fold(0) { all, (held, _) -> all or held }
-        if (machine.context == InputContext.ChariotRace && bits != 0 && covered and bits == bits) return
+        if (machine.context.rules.keepsSharedBits && bits != 0 && covered and bits == bits) return
         machine.post(release)
         sharing.forEach { (_, press) -> machine.post(press) }
     }
@@ -240,14 +249,13 @@ private val WASD_SCANS: Map<Int, Int> = mapOf(
  * Resolves the emitted key action for a physical key event [a]:
  * - If [a.scan] is already held in [heldKeys] (raw scan -> emitted scan), reuses its initial emitted scan
  *   (with `ascii = 0` when remapped), regardless of later Ctrl/Alt or context changes.
- * - On a first press in [InputContext.SeaDuel], or on the race track ([InputContext.ChariotRace] while
- *   [relativePointer]; its menus need `S` and `D`), without Ctrl/Alt, remaps `W/A/S/D` to keypad direction scans
- *   with `ascii = 0` (preserving `Ctrl+S` sound toggle).
+ * - On a first press where [context] steers ([Steering]; [live]: [GameSession.live]), without Ctrl/Alt, remaps
+ *   `W/A/S/D` to keypad direction scans with `ascii = 0` (preserving `Ctrl+S` sound toggle).
  * - Otherwise returns [a] unchanged.
  */
 internal fun wasdDirectionRemap(
     context: InputContext,
-    relativePointer: Boolean,
+    live: Boolean,
     a: GameAction.Key,
     heldKeys: Map<Int, Int> = emptyMap(),
 ): GameAction.Key {
@@ -255,7 +263,11 @@ internal fun wasdDirectionRemap(
     if (existing != null) {
         return if (existing != a.scan) a.copy(scan = existing, ascii = 0) else a
     }
-    val steering = context == InputContext.SeaDuel || (context == InputContext.ChariotRace && relativePointer)
+    val steering = when (context.rules.steering) {
+        Steering.Never -> false
+        Steering.Always -> true
+        Steering.WhileLive -> live
+    }
     if (!a.pressed || !steering) return a
     if ((a.biosFlags and (HostKeys.FLAG_CTRL or HostKeys.FLAG_ALT)) != 0) return a
     val remappedScan = WASD_SCANS[a.scan] ?: return a

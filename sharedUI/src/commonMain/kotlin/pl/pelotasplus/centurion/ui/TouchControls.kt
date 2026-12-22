@@ -57,8 +57,8 @@ const val WHIP = "Whip"
 const val LASH_LEFT = "Lash L"
 const val LASH_RIGHT = "Lash R"
 
-/** Touch buttons for [context]; none unless the touch-controls setting is on. [trackStarted]: [GameSession.trackStarted]. */
-fun overlayActions(context: InputContext, touch: Boolean, trackStarted: Boolean = false): List<String> = if (!touch) emptyList() else when (context) {
+/** Touch buttons for [context]; none unless the touch-controls setting is on. [actionStarted]: [GameSession.actionStarted]. */
+fun overlayActions(context: InputContext, touch: Boolean, actionStarted: Boolean = false): List<String> = if (!touch) emptyList() else when (context) {
     InputContext.Attract -> listOf(SKIP)
     InputContext.CopyProtection -> listOf(TYPE_ANSWER, OK)
     InputContext.StrategicMap -> listOf(RIGHT_CLICK, MENU)
@@ -68,7 +68,8 @@ fun overlayActions(context: InputContext, touch: Boolean, trackStarted: Boolean 
     // Before the track the steering buttons would cover the menus in landscape. After it they do nothing, but stay in
     // place: the next tap, still meant for the track, would otherwise close the result box or cut the medics.
     InputContext.ChariotRace ->
-        if (trackStarted) listOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT, CANCEL) else listOf(CANCEL)
+        if (actionStarted) listOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT, CANCEL) else listOf(CANCEL)
+    InputContext.Arena -> listOf(CANCEL)
 }
 
 /** Semantic [GameAction] emitted by a LandBattle touch button, or null for non-battle buttons. */
@@ -119,10 +120,10 @@ fun TouchControls(
     post: (GameAction) -> Unit,
     onTypeAnswer: () -> Unit,
     touchPress: TouchPress,
-    trackStarted: Boolean,
+    actionStarted: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val actions = overlayActions(context, touch, trackStarted)
+    val actions = overlayActions(context, touch, actionStarted)
     if (actions.isEmpty()) return
     FlowRow(
         modifier = modifier,

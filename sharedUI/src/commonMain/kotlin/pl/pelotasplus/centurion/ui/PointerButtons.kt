@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
+import pl.pelotasplus.centurion.input.rules
 
 /** Button bitmask (1 = left, 2 = right) -> edges; a press outside the image is dropped, releases always go out. */
 class PointerButtons {
@@ -144,7 +145,10 @@ internal class CanvasEvent(
  * (Q-INPUT-01, Q-INPUT-03). While `relative`, on the race track (Q-RACE-06): moves only. The mouse steers by its
  * moves anywhere on the canvas and its buttons lash; a finger steers by dragging and never clicks.
  *
- * `relative` changes on the game's tick, so every call compares it with the last one.
+ * `live` is [GameSession.live]: when it goes off, what is still down is no click in the screen after it. The race
+ * switches both together; the arena is live with the pointer as in menus.
+ *
+ * Both change on the game's tick, so every call compares them with the last one.
  */
 internal class CanvasPointer {
     val touch = TouchPress()
@@ -154,14 +158,15 @@ internal class CanvasPointer {
     private val mouseDeltas = PointerDeltaTracker()
     private val fingerDeltas = PointerDeltaTracker()
     private var wasRelative = false
+    private var wasLive = false
     private var width = 0f
     private var height = 0f
 
     /** The finger that steers. */
     private var finger: Long? = null
 
-    fun update(relative: Boolean, context: InputContext, e: CanvasEvent): List<GameAction> {
-        if (follow(relative) && e.kind != CanvasEvent.Kind.Press) buttons.adopt(e.buttons)
+    fun update(relative: Boolean, context: InputContext, e: CanvasEvent, live: Boolean = relative): List<GameAction> {
+        if (follow(relative, live) && e.kind != CanvasEvent.Kind.Press) buttons.adopt(e.buttons)
         if (e.width != width || e.height != height) {
             // The same place is another game pixel now.
             width = e.width
@@ -180,8 +185,8 @@ internal class CanvasPointer {
     }
 
     /** [TouchPress.dueAt] has passed without an event. */
-    fun timeout(relative: Boolean, context: InputContext, due: Long): List<GameAction> {
-        follow(relative)
+    fun timeout(relative: Boolean, context: InputContext, due: Long, live: Boolean = relative): List<GameAction> {
+        follow(relative, live)
         return if (relative) emptyList() else pollTouchTimeout(context, due, touch)
     }
 
@@ -193,16 +198,20 @@ internal class CanvasPointer {
     }
 
     /**
-     * On a change, true: drops the held-back tap and the anchors. [buttons] stay known, so that one still down is not
-     * pressed again; the session has released it.
+     * True when `relative` changes or `live` goes off: drops the held-back tap. [buttons] stay known, so that one still
+     * down is not pressed again; the session has released it. A change of `relative` also drops the anchors.
      */
-    private fun follow(relative: Boolean): Boolean {
-        if (relative == wasRelative) return false
+    private fun follow(relative: Boolean, live: Boolean): Boolean {
+        val turned = relative != wasRelative
+        val liveOver = wasLive && !live
         wasRelative = relative
-        touch.clear()
-        moves.clear()
-        dropAnchors()
-        return true
+        wasLive = live
+        if (turned) {
+            moves.clear()
+            dropAnchors()
+        }
+        if (turned || liveOver) touch.clear()
+        return turned || liveOver
     }
 
     private fun dropAnchors() {
@@ -233,7 +242,7 @@ internal class CanvasPointer {
 }
 
 /** Direct touch-drag bypasses [TouchPress]'s 500 ms right-click hold so cohort drag / unit hold react at once. */
-fun touchUsesDirectDrag(context: InputContext): Boolean = context == InputContext.LandBattle
+fun touchUsesDirectDrag(context: InputContext): Boolean = context.rules.touchDrags
 
 /** Routes one non-mouse pointer event for [context] through direct drag ([buttons]) or [touch] (Q-INPUT-03). */
 internal fun routeTouchPointer(

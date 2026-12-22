@@ -82,5 +82,14 @@ object Bindings {
             Binding("click or any key", "skip gallery / parade / boxes"),
             Binding("Esc", "exit menu / skip medics"),
         )
+        InputContext.Arena -> listOf(
+            Binding("Left / Right (A / D)", "advance / step back"),
+            Binding("Up / Down (W / S)", "high / low guard"),
+            Binding("Left+Up / Left+Down (Home / End)", "long / short attack"),
+            Binding("1-4", "training"),
+            Binding("Up / Down or click", "thumbs up / down"),
+            Binding("Esc", "leave the training menu (the man is lost)"),
+            Binding("click or any key", "skip title / boxes"),
+        )
     }
 }

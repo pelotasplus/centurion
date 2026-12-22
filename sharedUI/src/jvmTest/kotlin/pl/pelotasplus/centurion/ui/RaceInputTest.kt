@@ -97,7 +97,7 @@ class RaceInputTest {
                         s.machine.display.screen, s.machine.display.dac.toPalette(),
                         Modifier.fillMaxSize().gamePointer(s, pointer), frameVersion = frame,
                     )
-                    ShellChrome(s.machine.context, true, false, pointer.touch, s.trackStarted, s::post, {}, {}, {}, {})
+                    ShellChrome(s.machine.context, true, false, pointer.touch, s.actionStarted, s::post, {}, {}, {}, {})
                 }
             }
         }

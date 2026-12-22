@@ -50,12 +50,11 @@ class GameMachine(
     private var deltaY = 0
 
     /**
-     * True only during the live race loop (Q-RACE-06). While false, a posted `PointerDelta` is ignored;
-     * switching it off drops the pending one, so a late delta cannot move the pointer in a menu. It also lets go of the
-     * mouse buttons and drops queued ones, queued key presses and the typed-ahead keys: any of them would close the
-     * result box on the same tick. Queued key releases stay.
+     * True while the player steers by held directions: on the race track and in the bout. Switching it off lets go of
+     * the mouse buttons and drops queued ones, queued key presses and the typed-ahead keys: any of them would close the
+     * box that follows on the same tick. Queued key releases stay.
      */
-    var relativePointer: Boolean = false
+    var live: Boolean = false
         internal set(value) {
             if (field && !value) {
                 events.removeAll { it is GameAction.PointerButton || it.isKeyPress }
@@ -63,6 +62,16 @@ class GameMachine(
                 for (button in 0..2) mouse.hostButton(button, down = false)
             }
             field = value
+        }
+
+    /**
+     * True only during the live race loop (Q-RACE-06); sets [live] too. While false, a posted `PointerDelta` is ignored;
+     * switching it off drops the pending one, so a late delta cannot move the pointer in a menu.
+     */
+    var relativePointer: Boolean = false
+        internal set(value) {
+            field = value
+            live = value
             if (!value) clearPendingPointerDelta()
         }
 

@@ -11,7 +11,10 @@ import pl.pelotasplus.centurion.input.Binding
 import pl.pelotasplus.centurion.input.Bindings
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
+import pl.pelotasplus.centurion.input.InputRules
 import pl.pelotasplus.centurion.input.ScanCodes
+import pl.pelotasplus.centurion.input.Steering
+import pl.pelotasplus.centurion.input.rules
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.nextTick
@@ -1365,7 +1368,7 @@ class OverlayStateTest {
         var relative = false
         val s = TestSessions.session(TestSessions::keypadDs).also {
             it.machine.context = race
-            it.relativePointerProvider = { relative }
+            it.liveProvider = { relative }
         }
         private var now = 0L
         val held get() = s.machine.ds.u8(0xA2)
@@ -1490,9 +1493,9 @@ class OverlayStateTest {
     fun Q_RACE_06_chariotTouchButtonsEmitDirectionAndCancel() {
         assertEquals("Chariot race", contextLabel(race))
         val actions = listOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT, CANCEL)
-        assertEquals(actions, overlayActions(race, touch = true, trackStarted = true))
-        assertEquals(listOf(CANCEL), overlayActions(race, touch = true, trackStarted = false))
-        for (trackStarted in listOf(false, true)) assertEquals(emptyList(), overlayActions(race, touch = false, trackStarted))
+        assertEquals(actions, overlayActions(race, touch = true, actionStarted = true))
+        assertEquals(listOf(CANCEL), overlayActions(race, touch = true, actionStarted = false))
+        for (actionStarted in listOf(false, true)) assertEquals(emptyList(), overlayActions(race, touch = false, actionStarted))
         assertEquals(listOf(2, 1, 4, 8, 10, 9, null), actions.map(::chariotRaceDirectionBits))
 
         val r = RaceSession()
@@ -1633,5 +1636,230 @@ class OverlayStateTest {
         fun left(down: Boolean) = { s: GameSession -> s.post(GameAction.Direction(2, down)) }
         assertEquals(listOf(2, 2, 10, 10, 0, 0), held(left(true), key(true), key(false)))
         assertEquals(listOf(10, 10, 10, 10, 8, 10), held(key(true), left(true), left(false)))
+    }
+
+    // ------------------------------------------------------------------ the rules per context, and the arena
+
+    private val arena = InputContext.Arena
+
+    @Test
+    fun inputRulesTable() {
+        val plain = InputRules(Steering.Never, touchDrags = false, keepsSharedBits = false, sideColumns = false)
+        val expected = mapOf(
+            InputContext.CopyProtection to plain,
+            InputContext.Attract to plain,
+            InputContext.StrategicMap to plain,
+            InputContext.SaveDescription to plain,
+            InputContext.LandBattle to InputRules(Steering.Never, touchDrags = true, keepsSharedBits = false, sideColumns = false),
+            InputContext.SeaDuel to InputRules(Steering.Always, touchDrags = false, keepsSharedBits = false, sideColumns = false),
+            InputContext.ChariotRace to InputRules(Steering.WhileLive, touchDrags = false, keepsSharedBits = true, sideColumns = true),
+            InputContext.Arena to InputRules(Steering.WhileLive, touchDrags = false, keepsSharedBits = true, sideColumns = true),
+        )
+        assertEquals(expected, InputContext.entries.associateWith { it.rules })
+    }
+
+    @Test
+    fun arenaBindingsAndTouchButtons() {
+        assertEquals("Arena", contextLabel(arena))
+        val rows = Bindings.forContext(arena)
+        assertTrue(Binding("Left / Right (A / D)", "advance / step back") in rows)
+        assertTrue(Binding("Up / Down (W / S)", "high / low guard") in rows)
+        assertTrue(Binding("Left+Up / Left+Down (Home / End)", "long / short attack") in rows)
+        for (started in listOf(false, true)) {
+            assertEquals(listOf(CANCEL), overlayActions(arena, touch = true, actionStarted = started))
+            assertEquals(emptyList(), overlayActions(arena, touch = false, actionStarted = started))
+        }
+    }
+
+    /** A session in the arena whose bout the test turns on and off. */
+    private inner class ArenaSession(var live: Boolean = true) {
+        val s = TestSessions.session(TestSessions::keypadDs).also {
+            it.machine.context = arena
+            it.liveProvider = { live }
+        }
+        private var now = 0L
+        val held get() = s.machine.ds.u8(0xA2)
+        val typed get() = s.machine.keyboard.read()
+        val buttons get() = s.machine.mouse.buttons
+        init { s.onFrame(0); ticks(1) }
+        fun ticks(n: Int) = repeat(n) { now += 14; s.onFrame(now) }
+        fun key(key: Key, ch: Char, down: Boolean) = s.hostKey((HostKeys.map(key, ch.code, down) as HostInput.Game).key)
+        fun direction(bits: Int, down: Boolean) = s.post(GameAction.Direction(bits, down))
+    }
+
+    /** Key, its character, and what it holds in the bout and as a plain key. */
+    private class Guard(val key: Key, val ch: Char, val bout: Int, val menu: Int)
+
+    private val guards = listOf(
+        Guard(Key.W, 'w', 8, 0), Guard(Key.S, 's', 4, 0), Guard(Key.A, 'a', 2, 0), Guard(Key.D, 'd', 1, 0),
+        Guard(Key.DirectionUp, '\u0000', 8, 8), Guard(Key.DirectionDown, '\u0000', 4, 4), Guard(Key.NumPad8, '8', 8, 8),
+        Guard(Key.MoveHome, '\u0000', 10, 10), Guard(Key.MoveEnd, '\u0000', 6, 6),
+    )
+
+    @Test
+    fun aKeyHeldOverTheEndOfTheBoutDoesNotVote() {
+        for (g in guards) for (backOn in listOf(false, true)) {
+            val label = "${g.key}, live again: $backOn"
+            val r = ArenaSession()
+            r.key(g.key, g.ch, true)
+            r.ticks(1)
+            assertEquals(g.bout, r.held, label)
+            r.s.machine.keyboard.flush()
+            r.live = false
+            r.ticks(2)
+            repeat(100) {
+                r.key(g.key, g.ch, true)
+                r.ticks(1)
+                assertEquals(0 to 0, r.held to r.s.machine.keyboard.pending(), "$label, tick $it")
+            }
+            if (backOn) {
+                r.live = true
+                repeat(100) {
+                    r.key(g.key, g.ch, true)
+                    r.ticks(1)
+                    assertEquals(0 to 0, r.held to r.s.machine.keyboard.pending(), "$label, tick $it of the next bout")
+                }
+            }
+            r.key(g.key, g.ch, false)
+            r.key(g.key, g.ch, true)
+            r.ticks(2)
+            assertEquals(if (backOn) g.bout else g.menu, r.held, "$label, pressed anew")
+        }
+    }
+
+    @Test
+    fun focusLossInTheBoutLetsTheAttackGo() {
+        for (byKey in listOf(false, true)) {
+            val r = ArenaSession()
+            fun attack(down: Boolean) = if (byKey) r.key(Key.MoveEnd, '\u0000', down) else r.direction(6, down)
+            attack(true)
+            r.ticks(1)
+            assertEquals(6, r.held)
+            r.s.setPaused(GameSession.Pause.FocusLost, true)
+            r.s.setPaused(GameSession.Pause.FocusLost, false)
+            r.ticks(3)
+            assertEquals(0, r.held, "by key: $byKey")
+            assertTrue(r.s.actionStarted, "the bout goes on")
+            attack(false)
+            attack(true)
+            r.ticks(1)
+            assertEquals(6, r.held, "by key: $byKey, pressed anew")
+        }
+    }
+
+    @Test
+    fun wasdIsPlainTypingInTheTrainingMenu() {
+        val r = ArenaSession(live = false)
+        for (g in guards.take(4)) {
+            r.key(g.key, g.ch, true)
+            r.ticks(1)
+            assertEquals(0 to g.ch.code, r.held to r.typed)
+            r.key(g.key, g.ch, false)
+            r.ticks(1)
+        }
+        assertFalse(r.s.actionStarted)
+        r.live = true
+        r.ticks(1)
+        for (g in guards.take(4)) {
+            r.key(g.key, g.ch, true)
+            r.ticks(1)
+            assertEquals(g.bout to 0, r.held to r.typed)
+            r.key(g.key, g.ch, false)
+            r.ticks(1)
+            assertEquals(0, r.held)
+        }
+    }
+
+    /** Low guard is a bit of the short attack; either may be a key or a button. */
+    @Test
+    fun lowGuardStaysWhenShortIsLetGo() {
+        for (lowByKey in listOf(false, true)) for (shortByKey in listOf(false, true)) {
+            if (lowByKey && shortByKey) continue // two keys: the original's handler decides
+            val r = ArenaSession()
+            fun low(down: Boolean) = if (lowByKey) r.key(Key.S, 's', down) else r.direction(4, down)
+            fun short(down: Boolean) = if (shortByKey) r.key(Key.MoveEnd, '\u0000', down) else r.direction(6, down)
+            low(true)
+            short(true)
+            r.ticks(2)
+            assertEquals(6, r.held)
+            short(false)
+            r.ticks(2)
+            assertEquals(4, r.held, "low by key: $lowByKey, short by key: $shortByKey")
+            low(false)
+            r.ticks(2)
+            assertEquals(0, r.held)
+        }
+    }
+
+    /** From the first bout to the end of the context, and not into another one that steers too. */
+    @Test
+    fun actionStartedLastsUntilTheContextEnds() {
+        val r = ArenaSession(live = false)
+        assertFalse(r.s.actionStarted)
+        r.live = true
+        r.ticks(1)
+        r.live = false
+        r.ticks(5)
+        assertTrue(r.s.actionStarted)
+        r.s.machine.context = race
+        r.ticks(1)
+        assertFalse(r.s.actionStarted)
+    }
+
+    @Test
+    fun aFingerDownOverTheEndOfTheBoutIsNoClick() {
+        for (first in listOf("up", "move", "timeout")) {
+            val p = CanvasPointer()
+            p.update(false, arena, touch(finger(1, 100f, down = true, was = false)), live = true)
+            val due = requireNotNull(p.touch.dueAt)
+            val out = when (first) {
+                "move" -> p.update(false, arena, touch(finger(1, 101f, down = true, was = true), at = due + 1), live = false)
+                "timeout" -> p.timeout(false, arena, due, live = false)
+                else -> emptyList()
+            } + p.update(false, arena, touch(finger(1, 101f, down = false, was = true), at = due + 2), live = false)
+            assertEquals(emptyList(), out.filterIsInstance<GameAction.PointerButton>(), first)
+            p.update(false, arena, touch(finger(2, 101f, down = true, was = false), at = due + 10), live = false)
+            assertEquals(
+                listOf<GameAction>(button(1, true), button(1, false)),
+                p.update(false, arena, touch(finger(2, 101f, down = false, was = true), at = due + 20), live = false), "$first, the next tap",
+            )
+        }
+    }
+
+    @Test
+    fun aMouseButtonHeldOverTheEndOfTheBoutIsNoClick() {
+        for (pausedBefore in listOf(false, true)) {
+            val r = ArenaSession()
+            val p = CanvasPointer()
+            fun mouse(x: Float, down: Int, kind: CanvasEvent.Kind = CanvasEvent.Kind.Other) =
+                p.update(false, arena, this.mouse(x, down = down, kind = kind), r.live).onEach(r.s::hostPointer)
+            mouse(100f, 0)
+            assertTrue(button(1, true) in mouse(100f, 1, CanvasEvent.Kind.Press))
+            r.ticks(2)
+            assertEquals(1, r.buttons)
+            if (pausedBefore) {
+                p.clear()
+                r.s.setPaused(GameSession.Pause.UserPaused, true)
+                r.s.setPaused(GameSession.Pause.UserPaused, false)
+            }
+            r.live = false
+            r.ticks(2)
+            assertEquals(0, r.buttons)
+            assertEquals(listOf<GameAction>(GameAction.PointerMove(101, 100)), mouse(101f, 1), "paused before: $pausedBefore")
+            r.ticks(2)
+            assertEquals(0, r.buttons)
+            mouse(101f, 0)
+            assertTrue(button(1, true) in mouse(101f, 1, CanvasEvent.Kind.Press))
+            r.ticks(2)
+            assertEquals(1, r.buttons)
+        }
+    }
+
+    /** Q-INPUT-01: the end of the bout is no reason to move a pointer the game has placed. */
+    @Test
+    fun theEndOfTheBoutLeavesThePointerWhereTheGamePutIt() {
+        val p = CanvasPointer()
+        p.update(false, arena, mouse(100f), live = true)
+        assertEquals(emptyList(), p.update(false, arena, mouse(100f), live = false))
     }
 }
