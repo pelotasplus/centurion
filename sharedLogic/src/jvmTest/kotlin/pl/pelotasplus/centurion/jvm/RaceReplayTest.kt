@@ -40,7 +40,9 @@ class RaceReplayTest {
      * null when it ran out.
      *
      * [medics], the frames of the medics scene, is the port's own count: no record falls inside the scene. The recorder's
-     * clock confirms it, with 8 * medics + 3 ticks in both races that have one ([theClockAgreesWithTheMissedHeads]).
+     * clock fits 8 * medics + 3 ticks in both races that have one ([theClockAgreesWithTheMissedHeads]). The 8 and the 3
+     * are fitted to those two races, so they check only the difference between the counts, 21. The listing waits for at
+     * least 7 ticks a frame (`ov4:D87C..D882`, `D929`, `D9D4`).
      *
      * [compared] and [changed] count bytes of the frame and end records: compared, and of those the ones the game had
      * changed since the record before. [afterChanged]: bytes of `after.bin` compared that differ from `frame0.bin`; the
@@ -366,7 +368,10 @@ class RaceReplayTest {
         assertEquals(TOTALS[0] to 2 * TOTALS[0], right to wrong)
     }
 
-    /** The recorder's clock gives the same missed heads, 7 ticks a frame, and the same [Spec.medics], 8 a frame and 3 over. */
+    /**
+     * The recorder's clock gives the same missed heads, 7 ticks a frame. It also fits [Spec.medics] with 8 a frame and 3
+     * over: measured, not from the listing, and a check of the difference between the two counts only.
+     */
     @Test
     fun theClockAgreesWithTheMissedHeads() {
         val recordings = recordings() ?: return

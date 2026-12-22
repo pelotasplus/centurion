@@ -73,14 +73,18 @@ class RacePrepParityTest {
     }
 
     /**
-     * [paw] frames of the pawing loop before the key, 0 when the key fell in the gallop at frame [gallop]. slice61/62
-     * were cut after the gallop with no pawing frame seen; frame 41 leaves the same state (brazier phase 41 = 46 mod 5).
+     * [paw] frames of the pawing loop before the key, or 0 when the key fell in the gallop, at frame [gallop].
+     *
+     * [gallop] is fitted to the brazier (`DS:8418`), so it is known only mod 5; the RNG agrees that no pawing frame
+     * ran. The shots of the gallery put slice61 and slice62 at 36 or 41 and slice59 near 27. `tools/race.py prep`
+     * writes slice61/62 as `--paw 0`, which cannot be literal: the last gallop frame reads no key (`ov4:BEA2`), so a
+     * pawing frame and its rand(25) always follow it.
      */
     private class Capture(
-        val path: String, val chariot: Char, val bet: Int, val skulduggery: List<String>, val paw: Int = 0, val gallop: Int = 46,
+        val path: String, val chariot: Char, val bet: Int, val skulduggery: List<String>, val paw: Int = 0, val gallop: Int = 0,
     )
 
-    /** The arguments `tools/race.py prep` was proven with. */
+    /** The arguments `tools/race.py prep` was proven with, but for the gallop of slice61/62. */
     private val captures = listOf(
         Capture("slice7/race1", 'm', 30, listOf("bribe"), paw = 372),
         Capture("slice7/race2", 'h', 20, listOf("gods"), paw = 68),
@@ -92,8 +96,8 @@ class RacePrepParityTest {
         Capture("slice58/lash", 'm', 0, listOf(), paw = 14),
         Capture("slice59/third", 'm', 0, listOf(), gallop = 2),
         Capture("slice60/second", 'm', 0, listOf(), paw = 1310),
-        Capture("slice61/legion", 'm', 0, listOf()),
-        Capture("slice62/senator", 'm', 0, listOf()),
+        Capture("slice61/legion", 'm', 0, listOf(), gallop = 41),
+        Capture("slice62/senator", 'm', 0, listOf(), gallop = 41),
     )
 
     /**
@@ -101,7 +105,7 @@ class RacePrepParityTest {
      * - 0042..0047: tick clock and mark 0, wall time.
      * - 008A: sound ISR divider (`017f:0019`).
      * - 008C..0093: block codec, output far pointer, read index, bytes read (`017f:01E8..02D6`).
-     * - 0252 + 8k: picture cache age (`017f:1413/1420`); the load flag at 0254 + 8k is compared.
+     * - 0252 + 8k, slots 0..3: picture cache age (`017f:1413/1420`); the load flag at 0254 + 8k is compared.
      * - 9B4F: height of the last glyph (`017f:8D81`), the dashboard's small font: Task 8 draws it.
      * - A088: plot routine of the line drawer (`017f:97C1`), the dashboard's lines: Task 8.
      * - A3C8..A3C9, A3CC..A3CF: C heap size, rover and end (record A3C4, `017f:A58F..A5B6`).
@@ -109,14 +113,18 @@ class RacePrepParityTest {
      * - AC9B..C05F: codec read buffer AC60 (400h) and ring B060 (1000h), past the longest text at AC60.
      * - C0B8..C0BC: decoded picture header of cache slot 3 (`RACEEST`).
      * - C0CE: file loader's byte count (`017f:167D`).
-     * - C306..C309, C352..C363: far pointers of the race's pictures and track, and the gallery's picture header.
-     * - C900..CBFF: the stack (SP = CBC0 at the frame head).
+     * - C306..C309, C352..C357, C35C..C363: far pointers of the race's pictures and track, and the gallery's picture header.
+     * - CA3C..CBC3: the stack, as deep as the captures differ (SP = CBC0 at the frame head).
      * - CC0A..FFFF: C heap (A3CA = CC0A).
+     *
+     * Compared, but only with themselves, as [prepMatchesAll12Captures] takes them from `frame0.bin`: C2BC..C2BD, the
+     * `RACE` sheet's heap address (the sprite pointers built on it are tested by their offsets only), and 0680..0683,
+     * where the pointer was drawn.
      */
     private val notModelled: Set<Int> = listOf(
         0x42..0x47, 0x8A..0x8A, 0x8C..0x93, 0x9B4F..0x9B4F, 0xA088..0xA089, 0xA3C8..0xA3C9, 0xA3CC..0xA3CF, 0xA6B4..0xA6BB, 0xAC9B..0xC05F,
-        0xC0B8..0xC0BC, 0xC0CE..0xC0CE, 0xC306..0xC309, 0xC352..0xC363, 0xC900..0xCBFF, 0xCC0A..0xFFFF,
-    ).flatten().toSet() + (0..4).map { 0x252 + 8 * it }
+        0xC0B8..0xC0BC, 0xC0CE..0xC0CE, 0xC306..0xC309, 0xC352..0xC357, 0xC35C..0xC363, 0xCA3C..0xCBC3, 0xCC0A..0xFFFF,
+    ).flatten().toSet() + (0..3).map { 0x252 + 8 * it }
 
     private fun machine(ready: LoadResult.Ready, ds: DsImage) =
         GameMachine(ds, GameAssets.boot(ready), strategic = GameAssets.strategic(ready)).also {
@@ -163,7 +171,7 @@ class RacePrepParityTest {
             tapTick('r')
             if (c.bet == 0) tapTick('y')
             assertEquals(2, ds.u8(GameMachine.CURRENT_SONG_DS), "${c.path}: gallery")
-            val frames = if (c.gallop < 46) c.gallop else if (c.paw == 0) 41 else 45 + c.paw
+            val frames = if (c.paw == 0) c.gallop else 45 + c.paw
             repeat(7 * frames - 1) { m.tick() }
             assertNull(track, c.path)
             tapTick(' ')
@@ -495,5 +503,91 @@ class RacePrepParityTest {
         val n = start(anyway, GameState(anyway).treasury + listOf(5, 10, 20)[type])
         n.char("lmh"[type]); n.char('x'); n.char('r')
         n.checkGolden("race-anyway")
+    }
+
+    /** The machine of a capture's `entry.bin`, in the preparation. */
+    private fun shown(ready: LoadResult.Ready, entry: DsImage) = machine(ready, entry).also { m ->
+        m.display.dac.loadCmap(m.assets.cmap)
+        m.cursor.setSprite(m.assets.init[0], 0)
+        m.start {
+            entry.w8(RACE_LEAD, 0xFF)
+            m.cursor.push(false)
+            val a = RaceAssets.load(m)
+            racePrep(m, a, a.gallery) {}
+        }
+    }
+
+    /** All 64,000 pixels of the prepare, skulduggery and bet screens, their boxes included, against the DOS shots. */
+    @Test
+    fun betAndSkulduggeryScreensMatchTheShots() {
+        val race1 = capture("slice7/race1/entry.bin") ?: return
+        val race4 = capture("slice19/race4/entry.bin") ?: return
+        val race5 = capture("slice19/race5/entry.bin") ?: return
+        val ready = ready() ?: return
+        var shots = 0
+        fun GameMachine.check(shot: String, x: Int = 155, y: Int = 92) {
+            moveTo(x, y)
+            assertEquals(emptyList(), differencesFrom(assertNotNull(scaledShot(shot))), shot)
+            shots++
+        }
+        with(shown(ready, race4)) {
+            char('h'); char('x')
+            check("slice19/screens/09-prep-menu.png")
+            char('s')
+            check("slice19/screens/10-skulduggery.png")
+            char('h')
+            check("slice19/screens/11-physician.png")
+            char('x'); char('h')
+            check("slice19/screens/12-physician-again.png")
+            char('x'); char('d')
+            check("slice19/screens/13-prepare-again.png")
+        }
+        with(shown(ready, race5)) {
+            char('l'); char('x'); char('b')
+            check("slice19/screens/23-emperor-bet.png")
+            char('+')
+            check("slice19/screens/24-emperor-bet10.png", 48, 103)
+            repeat(9) { char('+') }
+            char('d')
+            check("slice19/screens/25-emperor-prepare.png", 29, 140) // the talents less the bet
+        }
+        with(shown(ready, race1)) {
+            char('m'); char('x'); char('b'); repeat(3) { char('+') }
+            check("slice7/screens/13-bet-30.png", 48, 103)
+            char('d'); char('s')
+            check("slice7/screens/14-skulduggery.png", 48, 103)
+            char('b')
+            check("slice7/screens/15-bribe.png")
+            char('x')
+            check("slice7/screens/16-after-bribe.png")
+        }
+        assertEquals(12, shots)
+    }
+
+    /** `ov4:C951` (`di`): without a mouse the bet menu opens again on the item just used. */
+    @Test
+    fun betMenuStaysOnItsItem() {
+        val p = prep(200, noMouse = true) ?: return
+        p.buy()
+        p.m.char('b')
+        repeat(3) { p.m.char('+') }
+        p.m.char('-')
+        assertEquals(20, p.ds.u16(RACE_BET))
+        p.m.char(' ')
+        assertEquals(10, p.ds.u16(RACE_BET))
+    }
+
+    /** `ov4:C6E0..C6FB`: the race view of the back buffer, edges included, and nothing around it. */
+    @Test
+    fun theBackViewIsFilledForTheRace() {
+        val p = prep(5) ?: return
+        p.buy()
+        p.m.char('r')
+        p.finish()
+        assertNotNull(p.track)
+        val rows = List(200) { y -> List(320) { x -> p.m.display.back.get(x, y) } }
+        val ground = List(320) { 0x11 }
+        assertEquals((0x3D..0xAA).toList(), (0..199).filter { rows[it] == ground })
+        assertEquals(p.m.display.screen, p.m.display.target)
     }
 }

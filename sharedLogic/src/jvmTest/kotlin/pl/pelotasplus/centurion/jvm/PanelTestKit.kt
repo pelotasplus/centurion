@@ -241,6 +241,29 @@ internal fun capture(path: String): DsImage? =
     TestData.reDirOrSkip()?.let { DsImage(File(it, "captures/$path").readBytes()) }
 
 /**
+ * RGB pixels of `captures/[path]`, a 320x240 DOSBox shot, as the 320x200 it was scaled from: shot row y is game row
+ * y * 5 / 6, unblended, so nothing is lost. Null (SKIPPED) without the RE repo.
+ */
+internal fun scaledShot(path: String): IntArray? {
+    val file = File(TestData.reDirOrSkip() ?: return null, "captures/$path")
+    val img = ImageIO.read(file)
+    assertEquals(320 to 240, img.width to img.height, path)
+    val out = IntArray(320 * 200)
+    for (y in 0 until 240) for (x in 0 until 320) {
+        val c = img.getRGB(x, y) and 0xFFFFFF
+        val at = y * 5 / 6 * 320 + x
+        if (y % 6 == 1) assertEquals(out[at], c, "$path is blended at $x,$y") else out[at] = c
+    }
+    return out
+}
+
+/** Pixels of the screen that differ from [shot], as (x, y). */
+internal fun GameMachine.differencesFrom(shot: IntArray): List<Pair<Int, Int>> {
+    val argb = display.screen.toArgb(display.dac.toPalette())
+    return argb.indices.filter { argb[it] and 0xFFFFFF != shot[it] }.map { it % 320 to it / 320 }
+}
+
+/**
  * The `59D4` box for [text] is on screen: its rect (as [messageBox]) equals, pixel for pixel, the same box drawn by
  * [messageBox] on a copy of this machine (DS bytes, screen pixels, assets) after one tick.
  */
