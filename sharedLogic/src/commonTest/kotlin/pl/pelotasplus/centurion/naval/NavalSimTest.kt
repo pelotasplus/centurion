@@ -5,6 +5,7 @@ import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.MainStartup
 import pl.pelotasplus.centurion.machine.PcTimer
+import pl.pelotasplus.centurion.picture.Picture
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.Rng
@@ -16,6 +17,7 @@ import pl.pelotasplus.centurion.strategic.NONE
 import pl.pelotasplus.centurion.strategic.SHIP_MEN
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -150,27 +152,38 @@ class NavalSimTest {
     private fun testHullBounds(): List<List<HullBounds>> =
         List(3) { List(16) { HullBounds(width = 40, height = 20, hotspotX = 20, hotspotY = 10) } }
 
+    private fun testArrowBounds(): List<HullBounds> =
+        List(16) { HullBounds(width = 20, height = 20, hotspotX = 10, hotspotY = 10) }
+
     private fun makeSim(
         ds: DsImage = testDs(),
         collide: CollideTable = testCollide(),
         hullBounds: List<List<HullBounds>> = testHullBounds(),
+        arrowBounds: List<HullBounds> = testArrowBounds(),
         player: Int = 0,
         ai: Int = 3,
         onPlaySong: (Int) -> Unit = {},
         onStopSong: () -> Unit = {},
-        arrowBounds: List<HullBounds>? = null,
     ): NavalSim = NavalSim(
         ds = ds,
         rng = Rng(ds),
         timer = PcTimer(ds),
         collide = collide,
         hullBounds = hullBounds,
+        arrowBounds = arrowBounds,
         player = player,
         ai = ai,
         onPlaySong = onPlaySong,
         onStopSong = onStopSong,
-        arrowBounds = arrowBounds,
     )
+
+    private fun readU32(ds: DsImage, addr: Int): Long =
+        ds.u16(addr).toLong() or (ds.u16(addr + 2).toLong() shl 16)
+
+    private fun writeU32(ds: DsImage, addr: Int, v: Long) {
+        ds.w16(addr, (v and 0xFFFFL).toInt())
+        ds.w16(addr + 2, ((v ushr 16) and 0xFFFFL).toInt())
+    }
 
     private fun advanceTicks(timer: PcTimer, ticks: Int) {
         repeat(ticks) { timer.tick() }
@@ -694,101 +707,188 @@ class NavalSimTest {
         assertEquals(100 - potCrewLoss, ds.navalCrew(1))
         assertEquals(potBurn, ds.navalBurning(1))
         assertEquals(potRng.state(), sim.rng.state())
+    }
 
-        // hitArrow rect pre-check (ov5:D11B): narrow arrowBounds rejects even when arrow circle overlaps ship circle
-        val tinyArrowBounds = List(16) { HullBounds(width = 1, height = 1, hotspotX = 0, hotspotY = 0) }
-        val simRectCheck = makeSim(ds, arrowBounds = tinyArrowBounds)
+    @Test
+    fun arrowBoundsRequiredAndRectPreCheckRejectsCircleHit() {
+        val ds = testDs()
+
+        // NavalSim enforces arrowBounds.size == 16
+        assertFailsWith<IllegalArgumentException> {
+            makeSim(ds, arrowBounds = List(15) { HullBounds(10, 10, 5, 5) })
+        }
+        assertFailsWith<IllegalArgumentException> {
+            makeSim(ds, arrowBounds = List(17) { HullBounds(10, 10, 5, 5) })
+        }
+
+        // NavalAssets enforces BOMBS has at least 48 sprites (32..47 for arrow bounds)
+        val dummyPic = Picture(
+            width = 10, height = 21, hotX = 4, hotY = 20,
+            key = 0, tableIndex = 0, pixels = ByteArray(0), usesPaletteTable = true,
+        )
+        assertFailsWith<IllegalArgumentException> {
+            NavalAssets(
+                galleys = ByteArray(NavalAssets.GALLEYS_SIZE),
+                oars = emptyList(),
+                hulls = emptyList(),
+                bombs = List(47) { dummyPic },
+                smoke = emptyList(),
+                flag = emptyList(),
+                collide = testCollide(),
+                sink = emptyList(),
+                shark = emptyList(),
+            )
+        }
+        val okAssets = NavalAssets(
+            galleys = ByteArray(NavalAssets.GALLEYS_SIZE),
+            oars = emptyList(),
+            hulls = emptyList(),
+            bombs = List(48) { dummyPic },
+            smoke = emptyList(),
+            flag = emptyList(),
+            collide = testCollide(),
+            sink = emptyList(),
+            shark = emptyList(),
+        )
+        assertEquals(16, okAssets.arrowBounds.size)
+        assertEquals(HullBounds(10, 21, 4, 20), okAssets.arrowBounds[0])
+
+        // Real MNAVAL/BOMBS[32] (heading 0): width=10, height=21, hotX=4, hotY=20 -> rect [ax-4..ax+6, ay-20..ay+1],
+        // whereas arrow circle DS:98F6/9906/9916[0] = (0, -13, r=5) extends left to ax-5 (outside the rect).
+        val narrowHull = List(3) { List(16) { HullBounds(width = 10, height = 20, hotspotX = 5, hotspotY = 10) } }
+        val realBomb32Bounds = List(16) { HullBounds(width = 10, height = 21, hotspotX = 4, hotspotY = 20) }
+        val widerArrowBounds = List(16) { HullBounds(width = 11, height = 21, hotspotX = 5, hotspotY = 20) }
+
+        val simReject = makeSim(ds, hullBounds = narrowHull, arrowBounds = realBomb32Bounds)
+        val simAccept = makeSim(ds, hullBounds = narrowHull, arrowBounds = widerArrowBounds)
+
         ds.setNavalShipX(0, 100)
         ds.setNavalShipY(0, 100)
         ds.setNavalKind(0, 0)
         ds.setNavalHeading(0, 4)
-        simRectCheck.shipRect(0) // rect: [80..120, 90..110]
-        ds.w8(NAVAL_AHEAD + 1, 12) // arrow circle offset (-13, 0, r=5)
-        ds.w16(NAVAL_AX + 4, 125) // rect [125..126] misses [80..120], even though circle at 112 (r=5) hits ship0 (100, r=10)
-        ds.w16(NAVAL_AY + 4, 100)
-        assertFalse(simRectCheck.hitArrow(0))
-        assertTrue(makeSim(ds, arrowBounds = null).hitArrow(0))
+        ds.setNavalCrew(0, 50)
+        simReject.shipRect(0) // ship0 rect: [95..105, 90..110], ship0 circle: (100, 100, r=10)
+
+        // Arrow heading 0 at (110, 113):
+        //   rect  = [106..116, 93..114] -> misses ship rect [95..105, 90..110] (106 > 105)
+        //   circle = (110, 100, r=5)    -> overlaps ship circle (100, 100, r=10): 10^2 = 100 <= 15^2 = 225
+        ds.w8(NAVAL_AHEAD + 1, 0)
+        ds.w16(NAVAL_AX + 4, 110)
+        ds.w16(NAVAL_AY + 4, 113)
+        assertFalse(simReject.hitArrow(0), "ov5:D11B rect pre-check must reject despite overlapping circles")
+        assertTrue(simAccept.hitArrow(0), "same geometry with rect touching x=105 passes circle test")
+
+        // Verify via stepArrows(1): moving 6px N from (110, 119) lands at (110, 113), consuming 0 RNG on rect reject
+        ds.setNavalArrow(1, 0xFF)
+        ds.w16(NAVAL_AX + 4, 110)
+        ds.w16(NAVAL_AY + 4, 119)
+        ds.w16(NAVAL_AXACC + 4, 0)
+        ds.w16(NAVAL_AYACC + 4, 0)
+        ds.w16(NAVAL_ARANGE + 2, 6)
+        simReject.rng.seed(0x1234, 0x5678)
+        simReject.timer.markAll()
+        advanceTicks(simReject.timer, 9)
+        val rngBefore = simReject.rng.state()
+        simReject.stepArrows(1)
+        assertEquals(rngBefore, simReject.rng.state(), "rect pre-check reject must not consume 10 arrow RNG draws")
+        assertEquals(50, ds.navalCrew(0))
     }
 
     // --------------------------------------------------------- Fleet rolls
 
     @Test
-    fun fleetRollCarriesRemaindersAcrossThreeWordsAndUpdatesCareerCounters() {
+    fun fleetRollRemainderCarryCasualties16BitWrapAndCareerCarry() {
         val ds = testDs()
         val gs = GameState(ds)
         val sim = makeSim(ds, player = 0, ai = 3)
 
-        // Player fleet 0: 2 Tri, 2 Quin, 2 Gal (total 6); legion 1 with 1000 inf + 200 cav; menPerShip = 20
+        // Player fleet 0: 2 Tri + 3 Quin + 5 Gal = 10 ships; legion 1: 750 inf + 250 cav (MEN_PL = 1000); menPerShip = 100
         gs.setShips(0, 0, 2)
-        gs.setShips(0, 1, 2)
-        gs.setShips(0, 2, 2)
+        gs.setShips(0, 1, 3)
+        gs.setShips(0, 2, 5)
         gs.setFleetLegion(0, 1)
-        gs.setMenPerShip(0, 20)
-        gs.setInfantry(1, 1000)
-        gs.setCavalry(1, 200)
+        gs.setMenPerShip(0, 100)
+        gs.setInfantry(1, 750)
+        gs.setCavalry(1, 250)
 
-        // Enemy fleet 3: 5 Quin (kind 1), army 2 with 600 inf + 300 cav + 20 ele; menPerShip = 25
+        // Enemy fleet 3: 5 Quin (kind 1); army 2: 714 inf + 286 cav + 250 ele (MEN_AI = 1000); menPerShip = 150
         gs.setShips(3, 0, 0)
         gs.setShips(3, 1, 5)
         gs.setShips(3, 2, 0)
         gs.setFleetLegion(3, 2)
-        gs.setMenPerShip(3, 25)
-        gs.setArmyCavalry(2, 300)
-        gs.setArmyInfantry(2, 600)
-        gs.setArmyElephants(2, 20)
+        gs.setMenPerShip(3, 150)
+        gs.setArmyInfantry(2, 714)
+        gs.setArmyCavalry(2, 286)
+        gs.setArmyElephants(2, 250)
 
         ds.setNavalKind(0, 1)
         ds.setNavalKind(1, 1)
-        ds.setNavalHull(0, 40)
-        ds.setNavalHull(1, 40)
-        ds.w8(NAVAL_DIFFICULTY, 1) // Rome extra rolls = 6
+        ds.setNavalHull(0, 40) // extra thresh = 40 / 4 = 10
+        ds.setNavalHull(1, 40) // extra thresh = 40 / 4 = 10
+        ds.w8(NAVAL_DIFFICULTY, 1) // Rome with-flagship [4, 6, 10], extra = 6; Enemy with-flagship [3, 5, 8], extra = 4
 
-        // Seed sentinel right after the 3 remainder words (DS:C3C4) to confirm only 3 words are touched
-        ds.setNavalLossRem(0, 0)
-        ds.setNavalLossRem(1, 0)
-        ds.setNavalLossRem(2, 0)
+        // Seed 3 remainder words DS:C3BE..C3C3 = [9, 9, 8] and sentinel at DS:C3C4 (NAVAL_ARANGE)
+        ds.setNavalLossRem(0, 9)
+        ds.setNavalLossRem(1, 9)
+        ds.setNavalLossRem(2, 8)
         ds.w16(NAVAL_ARANGE, 0xCAFE)
 
-        // Pre-seed career low words near 0xFFFF to test 32-bit carry into high word!
-        ds.w16(CAREER_SHIPS_LOST, 0xFFFF)
-        ds.w16(CAREER_SHIPS_LOST + 2, 0)
-        ds.w16(CAREER_SHIPS_SUNK, 0xFFFF)
-        ds.w16(CAREER_SHIPS_SUNK + 2, 0)
-        ds.w16(CAREER_ROMAN_LOST, 0xFFFF)
-        ds.w16(CAREER_ROMAN_LOST + 2, 0)
-        ds.w16(CAREER_ENEMY_LOST, 0xFFFF)
-        ds.w16(CAREER_ENEMY_LOST + 2, 0)
+        // Pre-seed all 4 career counters so every one carries into its high 16-bit word in this single round
+        writeU32(ds, CAREER_SHIPS_LOST, 0x0001_FFFEL)
+        writeU32(ds, CAREER_ROMAN_LOST, 0x0002_FF00L)
+        writeU32(ds, CAREER_SHIPS_SUNK, 0x0003_FFFFL)
+        writeU32(ds, CAREER_ENEMY_LOST, 0x0004_FF00L)
 
-        // Run rolls until both sides take at least 1 ship loss (and check remainder carry on a sub-threshold roll)
-        sim.rng.seed(0x0001, 0x0002)
-        // First, pre-verify remainder carry: set remainders = [4, 4, 4] and run one roll;
-        // with total=6 ships, even 1 lost ship gives (2*1 + 4)/6 = 1 loss per kind!
-        ds.setNavalLossRem(0, 4)
-        ds.setNavalLossRem(1, 4)
-        ds.setNavalLossRem(2, 4)
+        // Hand-derived single round from ov5:DA50..DF79 for seed (8, 4668) (29 draws -> end state (21203, 15841)):
+        //   Rome legion (<=5): [6, 80] -> 0
+        //   Rome ships [4, 6, 10]: Tri [33,74]->0, Quin [72,71,13]->0, Gal [67,11,6,4,44]->2; extra (<=10): [38..32]->0 => LOST_AI = 2
+        //   Enemy army (<=5): [86, 23] -> 0; Enemy Quin (<=5): [27,75,87,55,25]->0; extra (<=10): [5,60,93,43]->1 => LOST_PL = 1
+        sim.rng.seed(8, 4668)
+        val done = sim.fleetRoll()
 
-        var anyDone = false
-        var rounds = 0
-        while (!anyDone && rounds < 40) {
-            anyDone = sim.fleetRoll()
-            rounds++
-        }
+        assertFalse(done)
+        assertEquals(21203 to 15841, sim.rng.state())
+        assertEquals(2, ds.u16(LOST_AI))
+        assertEquals(1, ds.u16(LOST_PL))
+        assertEquals(1000, ds.u16(MEN_PL))
+        assertEquals(1000, ds.u16(MEN_AI))
 
-        assertTrue(anyDone, "fleetRoll should eventually empty one fleet")
-        assertEquals(0xCAFE, ds.u16(NAVAL_ARANGE)) // must never touch beyond 3 remainder words C3BE..C3C3
+        // Remainder carry across all 3 words DS:C3BE..C3C3 (without carry: 2/10=0, 3/10=0, 5/10=0 -> 0 losses):
+        //   t=0: (2*1+9)=11 -> q=1, r=1 (Tri 2->1)
+        //   t=1: (3*1+9)=12 -> q=1, r=2 (Quin 3->2)
+        //   t=2: (5*1+8)=13 -> q=1, r=3 (Gal 5->4)
+        assertEquals(1, gs.ships(0, 0))
+        assertEquals(2, gs.ships(0, 1))
+        assertEquals(4, gs.ships(0, 2))
+        assertEquals(7, ds.u16(SHIPS_PL))
+        assertEquals(1, ds.navalLossRem(0))
+        assertEquals(2, ds.navalLossRem(1))
+        assertEquals(3, ds.navalLossRem(2))
+        assertEquals(0xCAFE, ds.u16(NAVAL_ARANGE)) // DS:C3C4 untouched
 
-        val shipsLost = ds.u16(CAREER_SHIPS_LOST) + (ds.u16(CAREER_SHIPS_LOST + 2) shl 16)
-        val shipsSunk = ds.u16(CAREER_SHIPS_SUNK) + (ds.u16(CAREER_SHIPS_SUNK + 2) shl 16)
-        val romanLost = ds.u16(CAREER_ROMAN_LOST) + (ds.u16(CAREER_ROMAN_LOST + 2) shl 16)
-        val enemyLost = ds.u16(CAREER_ENEMY_LOST) + (ds.u16(CAREER_ENEMY_LOST + 2) shl 16)
+        // Roman legion casualties (ov5:DDF4..DE3C): total=3, men=300
+        //   lostCav = ((300 * 250) & 0xFFFF) / 1000 ushr 2 = (75000 & 0xFFFF = 9464) / 1000 ushr 2 = 9 ushr 2 = 2 (32-bit -> 18)
+        //   rest = 300 - 2 = 298
+        assertEquals(248, gs.cavalry(1))
+        assertEquals(452, gs.infantry(1))
 
-        assertTrue(shipsLost > 0xFFFF || shipsSunk > 0xFFFF, "at least one fleet took ship losses with 32-bit carry")
-        if (shipsLost > 0xFFFF) {
-            assertTrue(romanLost > 0xFFFF, "Roman ship losses with legion aboard should update CAREER_ROMAN_LOST")
-        }
-        if (shipsSunk > 0xFFFF) {
-            assertTrue(enemyLost > 0xFFFF, "Enemy ship losses with army aboard should update CAREER_ENEMY_LOST")
-        }
+        // Enemy ship & army casualties (ov5:DE51..DF60): lost=2, Quin 5->3, men=300
+        //   lostEle = ((250 * 300) & 0xFFFF) / 1000 ushr 3 = 9464 / 1000 ushr 3 = 9 ushr 3 = 1 (32-bit -> 9, ushr 2 -> 2)
+        //   men = 300 - 1 = 299
+        //   lostCav = ((299 * 286) & 0xFFFF) / 1000 ushr 2 = (85514 & 0xFFFF = 19978) / 1000 ushr 2 = 19 ushr 2 = 4
+        //             (32-bit -> 21, ushr 3 -> 2, without subtracting lostEle -> 5)
+        //   men = 299 - 4 = 295
+        assertEquals(3, gs.ships(3, 1))
+        assertEquals(3, ds.u16(SHIPS_AI))
+        assertEquals(249, gs.armyElephants(2))
+        assertEquals(282, gs.armyCavalry(2))
+        assertEquals(419, gs.armyInfantry(2))
+
+        // Unconditional 32-bit carry on all 4 career counters
+        assertEquals(0x0002_0001L, readU32(ds, CAREER_SHIPS_LOST)) // 0x0001_FFFE + 3
+        assertEquals(0x0003_002CL, readU32(ds, CAREER_ROMAN_LOST)) // 0x0002_FF00 + 300
+        assertEquals(0x0004_0001L, readU32(ds, CAREER_SHIPS_SUNK)) // 0x0003_FFFF + 2
+        assertEquals(0x0005_002CL, readU32(ds, CAREER_ENEMY_LOST)) // 0x0004_FF00 + 300
     }
 
     @Test
@@ -835,35 +935,116 @@ class NavalSimTest {
     }
 
     @Test
-    fun fleetRollExactRngDrawCountAndNoFlagshipTable() {
-        val ds = testDs()
-        val gs = GameState(ds)
-        val sim = makeSim(ds, player = 0, ai = 3)
-        // Player: 1 Tri, 2 Quin, 0 Gal (3 ships), legion 0 with 501 men (2 draws: s=0, s=500)
-        gs.setShips(0, 0, 1)
-        gs.setShips(0, 1, 2)
-        gs.setShips(0, 2, 0)
-        gs.setFleetLegion(0, 0)
-        gs.setInfantry(0, 501)
-        gs.setCavalry(0, 0)
-        // Enemy: 2 Gal (kind 2), no army (0 draws)
-        gs.setShips(3, 0, 0)
-        gs.setShips(3, 1, 0)
-        gs.setShips(3, 2, 2)
-        gs.setFleetLegion(3, NONE)
-        ds.setNavalKind(0, 2)
-        ds.setNavalKind(1, 1)
-        ds.setNavalHull(0, 0) // no flagship -> uses 99CE table, extra rolls thresh = 0/4 = 0
-        ds.setNavalHull(1, 0) // no flagship -> uses 99C8 table, extra rolls thresh = 0/4 = 0
-        ds.w8(NAVAL_DIFFICULTY, 3) // extra Rome rolls = DS:99D4[3] = 2
+    fun fleetRollSeparatesWithFlagshipAndNoFlagshipTables() {
+        // Same seed (388, 22524), diff=0, Rome=[1,1,1] (no legion), Enemy=2 Gal (kind 2, no army):
+        //   17 draws -> end state (2579, 48129):
+        //     Rome ships: [8, 0, 10]   vs WITH [5, 8, 12] -> 2 hits (0<=8, 10<=12) vs NO [2, 4, 6] -> 1 hit (0<=4)
+        //     Rome extra (8): [78, 2, 73, 96, 42, 88, 18, 80] -> 0 hits for both hull=1 (1/4=0) and hull=0 (0/4=0)
+        //     Enemy ships: [26, 6]     vs WITH 8 -> 1 hit (6<=8) vs NO 4 -> 0 hits
+        //     Enemy extra (4): [38, 19, 15, 71] -> 0 hits for both hull=1 (1/4=0) and hull=0 (0/4=0)
+        fun setup(hull: Int): Pair<DsImage, NavalSim> {
+            val ds = testDs()
+            val gs = GameState(ds)
+            val sim = makeSim(ds, player = 0, ai = 3)
+            gs.setShips(0, 0, 1)
+            gs.setShips(0, 1, 1)
+            gs.setShips(0, 2, 1)
+            gs.setFleetLegion(0, NONE)
+            gs.setShips(3, 0, 0)
+            gs.setShips(3, 1, 0)
+            gs.setShips(3, 2, 2)
+            gs.setFleetLegion(3, NONE)
+            ds.setNavalKind(0, 2)
+            ds.setNavalKind(1, 1)
+            ds.setNavalHull(0, hull)
+            ds.setNavalHull(1, hull)
+            ds.w8(NAVAL_DIFFICULTY, 0) // extra Rome rolls = 8
+            ds.setNavalLossRem(0, 0)
+            ds.setNavalLossRem(1, 0)
+            ds.setNavalLossRem(2, 0)
+            sim.rng.seed(388, 22524)
+            return ds to sim
+        }
 
-        sim.rng.seed(0x1111, 0x2222)
-        val expectedRng = Rng(testDs()).apply { seed(0x1111, 0x2222) }
-        // Exact draw count: 2 (legion) + 3 (player ships) + 2 (extra Rome) + 0 (no enemy army) + 2 (enemy ships) + 4 (extra enemy) = 13
-        repeat(13) { expectedRng.next(100) }
+        // Run A: hull=1 (with-flagship tables DS:99BC / DS:99C2, extra thresh = 1/4 = 0)
+        val (dsWith, simWith) = setup(hull = 1)
+        val doneWith = simWith.fleetRoll()
+        assertTrue(doneWith, "enemy loses both galleons -> SHIPS_AI == 0 -> returns true")
+        assertEquals(2579 to 48129, simWith.rng.state())
+        assertEquals(2, dsWith.u16(LOST_AI))
+        assertEquals(1, dsWith.u16(LOST_PL))
+        assertEquals(3, dsWith.u16(SHIPS_PL))
+        assertEquals(0, dsWith.u16(SHIPS_AI))
+        assertEquals(0, GameState(dsWith).ships(3, 2))
+        assertEquals(1, dsWith.navalLossRem(0))
+        assertEquals(1, dsWith.navalLossRem(1))
+        assertEquals(1, dsWith.navalLossRem(2))
 
-        val done = sim.fleetRoll()
-        assertFalse(done)
-        assertEquals(expectedRng.state(), sim.rng.state())
+        // Run B: hull=0 (no-flagship tables DS:99C8 / DS:99CE, same extra thresh = 0/4 = 0)
+        val (dsNo, simNo) = setup(hull = 0)
+        val doneNo = simNo.fleetRoll()
+        assertFalse(doneNo, "enemy loses only 1 galleon -> SHIPS_AI == 1 -> returns false")
+        assertEquals(2579 to 48129, simNo.rng.state())
+        assertEquals(1, dsNo.u16(LOST_AI))
+        assertEquals(0, dsNo.u16(LOST_PL))
+        assertEquals(3, dsNo.u16(SHIPS_PL))
+        assertEquals(1, dsNo.u16(SHIPS_AI))
+        assertEquals(1, GameState(dsNo).ships(3, 2))
+        assertEquals(0, dsNo.navalLossRem(0))
+        assertEquals(0, dsNo.navalLossRem(1))
+        assertEquals(0, dsNo.navalLossRem(2))
+    }
+
+    @Test
+    fun fleetRollNegativeSignedHullExtraRolls() {
+        // Same seed (336, 1015), diff=3, Rome=1 Tri (with-flagship p=2, extra=2), Enemy=2 Tri (kind 0, with-flagship p=3, extra=4):
+        //   9 draws -> end state (41575, 28534):
+        //     Rome ship: [93] (>2 -> 0); Rome extra: [0, 80]
+        //     Enemy ships: [87, 66] (>3 -> 0); Enemy extra: [0, 94, 83, 80]
+        fun setup(hullByte: Int): Pair<DsImage, NavalSim> {
+            val ds = testDs()
+            val gs = GameState(ds)
+            val sim = makeSim(ds, player = 0, ai = 3)
+            gs.setShips(0, 0, 1)
+            gs.setShips(0, 1, 0)
+            gs.setShips(0, 2, 0)
+            gs.setFleetLegion(0, NONE)
+            gs.setShips(3, 0, 2)
+            gs.setShips(3, 1, 0)
+            gs.setShips(3, 2, 0)
+            gs.setFleetLegion(3, NONE)
+            ds.setNavalKind(0, 0)
+            ds.setNavalKind(1, 0)
+            ds.setNavalHull(0, hullByte)
+            ds.setNavalHull(1, hullByte)
+            ds.w8(NAVAL_DIFFICULTY, 3) // extra Rome rolls = 2
+            ds.setNavalLossRem(0, 0)
+            ds.setNavalLossRem(1, 0)
+            ds.setNavalLossRem(2, 0)
+            sim.rng.seed(336, 1015)
+            return ds to sim
+        }
+
+        // Case A: hull = 0xFC (s8 = -4) -> x86 cbw; idiv 4 -> -1; even draw 0 fails signed (0 <= -1) -> 0 hits both sides
+        //   (unsigned 252/4=63, clamped 0, or unsigned cmp against 0xFFFF would all score hits)
+        val (dsNeg4, simNeg4) = setup(0xFC)
+        val doneNeg4 = simNeg4.fleetRoll()
+        assertFalse(doneNeg4)
+        assertEquals(41575 to 28534, simNeg4.rng.state())
+        assertEquals(0, dsNeg4.u16(LOST_AI))
+        assertEquals(0, dsNeg4.u16(LOST_PL))
+        assertEquals(1, dsNeg4.u16(SHIPS_PL))
+        assertEquals(2, dsNeg4.u16(SHIPS_AI))
+
+        // Case B: hull = 0xFD (s8 = -3) -> x86 cbw; idiv 4 truncates toward zero to 0 -> draw 0 hits (0 <= 0) on both sides
+        //   (arithmetic shr 2 or floorDiv(-3, 4) == -1 would miss)
+        val (dsNeg3, simNeg3) = setup(0xFD)
+        val doneNeg3 = simNeg3.fleetRoll()
+        assertTrue(doneNeg3)
+        assertEquals(41575 to 28534, simNeg3.rng.state())
+        assertEquals(1, dsNeg3.u16(LOST_AI))
+        assertEquals(1, dsNeg3.u16(LOST_PL))
+        assertEquals(0, dsNeg3.u16(SHIPS_PL))
+        assertEquals(1, dsNeg3.u16(SHIPS_AI))
     }
 }

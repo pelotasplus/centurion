@@ -30,17 +30,26 @@ class NavalAssets(
     val sink: List<List<Picture>>,
     val shark: List<Picture>,
 ) {
+    init {
+        require(bombs.size >= ARROW_BOMBS_END) {
+            "MNAVAL/BOMBS has ${bombs.size} sprites, expected at least $ARROW_BOMBS_END (32..47 for arrow bounds)"
+        }
+    }
+
     val hullBounds: List<List<HullBounds>> = hulls.map { sheet ->
         sheet.map { HullBounds(it.width, it.height, it.hotX, it.hotY) }
     }
 
     /** Arrow volley sprite bounds (`MNAVAL/BOMBS[32..47]`), used by `ov5:D11B` (`hitArrow`) rect pre-check. */
-    val arrowBounds: List<HullBounds> = bombs.drop(32).take(16).map {
+    val arrowBounds: List<HullBounds> = bombs.subList(ARROW_BOMBS_START, ARROW_BOMBS_END).map {
         HullBounds(it.width, it.height, it.hotX, it.hotY)
     }
 
     companion object {
         const val GALLEYS_SIZE = 64_000
+        const val ARROW_BOMBS_START = 32
+        const val ARROW_HEADINGS = 16
+        const val ARROW_BOMBS_END = ARROW_BOMBS_START + ARROW_HEADINGS
 
         /** `ov5:BF50..C0E1` & `ov5:D658..D735` (VGA path, `Q-NAVAL-09`). */
         fun load(strategic: StrategicAssets): NavalAssets {

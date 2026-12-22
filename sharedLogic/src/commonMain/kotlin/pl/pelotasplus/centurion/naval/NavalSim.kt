@@ -37,12 +37,18 @@ class NavalSim(
     val timer: PcTimer,
     val collide: CollideTable,
     val hullBounds: List<List<HullBounds>>,
+    val arrowBounds: List<HullBounds>,
     val player: Int,
     val ai: Int,
     val onPlaySong: (Int) -> Unit = {},
     val onStopSong: () -> Unit = {},
-    val arrowBounds: List<HullBounds>? = null,
 ) {
+    init {
+        require(arrowBounds.size == CollideTable.HEADINGS) {
+            "arrowBounds must have ${CollideTable.HEADINGS} entries (one per heading), got ${arrowBounds.size}"
+        }
+    }
+
     private val gs = GameState(ds)
 
     // --------------------------------------------------------- Resident helpers
@@ -274,27 +280,25 @@ class NavalSim(
 
     /**
      * `ov5:D11B..D240`: tests arrow of `target xor 1` against [target] using `BOMBS[32 + heading]`
-     * rect pre-check (when [arrowBounds] is provided) + arrow circle (`DS:98F6`/`9906`/`9916`) vs 5 ship circles.
+     * rect pre-check (`exe_code:817C`) + arrow circle (`DS:98F6`/`9906`/`9916`) vs 5 ship circles.
      */
     fun hitArrow(target: Int): Boolean {
         val shooter = target xor 1
         val h = ds.u8(NAVAL_AHEAD + shooter)
         val ax = ds.s16(NAVAL_AX + 4 * shooter)
         val ay = ds.s16(NAVAL_AY + 4 * shooter)
-        if (arrowBounds != null) {
-            val b = arrowBounds[h]
-            val rx0 = (ax - b.hotspotX).toShort().toInt()
-            val rx1 = (rx0 + b.width).toShort().toInt()
-            val ry0 = (ay - b.hotspotY).toShort().toInt()
-            val ry1 = (ry0 + b.height).toShort().toInt()
-            val sr = NAVAL_SHIP_RECTS + 8 * target
-            if (!rectMeet(
-                    ds.s16(sr), ds.s16(sr + 2), ds.s16(sr + 4), ds.s16(sr + 6),
-                    rx0, ry0, rx1, ry1,
-                )
-            ) {
-                return false
-            }
+        val b = arrowBounds[h]
+        val rx0 = (ax - b.hotspotX).toShort().toInt()
+        val rx1 = (rx0 + b.width).toShort().toInt()
+        val ry0 = (ay - b.hotspotY).toShort().toInt()
+        val ry1 = (ry0 + b.height).toShort().toInt()
+        val sr = NAVAL_SHIP_RECTS + 8 * target
+        if (!rectMeet(
+                ds.s16(sr), ds.s16(sr + 2), ds.s16(sr + 4), ds.s16(sr + 6),
+                rx0, ry0, rx1, ry1,
+            )
+        ) {
+            return false
         }
         val acx = (ds.s8(NAVAL_ARROW_CIRCLE_X + h) + ax).toShort().toInt()
         val acy = (ds.s8(NAVAL_ARROW_CIRCLE_Y + h) + ay).toShort().toInt()
