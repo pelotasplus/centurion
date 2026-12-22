@@ -34,6 +34,8 @@ import pl.pelotasplus.centurion.race.raceSpd
 import pl.pelotasplus.centurion.race.raceState
 import pl.pelotasplus.centurion.race.raceType
 import pl.pelotasplus.centurion.state.GameState
+import pl.pelotasplus.centurion.state.MemorySaveStorage
+import pl.pelotasplus.centurion.state.SaveStorage
 import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.state.ptrStr
 import pl.pelotasplus.centurion.strategic.CAREER_BETS
@@ -54,6 +56,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -148,6 +151,21 @@ class RaceEndToEndTest {
             tick()
         }
         fun openRace() { type("hr") }
+
+        /** The map with the pointer on the sea, off everything that moves with it. */
+        fun mapScreen(): ByteArray {
+            post(GameAction.PointerMove(300, 20))
+            tick()
+            assertEquals(InputContext.StrategicMap, m.context)
+            assertTrue(m.cursor.visible)
+            return screen()
+        }
+
+        /** What a race leaves behind, by name; all of it is in a save. */
+        fun raceResults() = mapOf(
+            "turn" to s.turn, "treasury" to s.treasury, "last race" to ds.u16(LAST_RACE), "skill" to ds.u8(RACE_SKILL_BASE),
+            "races" to ds.u16(CAREER_RACES), "wins" to ds.u16(CAREER_RACES_WON), "bets" to dword(CAREER_BETS),
+        ) + (0..2).associate { "odds $it" to ds.u8(T_ODDS + it) }
         fun screen() = m.display.screen.pixels.copyOf()
 
         val crashed get() = listOf(ds.raceOrder(3), ds.raceState(3)).any { it == CRASH || it == DOWN }
@@ -172,9 +190,9 @@ class RaceEndToEndTest {
             val problem = when {
                 crashed -> "RACE LOST: the player crashed"
                 ds.u16(RACE_OVER) == 0 -> "RACE LOST: not over after $RACE_FRAME_LIMIT frames"
-                (0..2).any { ds.raceFin(it) <= ds.raceFin(3) } -> "RACE LOST: an opponent finished before the player or level"
+                (0..2).any { ds.raceFin(it) != 0xFFFF && ds.raceFin(it) <= ds.raceFin(3) } -> "RACE LOST: an opponent finished before the player or level"
                 // With one chariot left running the race ends too, and the player is given the next frame (B431..B44F).
-                ds.raceLap(3) != LAPS || ds.raceFin(3) != frames -> "RACE NOT RUN TO THE END: over without the player's three laps"
+                ds.raceLap(3) != LAPS || ds.raceFin(3) != frames -> "RACE NOT RUN TO THE END: over without the player's three laps or finish frame"
                 else -> null
             }
             if (problem != null) fail(unexpected(problem))
@@ -190,7 +208,12 @@ class RaceEndToEndTest {
     }
 
     /** The map of `0.CSV` with [treasury] and no race yet, then [setup]: the only writes to DS. */
-    private fun flow(treasury: Int, noMouse: Boolean = false, setup: (GameMachine) -> Unit = {}): Flow? = mapLoop(noMouse, GameHooks()) { run ->
+    private fun flow(
+        treasury: Int,
+        noMouse: Boolean = false,
+        saves: SaveStorage = MemorySaveStorage(),
+        setup: (GameMachine) -> Unit = {},
+    ): Flow? = mapLoop(noMouse, GameHooks(), saves) { run ->
         run.loadSave("0.CSV")
         GameState(run.m.ds).treasury = treasury
         // 0.CSV has them at their limits.
@@ -415,6 +438,17 @@ class RaceEndToEndTest {
         until("parade", RACE_PARADE_TICKS) { m.context == InputContext.StrategicMap }
     }
 
+    /** From the map to Italia's box that refuses another race, and back. */
+    private fun Flow.assertNoSecondRace() {
+        openItalia()
+        openRace()
+        m.assertBox(ds.cstr(RACE_DONE))
+        type("x")
+        assertEquals(InputContext.StrategicMap, m.context)
+        act(GameAction.Cancel)
+    }
+
+    /** The race, then the map as it was, and a save of it loaded into another game by the game's own menus. */
     @Test
     fun italiaHoldGamesBetSkulduggeryWinAndParadeReturn() {
         val f = moneyFlow() ?: return
@@ -424,6 +458,7 @@ class RaceEndToEndTest {
         val prestige = f.s.prestige
         val popularity = f.s.popularity
         assertEquals(4, ds.u8(T_ODDS + 2))
+        val map = f.mapScreen()
 
         val (d, held) = f.raceForMoney()
         f.assertWon()
@@ -457,8 +492,34 @@ class RaceEndToEndTest {
         f.act(GameAction.Cancel)
         f.openItalia()
         assertContentEquals(f.screen(), italia, "Italia is drawn again")
-        f.openRace()
-        f.m.assertBox(ds.cstr(RACE_DONE))
+        f.act(GameAction.Cancel)
+        assertContentEquals(map, f.mapScreen(), "the map is as before the race")
+        f.assertNoSecondRace()
+
+        f.act(GameAction.Cancel)
+        f.type("s4Race")
+        assertEquals(InputContext.SaveDescription, f.m.context)
+        f.act(GameAction.Confirm)
+        assertContentEquals(map, f.mapScreen(), "the map after the save")
+        assertEquals(listOf(3), f.m.saves.listSlots())
+        val results = f.raceResults()
+        assertEquals(listOf(250, 3, 85), listOf("treasury", "odds 2", "skill").map(results::get))
+
+        // Another game, in which nothing of it is true yet.
+        val g = assertNotNull(flow(77, saves = f.m.saves) { m ->
+            GameState(m.ds).turn = f.s.turn + 1
+            for (at in listOf(CAREER_RACES, CAREER_RACES_WON, CAREER_BETS)) m.ds.w16(at, 9_999)
+            m.ds.w8(RACE_SKILL_BASE, 90)
+            for (i in 0..2) m.ds.w8(T_ODDS + i, 7)
+        })
+        val other = g.raceResults()
+        for ((name, value) in results) assertNotEquals(value, other[name], name)
+        g.act(GameAction.Cancel)
+        g.type("l4")
+        assertEquals(results, g.raceResults(), "loaded")
+        assertContentEquals(map, g.mapScreen(), "the map after the load")
+        g.assertNoSecondRace()
+        assertEquals(results, g.raceResults(), "refused")
     }
 
     // ------------------------------------------------------------------ 3
