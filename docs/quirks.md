@@ -884,7 +884,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: keeps exact DS contact-table spill parity (including `slice19/race4` and `LEAD` spill) while storing decoded `MED` sprites in Kotlin memory so spilling `DS:C352..C353` never crashes
 - Owner discussion: 2026-12-22, Recommend value adopted
-- Tests: planned in Plan 4c Tasks 6–7 (`RaceSimTest.Q_RACE_01_*`, `RaceReplayTest`)
+- Tests: `RaceSimTest.Q_RACE_01_contactsIntraTableAndRect5Spill`, `RaceSimTest.Q_RACE_01_spilledLeadIsSeenByTheLapTest`, `RaceReplayTest.Q_RACE_01_contactSpillInSlice19Race4`, `RaceReplayTest.all13RacesReplayWithoutADifference`
 - Status: decided
 
 ### Q-RACE-02 Wreck speed check, horse-lash mis-indexing, and empty-rect bump
@@ -895,7 +895,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: original gameplay, RNG stream parity, and exact replay match across `slice58/lash` and `slice7/race2`
 - Owner discussion: 2026-12-22, Recommend value adopted
-- Tests: planned in Plan 4c Tasks 6–7 (`RaceSimTest.Q_RACE_02_*`, `RaceReplayTest`)
+- Tests: `RaceSimTest.Q_RACE_02_bumpOnEmptyRectRamsChariot0`, `RaceSimTest.Q_RACE_02_lashOnHorsesMisindexesC3E8AndC344`, `RaceSimTest.Q_RACE_02_wreckChecksPlayerSpdUnsigned`, `RaceReplayTest.Q_RACE_02_horseLashSpillInSlice58`, `RaceReplayTest.all13RacesReplayWithoutADifference`
 - Status: decided
 
 ### Q-RACE-03 Uninitialised stack local `[bp-12h]` = `DS:CBAA` in AI
@@ -906,7 +906,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: deterministic-default
 - Rationale: original reads stack leftovers; port uses `0` at frame 0, then the exact `ov4:D3C2` stack word (`0xD499`/`0xCBBA`/`0xCBB6`), or `0x0FE2` when `STATE[3] == 5 && F_LAPS == 0` (matching `tools/race.py`), with optional test seam `downStackWord` only for testing interrupt-word sensitivity
 - Owner discussion: 2026-12-22, Recommend value adopted
-- Tests: planned in Plan 4c Tasks 6–7 (`RaceSimTest.Q_RACE_03_*`, `RaceReplayTest`)
+- Tests: `RaceSimTest.Q_RACE_03_aiCruiseDependsOnCbaa`, `RaceSimTest.Q_RACE_03_aiCruiseOnSlice14Race3`, `RaceSimTest.Q_RACE_03_leaderDistanceStaysOnTheStackAndThePanelOverwritesIt`, `RaceReplayTest.Q_RACE_03_slice19Race5DownStack0x197PassesAnd0x196DivergesAtRecord209`, `RaceReplayTest.Q_RACE_03_slice7ProbeCbaaMatches1200HitsOver302Frames`, `RaceReplayTest.all13RacesReplayWithoutADifference`
 - Status: decided
 
 ### Q-RACE-04 Deterministic `ov4` prep, sort, race, input, and animation oddities
@@ -917,7 +917,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful, except one picture: past lap 3 the port draws no lap count. Opponents that roll laps 4-6 (3), or Q-RACE-01's spill, can take the leader's laps `DS:C350` above 3; `ov4:D39C..D3AE` has no upper bound and draws "sprite" `LEAD` of the four in `LAPS`, heap bytes that depend on the DOS memory. No recording gets there (`LEAD` ends at 0 or 3 in all 13 `after.bin`). `DS` is as in the original; the last count stays on the panel
 - Rationale: all deterministic in-DS logic; preserves exact original gameplay, RNG stream parity, and career writeback across every capture
 - Owner discussion: 2026-12-22, Recommend value adopted
-- Tests: planned in Plan 4c Tasks 4–7 (`GalleryParadeTest`, `RacePrepTest`, `RaceSimTest.Q_RACE_04_*`, `RaceReplayTest`)
+- Tests: `RaceSimTest.Q_RACE_04_difficultySkillBaseCurveAndSignedClamp`, `RaceSimTest.Q_RACE_04_equalAccTieAlwaysSwapsAndStepsRng`, `RaceSimTest.Q_RACE_04_firstPlacePayoutSignedImulCwdAndUnrestAndPopularity`, `RaceSimTest.Q_RACE_04_inputAsymmetriesNoMouseSticky8A9EAndMouseIgnoresState`, `RaceSimTest.Q_RACE_04_playerAloneRunningEndsRaceWithFramesPlus1`, `RaceSimTest.Q_RACE_04_spriteTreeStepsWhenTickLeTpf`, `RacePrepParityTest.Q_RACE_04_skulduggeryCostCheckedBeforeOnceAndPrepareExitNoRefund`, `GalleryParadeTest.Q_RACE_04_victoryParadeConsumesTenthRand3`, `RaceRendererTest.lapCounter`, `RaceReplayTest.all13RacesReplayWithoutADifference`, `RaceEndToEndTest.noMouseChariotRaceMenuAndKeypadFlow`
 - Status: decided
 
 ### Q-RACE-05 Asset load failures and non-VGA fallback paths
@@ -940,7 +940,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: deterministic-default
 - Rationale: keep `ov4:CECC` 100% faithful in DS while routing relative host motion via `GameAction.PointerDelta` + `PointerDeltaTracker` ONLY while `machine.relativePointer == true` (live race loop `ov4:D0B5..D14E`), giving smooth desktop mouse steering (subject to the no-pointer-lock edge limit) and buttonless touch canvas dragging with zero prep-menu interference
 - Owner discussion: 2026-12-22, Recommend value adopted
-- Tests: planned in Plan 4c Tasks 2b, 6, 9–11 (`PointerDeltaTest`, `RaceSimTest.Q_RACE_06_*`, `PointerDeltaTrackerTest`, `RaceEndToEndTest`)
+- Tests: `RaceSimTest.Q_RACE_06_relativeMouseDeltaAfterCenterRecenterSteersLeft`, `ChariotRaceTest.Q_RACE_06_aButtonDownOverTheFinishDoesNotCloseTheBox`, `ChariotRaceTest.Q_RACE_06_cancelCleanup`, `ChariotRaceTest.Q_RACE_06_pointerIsRelativeOnTheTrackOnly`, `PointerDeltaTest.qRace06DeltaCountsFromTheGamesRecentre`, `PointerDeltaTest.switchingRelativePointerOffDropsKeysTypedAndQueued`, `OverlayStateTest.Q_RACE_06_pointerDeltaTrackerMouseAndTouchDragAndReset`, `OverlayStateTest.Q_RACE_06_touchDragSteersWithoutClicks`, `OverlayStateTest.Q_RACE_06_focusLossPauseAndRelativeExitReleaseHeldAndClearDelta`, `OverlayStateTest.Q_RACE_06_aLashButtonLetGoKeepsTheSteeringKeyHeld`, `RaceInputTest.Q_RACE_06_touchDragAndButtonsReachTheRaceTogether`, `RaceInputTest.Q_RACE_06_noKeyHeldOverTheFinishClosesTheBox`, `RaceInputTest.Q_RACE_06_steeringTapsCutNeitherTheMedicsNorTheBox`, `TouchControlsLayoutTest.Q_RACE_06_steeringButtonsStayFromTheStartOfTheTrackToTheEndOfTheRace`, `RaceEndToEndTest.italiaHoldGamesBetSkulduggeryWinAndParadeReturn`
 - Status: decided
 
 ### Q-GALLERY-01 Gallery entrance & pawing wait
@@ -951,7 +951,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: deterministic-default
 - Rationale: exact 7-tick/frame live cadence (`0`-tick asset load, cf. `Q-BOOT-08`) with deterministic replay cut-frame injection
 - Owner discussion: 2026-12-22, Recommend value adopted
-- Tests: planned in Plan 4c Tasks 4, 11 (`GalleryParadeTest.Q_GALLERY_01_*`, `RaceEndToEndTest`)
+- Tests: `GalleryParadeTest.Q_GALLERY_01_everyGallopFrameShowsItsPosition`, `GalleryParadeTest.Q_GALLERY_01_exactSevenTickGallopAndPawCadence`, `GalleryParadeTest.Q_GALLERY_01_gallopCutSkipsPawing`, `GalleryParadeTest.Q_GALLERY_01_heldButtonOnEntryWaitsForRelease`, `GalleryParadeTest.Q_GALLERY_01_pawingFlipsLegsAndRocksOnZero`, `RaceEndToEndTest.italiaHoldGamesBetSkulduggeryWinAndParadeReturn`
 - Status: decided
 
 ### Q-GALLERY-03 Race win parade & strategic victory parade wait
@@ -962,7 +962,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: deterministic-default
 - Rationale: exact 7-tick/frame live cadence (`0`-tick asset load) with faithful `mode 1` music-exit continuation and deterministic replay cut-frame injection
 - Owner discussion: 2026-12-22, Recommend value adopted
-- Tests: planned in Plan 4c Tasks 4, 11 (`GalleryParadeTest.Q_GALLERY_03_*`, `RaceEndToEndTest`)
+- Tests: `GalleryParadeTest.Q_GALLERY_03_exactSevenTickRaceAndVictoryParadeCadence`, `GalleryParadeTest.Q_GALLERY_03_keyOnTheLastPhase1FrameSkipsPhase2`, `GalleryParadeTest.Q_GALLERY_03_mouseCutWaitsForTheRelease`, `GalleryParadeTest.Q_GALLERY_03_phase2KeyCutsAfterTheDraw`, `GalleryParadeTest.Q_GALLERY_03_slice69VictoryParadePhase1KeyAndMouseCut`, `RaceReplayTest.theWinParadesHaveTheirRecordedLength`, `RaceEndToEndTest.italiaHoldGamesBetSkulduggeryWinAndParadeReturn`, `RaceEndToEndTest.rank8VictoryRunsCareerBoxesTenChariotParadeWithSong0AndEndCredits`
 - Status: decided
 
 ### Q-GALLERY-04 Medics stretcher cutscene wait
@@ -973,7 +973,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: deterministic-default
 - Rationale: exact 7-tick/frame live cadence (`0`-tick overhead) with faithful Esc-only cut timing and clip restoration
 - Owner discussion: 2026-12-22, Recommend value adopted
-- Tests: planned in Plan 4c Tasks 9, 11 (`ChariotRaceTest.Q_GALLERY_04_*`, `RaceEndToEndTest`)
+- Tests: `ChariotRaceTest.Q_GALLERY_04_escInPhase3CutsAfterTheWaitAndCopy`, `ChariotRaceTest.Q_GALLERY_04_escInPhases1And2CutsBeforeTheWaitAndSkipsTheRest`, `ChariotRaceTest.Q_GALLERY_04_medicsExactSevenTickCadence`, `ChariotRaceTest.Q_GALLERY_04_oneKeyAFrameAndTheRestIsFlushed`, `ChariotRaceTest.Q_GALLERY_04_onlyEscCuts`, `RaceEndToEndTest.italiaHoldGamesCrashMedicsEscCutAndFailReturn`
 - Status: decided
 
 ## Pending

@@ -279,7 +279,7 @@ VGA index dumps (`0/64,000` pixel diffs against their paired `*-vga.bin` through
 | `race-anyway` | raw shot `captures/slice16/screens/13-race-anyway-raw.png` (copied byte for byte, 320×200 RGBA `ct=6`, alpha 255); DS `slice16/panels/race-anyway.bin` | Prepare menu (`DS:88F8`, lit item 0) + `"Race Anyway?"` `yesNo(87BA)` + pointer `(155, 92)` (`proofs.py` checks 4,371-px box `(113,76)-(205,122)`; full `64,000/64,000` px) | DAC |
 | `race-frame` | CMAP-rendered `captures/slice16/screens/14-race-vga.png` (copied byte for byte, 320×200 RGB `ct=2`); paired `slice16/panels/race-vga.bin` + `race-{before,after}.bin` | Live race frame (`64,000/64,000` VGA indices) | DAC / VGA idx |
 | `race-cards` | raw shot `captures/slice17/screens/03-race-cards-raw.png` (copied byte for byte, 320×200 RGBA `ct=6`, alpha 255); DS `slice17/panels/race-cards.bin` | Opponent race cards (`64,000/64,000` px) | DAC |
-| `race-card-player` | raw shot `captures/slice17/screens/04-race-card-player-raw.png` (copied byte for byte, 320×200 RGBA `ct=6`, alpha 255); DS `slice17/panels/race-card-player.bin` | Player race card (captured before `messageBox(3E02)`, `64,000/64,000` px) | DAC |
+| `race-card-player` | raw shot `captures/slice17/screens/04-race-card-player-raw.png` (copied byte for byte, 320×200 RGBA `ct=6`, alpha 255); DS `slice17/panels/race-card-player.bin` | Player race card with its `"Click to continue"` box (`messageBox(3E02)`) on screen (`64,000/64,000` px) | DAC |
 | `race-gallery` | CMAP-rendered `captures/slice17/screens/05-gallery-vga.png` (copied byte for byte, 320×200 RGB `ct=2`); paired `slice17/panels/gallery-vga.bin` + `gallery.bin` | Gallery pawing frame (`bp=CB96`, `64,000/64,000` VGA indices) | DAC / VGA idx |
 | `race-wreck` | CMAP-rendered `captures/slice17/screens/10-race-wreck-vga.png` (copied byte for byte, 320×200 RGB `ct=2`); paired `slice17/panels/race-wreck-vga.bin` + `race-wreck{-before,}.bin` | Player wreck frame (`64,000/64,000` VGA indices) | DAC / VGA idx |
 | `race-medics` | CMAP-rendered `captures/slice17/screens/11-medics-vga.png` (copied byte for byte, 320×200 RGB `ct=2`); paired `slice17/panels/medics-vga.bin` + `medics.bin` | Medics seq 0 Phase 2 frame 0 (`bp=CB9E si=0 ptr=8B3A`, `35,200/35,200` view indices) | DAC / VGA idx |
@@ -296,18 +296,21 @@ VGA index dumps (`0/64,000` pixel diffs against their paired `*-vga.bin` through
 Excluded non-raw captures (NOT copied into `golden/`):
 - `captures/slice69/screens/01-key-phase1.png` and `captures/slice69/screens/02-mouse-phase1.png` are **320×240 stretched** (not raw 320×200 VGA frames) and are therefore excluded from `golden/`; `slice69`'s DS/RNG/frame-count state is verified in replay/unit tests instead.
 
-Uncaptured 4c screens (no raw 320×200 capture exists in the RE repo; verified via DS, text, and unit/end-to-end assertions until captured in Owner Captures `C-46..C-51`):
-- Prepare menu (`How Shall We Prepare?`, `DS:88F8`) unobstructed by `"Race Anyway?"`
-- Betting menu (`What Will You Bet?`, `DS:890A`) with `"Your Bet: N Talents\nOdds: K to 1"` & `017f:44E5(AABC)` available-talents box
-- Skulduggery menu (`What Skulduggery?`, `DS:891C`) and its Bribe / Physician / Gods / Once / Too-Poor message boxes
-- Exit confirmation (`"Are You Sure\nYou Don't Want To Race?"`, `DS:8814`) and Chariot unaffordable box (`"You don't have enough Talents"`, `DS:880A`)
-- Race result message boxes (`You Win The Race!`, `A Creditable Second`, `A Poor Showing`, `Utter, Ignominious Failure`, `You Failed To Finish`)
+Uncaptured 4c screens (no raw 320×200 capture exists in the RE repo, see Owner Captures `C-46..C-51`). Compared with 320×240
+shots scaled back to 320×200:
+- Prepare, betting (`Your Bet: N Talents`, available talents) and skulduggery menus, and the bribe, physician and "only once" boxes: 12 screens in `RacePrepParityTest.betAndSkulduggeryScreensMatchTheShots`
+- Race result boxes: `RaceReplayTest.liveRacesMatchTheRecordings`
+
+No picture at all, so DS-, text-, and unit-level only:
+- Skulduggery's gods, everyone-bribed and too-poor boxes, `"Are You Sure\nYou Don't Want To Race?"` (`DS:8814`), and the unaffordable chariot box (`DS:880A`)
 - Medics sequence 1 (`rand(2) == 0`, `DS:8B20`/`8B72`, 26 frames)
-- Raw 320×200 Victory Parade Phase 1 cut frames (`slice69/screens/01-key-phase1.png` and `02-mouse-phase1.png` are 320×240 stretched)
+- The victor standing in the last chariot in Victory Parade Phase 1 (`ov4:C09D..C0BD`): still off screen in `victory-parade-1` (`GalleryParadeTest.theVictorStandsInTheLastChariotOfTheVictoryOnly`)
 - `--args k` (no-mouse, `DS:00BA == 0`) race prep menus and boxes
 
-Provenance gap (owner captures C-46..C-51, not yet archived in the RE repo). Until they are, the assertions they unblock are DS-,
-text-, and unit-level only, and the tests say so:
+The Victory Parade Phase 1 cut frames (`slice69`) exist only at 320×240; their DS and RNG are checked, not their pixels.
+
+Provenance gap (owner captures C-46..C-51, not yet archived in the RE repo). Until they are, the assertions they unblock are
+DS-, text-, and unit-level or against scaled shots, as above:
 
 - C-46: Raw 320×200 RGBA shots + DS of unobstructed `How Shall We Prepare?` (`DS:88F8`), `What Will You Bet?` (`DS:890A`, with non-zero bet & `44E5(AABC)` available talents), and `What Skulduggery?` (`DS:891C`) + Bribe/Physician/Gods/Once boxes.
 - C-47: Raw 320×200 RGBA shots + DS of race result boxes (`ov4:CAC2`/`CBA0`: 1st, 2nd, 3rd, 4th, and `"You Failed To Finish"`).
