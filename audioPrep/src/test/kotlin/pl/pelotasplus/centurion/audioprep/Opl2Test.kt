@@ -32,6 +32,19 @@ class Opl2Test {
         assertTrue((1..1000).all { chip.next() == 0 })
     }
 
+    /** Nine voices in phase at full level: a sum out of range is the limit itself, not rounded. */
+    @Test
+    fun tooLoudIsTheLimit() {
+        val operators = listOf(0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 20, 21)
+        val writes = operators.flatMap { listOf(0x20 + it to 0x21, 0x40 + it to 0, 0x60 + it to 0xF0, 0x80 + it to 0x0F) } +
+            (0 until 9).flatMap { listOf(0xC0 + it to 1, 0xA0 + it to 0x44, 0xB0 + it to 0x32) }
+        val chip = Opl2()
+        for ((reg, value) in writes) chip.write(reg, value)
+        val samples = List(1000) { chip.next() }
+        assertEquals(32767, samples.max())
+        assertEquals(-32768, samples.min())
+    }
+
     @Test
     fun rhythmModeIsRefused() {
         assertFailsWith<IllegalStateException> { Opl2().write(0xBD, 0x20) }

@@ -42,6 +42,7 @@ fun samplesFor(ticks: Int): Int = (ticks * 16383L * 3579545L / (1193182L * 72L))
 /**
  * Plays [writes] (in tick order) on a fresh chip. At most one write goes in per sample: a stolen voice
  * is keyed off and on in the same tick, and the chip only sees that with a sample in between.
+ * Writes at or after tick [ticks], or still waiting at the end, are not played.
  */
 fun renderRaw(writes: List<OplWrite>, ticks: Int): ShortArray {
     val chip = Opl2()
@@ -68,7 +69,7 @@ class Opl2 {
 
     fun write(reg: Int, value: Int) {
         require(reg in 0..0xFF && value in 0..0xFF) { "not a register write: $reg, $value" }
-        // The timer register: ymfm handles it apart, so it does not refresh the operators.
+        // Timers and IRQ only: no effect on the sound.
         if (reg == REG_MODE) return
         check(reg != REG_RHYTHM || bits(value, 5, 1) == 0) { "rhythm mode is not supported" }
 
@@ -341,10 +342,11 @@ private fun attenuationToVolume(attenuation: Int): Int =
 
 /** The YM3014 converter takes a 10.3 floating point value; this drops the bits lost on the way. */
 private fun roundtripFp(value: Int): Int {
-    val clipped = value.coerceIn(-32768, 32767)
-    val magnitude = clipped xor (clipped shr 31)
+    if (value > 32767) return 32767
+    if (value < -32768) return -32768
+    val magnitude = value xor (value shr 31)
     val exponent = (7 - (magnitude shl 17).countLeadingZeroBits()).coerceAtLeast(1)
-    return clipped and ((1 shl (exponent - 1)) - 1).inv()
+    return value and ((1 shl (exponent - 1)) - 1).inv()
 }
 
 /** Register offset of each channel's first operator; the second one is 3 further. */
