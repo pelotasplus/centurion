@@ -12,7 +12,11 @@ import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.scene.ComposeScenePointer
 import androidx.compose.ui.unit.Density
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import pl.pelotasplus.centurion.input.InputContext
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -67,6 +71,36 @@ class LivePointerTest {
             } finally {
                 scene.close()
             }
+        }
+    }
+
+    /** No event comes between the press and the deadline, so only the timeout can make the click. The wait is real time. */
+    @Test
+    fun aFingerHeldStillWhileLiveIsARightClick() = runBlocking {
+        val s = TestSessions.session(TestSessions::keypadDs).also {
+            it.machine.context = InputContext.Arena
+            it.liveProvider = { true }
+        }
+        val scene = ImageComposeScene(320, 240, Density(1f), coroutineContext[ContinuationInterceptor]!!) {
+            Box(Modifier.fillMaxSize().gamePointer(s, CanvasPointer()))
+        }
+        try {
+            s.onFrame(0)
+            scene.render(0)
+            scene.sendPointerEvent(PointerEventType.Press, Offset(100f, 120f), timeMillis = 0, type = PointerType.Touch)
+            var now = 0L
+            var seen = 0
+            withTimeoutOrNull(5_000) {
+                while (seen == 0) {
+                    delay(10)
+                    now += 14
+                    s.onFrame(now)
+                    seen = s.machine.mouse.buttons
+                }
+            }
+            assertEquals(2, seen)
+        } finally {
+            scene.close()
         }
     }
 }

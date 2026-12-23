@@ -70,11 +70,8 @@ class GameSession(
      */
     private val spentKeys = HashSet<Int>()
 
-    /** [GameMachine.relativePointer]; a test may set its own. */
-    internal var relativePointerProvider: () -> Boolean = { machine.relativePointer }
-
     /** On the race track (Q-RACE-06): the mouse and touch steer by their moves. */
-    internal val relativePointer: Boolean get() = relativePointerProvider()
+    internal val relativePointer: Boolean get() = machine.relativePointer
 
     /** [GameMachine.live]; a test may set its own. */
     internal var liveProvider: () -> Boolean = { machine.live }

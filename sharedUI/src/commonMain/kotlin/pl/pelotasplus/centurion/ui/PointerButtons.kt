@@ -165,7 +165,7 @@ internal class CanvasPointer {
     /** The finger that steers. */
     private var finger: Long? = null
 
-    fun update(relative: Boolean, context: InputContext, e: CanvasEvent, live: Boolean = relative): List<GameAction> {
+    fun update(relative: Boolean, context: InputContext, e: CanvasEvent, live: Boolean): List<GameAction> {
         if (follow(relative, live) && e.kind != CanvasEvent.Kind.Press) buttons.adopt(e.buttons)
         if (e.width != width || e.height != height) {
             // The same place is another game pixel now.
@@ -185,7 +185,7 @@ internal class CanvasPointer {
     }
 
     /** [TouchPress.dueAt] has passed without an event. */
-    fun timeout(relative: Boolean, context: InputContext, due: Long, live: Boolean = relative): List<GameAction> {
+    fun timeout(relative: Boolean, context: InputContext, due: Long, live: Boolean): List<GameAction> {
         follow(relative, live)
         return if (relative) emptyList() else pollTouchTimeout(context, due, touch)
     }

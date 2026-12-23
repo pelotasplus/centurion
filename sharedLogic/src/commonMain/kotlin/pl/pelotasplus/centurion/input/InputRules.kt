@@ -7,8 +7,11 @@ data class InputRules(
     /** A finger on the picture presses at once, instead of a tap on release and a right click when held. */
     val touchDrags: Boolean = false,
     /**
-     * A release leaves the `DS:00A2` bits another key or button still holds. Without it a key's release clears them,
-     * and a touch button's clears them for a tick and presses the others again.
+     * A release leaves the `DS:00A2` bits held by touch buttons, and a button's release also those held by keys. If only
+     * some of its bits are held on, it clears them all for one tick and then presses those again: Short let go over Low
+     * gives 6, 0, 4 (Q-ARENA-06, Q-ARENA-07). Between two keys the original's handler clears them, held or not.
+     *
+     * Without it a key's release clears the shared bits, and a button's clears them for a tick and presses the others again.
      */
     val keepsSharedBits: Boolean = false,
     /** In landscape the touch buttons stand beside the picture. */

@@ -1175,6 +1175,10 @@ class OverlayStateTest {
     private fun button(b: Int, down: Boolean) = GameAction.PointerButton(b, down)
     private val race = InputContext.ChariotRace
 
+    /** The race turns `relative` and `live` on and off together. */
+    private fun CanvasPointer.update(relative: Boolean, context: InputContext, e: CanvasEvent) = update(relative, context, e, live = relative)
+    private fun CanvasPointer.timeout(relative: Boolean, context: InputContext, due: Long) = timeout(relative, context, due, live = relative)
+
     /** Host pixels are game pixels here: a 320x240 canvas shows the image 1:1 across and 1.2:1 down. */
     private fun mouse(
         x: Float, y: Float = 120f, down: Int = 0, kind: CanvasEvent.Kind = CanvasEvent.Kind.Other, w: Float = 320f,
@@ -1790,6 +1794,31 @@ class OverlayStateTest {
             low(false)
             r.ticks(2)
             assertEquals(0, r.held)
+        }
+    }
+
+    /** In the menus before the bout and the boxes after it: the map starts with nothing held. */
+    @Test
+    fun leavingTheArenaWhileNotLiveLetsGo() {
+        for (afterABout in listOf(false, true)) {
+            val r = ArenaSession(live = afterABout)
+            r.live = false
+            r.ticks(2)
+            assertEquals(afterABout, r.s.actionStarted)
+            r.key(Key.DirectionLeft, '\u0000', true)
+            r.direction(8, true)
+            for (b in 1..2) r.s.hostPointer(button(b, true))
+            r.ticks(4)
+            assertEquals(10 to 3, r.held to r.buttons)
+            r.s.machine.context = InputContext.StrategicMap
+            r.ticks(6)
+            assertEquals(0 to 0, r.held to r.buttons, "after a bout: $afterABout")
+            // The real releases come later and do nothing.
+            r.s.machine.keyboard.flush()
+            r.key(Key.DirectionLeft, '\u0000', false)
+            r.direction(8, false)
+            for (b in 1..2) r.s.hostPointer(button(b, false))
+            assertTrue(r.s.machine.inputIdle)
         }
     }
 
