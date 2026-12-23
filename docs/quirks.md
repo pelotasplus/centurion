@@ -1155,6 +1155,18 @@ This file is the source of truth for tests and debug behaviour.
 - Tests: `SongPathTest.Q_AUDIO_04_anEndedSongStaysSilent`
 - Status: decided
 
+### Q-AUDIO-05 Sound off mutes the song, it does not stop it
+- Subsystem: audio / Ctrl+S (`017f:0428`, `DS:3EE9`)
+- Proof: Ctrl+S flips `DS:3EE9` and cuts all notes, but the song runs on silently. In DOS a note held over the return stays silent until its next strike
+- Observed: the port plays a recording of the song, which has the held note in it
+- Test vector: mute 48,000 frames, unmute → the sample heard is the one at that position, not at the pause
+- Differs from DOS: a note held over the return is heard at once, so the sound returns a moment earlier. Off and on fade over 240 frames (5 ms) from the level reached
+- Decision: deterministic-default
+- Rationale: resume at once; the song keeps its place as in DOS
+- Owner discussion: 2026-12-23, Recommend value adopted
+- Tests: `TrackMixerTest.Q_AUDIO_05_mutedMusicRunsOn`
+- Status: decided
+
 ### Q-AUDIO-06 Sound is on at start; the fanfare holds up each land battle
 - Subsystem: audio / start (`ov1:B255`), land battle (`ov2:E052..E077`)
 - Proof: the AdLib detection sets `DS:3EEA` = `12` (`ov1:B0FB`), before the question. `ov1:B255` calls `5E86`: driver loaded → `3EE9` = `FF` (`5EA2`), `3EEC` = `FFFF` (`5EA7`). After the tactic menu `ov2:E052` compares `3EE9` with `FF`: if equal, it plays the first battle song and waits until timer 2 reaches `1B0` = 432 ticks (`E067..E071`), then plays the second; else the second at once. The wait reads no input and does not look at `3EE9` again
@@ -1164,6 +1176,18 @@ This file is the source of truth for tests and debug behaviour.
 - Rationale: original behaviour. The values are the same with and without music files, so music never changes the game; without them the wait is silent
 - Owner discussion: 2026-12-23, Recommend value adopted
 - Tests: `InitTest.Q_AUDIO_06_soundIsOnAfterTheQuestion`, `InitTest.ctrlSTurnsItOff`, `BattleEndToEndTest.Q_AUDIO_06_theFanfareComesFirst`, `BattleEndToEndTest.Q_AUDIO_06_noFanfareWithSoundOff`, `LandBattleFlowTest.fanfareWaits432TicksWhenSoundEnabled`, `LandBattleFlowTest.Q_AUDIO_06_inputDuringTheFanfareCountsAfterIt`, `LandBattleFlowTest.Q_AUDIO_06_theTacticMenuClickDoesNotCount`, `LandBattleFlowTest.Q_AUDIO_06_ctrlSDuringTheFanfareKeepsTheWait`, `FullDataTest.bootInitMatchesSlice67`, `BootStateTest.dsAndRngAtHandoff`
+- Status: decided
+
+### Q-AUDIO-07 A new song cuts the old one
+- Subsystem: audio / song start and stop (`017f:5D29`, `5D20`)
+- Proof: a new song or a stop resets the chip: the old song is cut in the middle of a note
+- Observed: a hard cut, no overlap
+- Test vector: `start` over a playing track: 240 frames of the old one fading, then frame 0 of the new one
+- Differs from DOS: the old song fades out over 5 ms and the new one starts after that, at its full level. Another start or stop during the fade does not lengthen it; the last one counts. Where nothing is heard (muted, paused, ended) the new song starts at once
+- Decision: deterministic-default
+- Rationale: a 5 ms fade, so that it does not click
+- Owner discussion: 2026-12-23, Recommend value adopted
+- Tests: `TrackMixerTest.Q_AUDIO_07_aNewSongCutsTheOldOneInFiveMilliseconds`, `TrackMixerTest.stopFadesOutToo`, `TrackMixerTest.aSecondChangeDuringTheFadeWins`
 - Status: decided
 
 ## Pending
