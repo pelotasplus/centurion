@@ -1,4 +1,6 @@
 [versions]
+# Of the desktop app: its package and About.
+centurion = "1.0.0"
 agp = "9.3.1"
 android-compileSdk = "37"
 android-minSdk = "24"

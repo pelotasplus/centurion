@@ -4,23 +4,22 @@ A Kotlin Multiplatform / Compose Multiplatform reimplementation of
 *Centurion: Defender of Rome* (1990). Desktop (JVM) is the primary target;
 Web (Wasm), Android and iOS are declared and follow later.
 
-## Game data
+## Run it
+
+There is no download yet: build the app once. You need this repo, Java 17 or
+newer and an internet connection; the first build fetches the rest.
+
+    ./gradlew :desktopApp:createDistributable
+
+On a Mac the app is then `desktopApp/build/compose/binaries/main/app/Centurion.app`.
+Copy it where you like and open it. The app itself needs no Java and nothing from this repo.
+
+1. At the first start the game asks for the folder of the original game. Choose
+   it; the game remembers it.
+2. For the music open Settings (F2) and press "Make the music".
 
 No original game data is included. Supply your own copy (GOG or an original
-release). The desktop app asks for its folder at the first start and remembers
-it; the files stay where they are and are only read.
-
-From this repo `game-data/` at its root works too, without asking. That
-directory is gitignored and must never be committed. `--data-dir DIR` uses
-another folder for one run.
-
-## Build
-
-    ./gradlew :desktopApp:run
-
-Options (`--args="..."`): `--data-dir DIR`, `--seed N` (BIOS ticks, pins the
-copy-protection question), `--no-mouse`, `--saves-dir DIR`, `--music-dir DIR`,
-`--settings-file FILE`. They hold for that run only and are never stored.
+release). The files stay where they are and are only read.
 
 F1 lists the keys, F2 opens the settings, and F11 or Ctrl+Cmd+F (on a Mac) turns
 full screen on and off.
@@ -32,6 +31,29 @@ screen in `settings.txt` beside the folder of its saves, also of the one given w
 On the desktop the whole game can be played: the map and its turns, negotiation,
 land battles, sea duels, the chariot race, the gladiator show, saving and
 loading. Web and Android still show a placeholder; iOS has no app yet.
+
+## Build
+
+    ./gradlew :desktopApp:run                  # run from the repo
+    ./gradlew :desktopApp:createDistributable  # the app
+    ./gradlew :desktopApp:packageDmg           # a disk image, in build/compose/binaries/main/dmg
+
+From the repo the game also looks for `game-data/` at its root and uses it without
+asking. That directory is gitignored and must never be committed.
+
+Options, for `run` as `--args="..."`, for the app after
+`Centurion.app/Contents/MacOS/Centurion`: `--data-dir DIR`, `--seed N` (BIOS ticks,
+pins the copy-protection question), `--no-mouse`, `--saves-dir DIR`,
+`--music-dir DIR`, `--settings-file FILE`. They hold for that run only and are never
+stored.
+
+The version is `centurion` in `gradle/libs.versions.toml`. A new or updated library
+must be added to `licenses/libraries.txt`; the build of the app and a test check that.
+
+Not tested: the packages for Windows (`packageMsi`) and Linux (`packageDeb`) are
+configured but were never built, as each must be built on its own system. Intel Macs
+were not tried. The app is not signed with a developer account, so a Mac blocks a
+copy that was downloaded until you allow it.
 
 ## Music
 

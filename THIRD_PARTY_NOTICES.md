@@ -6,7 +6,6 @@
 YM3812 (OPL2) part of [ymfm](https://github.com/aaronsgiles/ymfm), commit
 `7c14828549bcfc0fde5347aa32518eb25386d68b`.
 
-```
 BSD 3-Clause License
 
 Copyright (c) 2021, Aaron Giles
@@ -36,4 +35,8 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-```
+
+## Libraries in the desktop app
+
+The packaged app contains the libraries listed in `licenses/libraries.txt`. The texts of their licences are in the
+same folder, in the app under `Contents/app/resources` (on a Mac), and in the game under Settings, About.

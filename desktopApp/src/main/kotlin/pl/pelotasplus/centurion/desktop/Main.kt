@@ -94,6 +94,7 @@ private fun Game(
     val boot = remember { options.boot() }
     val music = remember { desktopMusic(musicDir).also { musicNotice(it.status)?.let(::println) } }
     val maker = remember { AudioPrepMusicMaker(musicDir, data.folder) }
+    val about = remember { aboutInfo(System.getProperty("centurion.version"), licenceDir()) }
     // Restart: same seed if pinned, else the clock again (Q-EXIT-01).
     CenturionApp(
         dir,
@@ -108,6 +109,7 @@ private fun Game(
         musicMaker = maker,
         settings = settings,
         onToggleFullScreen = onToggleFullScreen,
+        about = about,
     )
 }
 

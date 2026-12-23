@@ -1,0 +1,149 @@
+The libraries in the desktop app. Each line is the name of a file and its licence.
+The text of Apache-2.0 is in Apache-2.0.txt.
+
+Kotlin and its libraries, by JetBrains and contributors:
+annotations-23.0.0.jar: Apache-2.0
+atomicfu-jvm-0.28.0.jar: Apache-2.0
+kotlin-stdlib-2.4.10.jar: Apache-2.0
+kotlinx-coroutines-core-jvm-1.11.0.jar: Apache-2.0
+kotlinx-coroutines-swing-1.11.0.jar: Apache-2.0
+kotlinx-datetime-jvm-0.7.1.jar: Apache-2.0
+kotlinx-serialization-core-jvm-1.7.3.jar: Apache-2.0
+
+AndroidX, by The Android Open Source Project:
+annotation-jvm-1.9.1.jar: Apache-2.0
+collection-jvm-1.5.0.jar: Apache-2.0
+core-common-2.2.0.jar: Apache-2.0
+lifecycle-common-jvm-2.9.4.jar: Apache-2.0
+lifecycle-runtime-compose-desktop-2.9.4.jar: Apache-2.0
+lifecycle-runtime-desktop-2.9.4.jar: Apache-2.0
+lifecycle-viewmodel-desktop-2.9.4.jar: Apache-2.0
+lifecycle-viewmodel-savedstate-desktop-2.9.4.jar: Apache-2.0
+navigationevent-desktop-1.0.1.jar: Apache-2.0
+runtime-annotation-jvm-1.11.2.jar: Apache-2.0
+runtime-desktop-1.11.2.jar: Apache-2.0
+runtime-retain-desktop-1.11.2.jar: Apache-2.0
+runtime-saveable-desktop-1.11.2.jar: Apache-2.0
+savedstate-compose-desktop-1.4.0.jar: Apache-2.0
+savedstate-desktop-1.4.0.jar: Apache-2.0
+
+Compose Multiplatform, by JetBrains, from AndroidX:
+animation-core-desktop-1.11.1.jar: Apache-2.0
+animation-desktop-1.11.1.jar: Apache-2.0
+desktop-jvm-1.11.1.jar: Apache-2.0
+foundation-desktop-1.11.1.jar: Apache-2.0
+foundation-layout-desktop-1.11.1.jar: Apache-2.0
+lifecycle-runtime-compose-desktop-2.9.6.jar: Apache-2.0
+material-desktop-1.11.1.jar: Apache-2.0
+material-ripple-desktop-1.11.1.jar: Apache-2.0
+material3-desktop-1.9.0.jar: Apache-2.0
+runtime-desktop-1.11.1.jar: Apache-2.0
+runtime-saveable-desktop-1.11.1.jar: Apache-2.0
+savedstate-compose-desktop-1.3.6.jar: Apache-2.0
+ui-backhandler-desktop-1.11.1.jar: Apache-2.0
+ui-desktop-1.11.1.jar: Apache-2.0
+ui-geometry-desktop-1.11.1.jar: Apache-2.0
+ui-graphics-desktop-1.11.1.jar: Apache-2.0
+ui-text-desktop-1.11.1.jar: Apache-2.0
+ui-tooling-preview-desktop-1.11.1.jar: Apache-2.0
+ui-unit-desktop-1.11.1.jar: Apache-2.0
+ui-util-desktop-1.11.1.jar: Apache-2.0
+
+Skiko, by JetBrains. Its native library contains Skia and more, see Skia.txt. Only the one for your system is in the app:
+skiko-awt-0.144.6.jar: Apache-2.0
+skiko-awt-runtime-macos-arm64-0.144.6.jar: Apache-2.0
+skiko-awt-runtime-macos-x64-0.144.6.jar: Apache-2.0
+skiko-awt-runtime-windows-x64-0.144.6.jar: Apache-2.0
+skiko-awt-runtime-windows-arm64-0.144.6.jar: Apache-2.0
+skiko-awt-runtime-linux-x64-0.144.6.jar: Apache-2.0
+skiko-awt-runtime-linux-arm64-0.144.6.jar: Apache-2.0
+
+JetBrains Runtime API, by JetBrains:
+jbr-api-1.9.0.jar: Apache-2.0
+
+JSpecify, by The JSpecify Authors:
+jspecify-1.0.0.jar: Apache-2.0
+
+Java: the packaged app also contains a Java runtime, a part of OpenJDK. Its licences are in the folder "legal" of that runtime.
+
+NOTICES OF THESE LIBRARIES
+
+Kotlin Compiler
+Copyright 2010-2024 JetBrains s.r.o and respective authors and developers
+
+kotlinx.coroutines library.
+Copyright 2016-2025 JetBrains s.r.o and contributors
+
+kotlinx.serialization library.
+Copyright 2017-2019 JetBrains s.r.o and respective authors and developers
+
+kotlinx.atoimcfu library.
+Copyright 2017 JetBrains s.r.o and respective authors and developers
+
+Skiko
+This project contains code adapted from "The Android Open Source Project" licensed under the Apache License, Version 2.0 (the "License"):
+
+https://android.googlesource.com/platform/frameworks/base
+
+CODE OF OTHERS IN KOTLIN AND KOTLINX-DATETIME
+
+Kotlin, collections: derived from GWT, (C) 2007-08 Google Inc., Apache-2.0.
+Kotlin, unsigned numbers: derived from Guava's UnsignedLongs, (C) 2011 The Guava Authors, Apache-2.0.
+
+Kotlin, time, and kotlinx-datetime, date calculations: based on the ThreeTen backport project:
+
+Copyright (c) 2007-present, Stephen Colebourne & Michael Nascimento Santos.
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice,
+  this list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of JSR-310 nor the names of its contributors
+  may be used to endorse or promote products derived from this software
+  without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Kotlin, mathematics: derived from boost special math functions, Copyright Eric Ford & Hubert Holin 2001:
+
+Boost Software License - Version 1.0 - August 17th, 2003
+
+Permission is hereby granted, free of charge, to any person or organization
+obtaining a copy of the software and accompanying documentation covered by
+this license (the "Software") to use, reproduce, display, distribute,
+execute, and transmit the Software, and to prepare derivative works of the
+Software, and to permit third-parties to whom the Software is furnished to
+do so, all subject to the following:
+
+The copyright notices in the Software and this entire statement, including
+the above license grant, this restriction and the following disclaimer,
+must be included in all copies of the Software, in whole or in part, and
+all derivative works of the Software, unless such copies or derivative
+works are solely in the form of machine-executable object code generated by
+a source language processor.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
