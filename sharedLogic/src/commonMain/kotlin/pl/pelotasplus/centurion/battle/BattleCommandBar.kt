@@ -107,6 +107,7 @@ internal suspend fun GameScheduler.checkAndRunCommandBar(
     }
     if (triggered) {
         m.endHolds() // not in DOS: what is held must be pressed again (Q-INPUT-06)
+        ds.w8(HELD, 0) // the arrows' release comes only with the next tick
         m.gfx.finishBack()
         drawField(m.gfx, assets)
         drawMen(m.gfx, assets)

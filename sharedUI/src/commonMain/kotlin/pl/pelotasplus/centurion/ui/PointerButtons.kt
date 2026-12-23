@@ -176,6 +176,12 @@ internal class CanvasPointer {
         if (relative) return if (e.mouse) steer(e) else drag(e)
         val c = e.pointers.first()
         val at = CanvasMapping.toGame(c.x, c.y, e.width, e.height)
+        // Held since before a pause or beside another finger: no new press (Q-INPUT-06).
+        if (e.mouse) {
+            if (e.kind != CanvasEvent.Kind.Press) buttons.adopt(e.buttons)
+        } else if (touchUsesDirectDrag(context) && c.pressed && c.wasPressed) {
+            buttons.adopt(1)
+        }
         val edges = if (e.mouse) {
             buttons.update(e.buttons, inside = at != null)
         } else {

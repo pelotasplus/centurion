@@ -41,7 +41,8 @@ class BattleInputTest {
                 with(GameHooks()) { landBattle(m, 11, 0, 0xFF) }
             },
         )
-        val scene = ImageComposeScene(640, 480, Density(1f)) { Box(Modifier.fillMaxSize().gamePointer(s, CanvasPointer())) }
+        val canvas = CanvasPointer()
+        val scene = ImageComposeScene(640, 480, Density(1f)) { Box(Modifier.fillMaxSize().gamePointer(s, canvas)) }
         private var now = 0L
         private val m get() = s.machine
         private var barDepth = 0
@@ -58,6 +59,22 @@ class BattleInputTest {
                 buttons = HostButtons(isPrimaryPressed = down && mouse && !right, isSecondaryPressed = down && mouse && right),
             )
             scene.render(now * 1_000_000)
+        }
+
+        /** Fingers over Retreat, id -> down. */
+        fun fingers(e: PointerEventType, vararg down: Pair<Long, Boolean>, dx: Float = 0f) {
+            val image = CanvasMapping.destRect(640f, 480f)
+            val at = Offset(image.left + 266.5f / 320 * image.width + dx, image.top + 10.5f / 200 * image.height)
+            scene.sendPointerEvent(e, down.map { (id, d) -> ComposeScenePointer(PointerId(id), at, d, PointerType.Touch) }, timeMillis = now)
+            scene.render(now * 1_000_000)
+        }
+
+        /** A pause opened and closed, as `Shell` does it. */
+        fun pauseAndBack() {
+            s.setPaused(GameSession.Pause.HelpOpen, true)
+            canvas.clear()
+            ticks(3)
+            s.setPaused(GameSession.Pause.HelpOpen, false)
         }
 
         fun key(key: Key, ch: Char, down: Boolean) = s.hostKey((HostKeys.map(key, ch.code, down) as HostInput.Game).key)
@@ -133,6 +150,33 @@ class BattleInputTest {
     }
 
     @Test
+    fun Q_INPUT_06_aSecondFingerHeldSinceTheFanfareDoesNothingInTheBar() = battle {
+        fingers(PointerEventType.Press, 1L to true)
+        fingers(PointerEventType.Press, 1L to true, 2L to true)
+        toBar()
+        fingers(PointerEventType.Release, 1L to false, 2L to true)
+        fingers(PointerEventType.Move, 2L to true, dx = 3f)
+        assertBarWaits("the second finger moved")
+        fingers(PointerEventType.Release, 2L to false)
+        fingers(PointerEventType.Press, 3L to true)
+        assertRetreatBox("pressed anew")
+    }
+
+    @Test
+    fun Q_INPUT_06_aPauseDoesNotPressWhatIsHeldAgain() {
+        for ((label, mouse, right) in listOf(Triple("left button", true, false), Triple("right button", true, true), Triple("finger", false, false))) battle {
+            pointer(mouse, PointerEventType.Press, right)
+            toBar()
+            pauseAndBack()
+            pointer(mouse, PointerEventType.Move, right, dx = 3f)
+            assertBarWaits("$label moved after a pause")
+            pointer(mouse, PointerEventType.Release, right)
+            pointer(mouse, PointerEventType.Press, right)
+            assertRetreatBox("$label pressed anew")
+        }
+    }
+
+    @Test
     fun Q_INPUT_06_aTapInTheFanfareOpensTheBar() {
         for (mouse in listOf(true, false)) battle {
             pointer(mouse, PointerEventType.Press)
@@ -152,8 +196,8 @@ class BattleInputTest {
         left(true)
         space(true)
         val repeats = { left(true); space(true) }
-        toBar(repeats)
         val at = pointerAt()
+        toBar(repeats)
         assertBarWaits("held", repeats)
         assertEquals(at, pointerAt(), "the pointer stands")
         left(false)
