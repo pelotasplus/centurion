@@ -165,6 +165,70 @@ class PrepareTest {
     }
 
     @Test
+    fun aRefusalIsOneLine() = withTempDir { root ->
+        val dataDir = File(root, "data").apply { mkdirs() }
+        File(root, "checkout/.git").mkdirs()
+        File(root, "file").writeText("a file")
+        val before = root.contents()
+        fun refuses(why: String, out: String) {
+            val said = mutableListOf<String>()
+            val reason = assertNotNull(prepareChecked(syntheticGame(), dataDir, File(root, out), said::add))
+            assertTrue(why in reason && '\n' !in reason, "$why: $reason")
+            assertEquals(emptyList(), said)
+            assertEquals(before, root.contents())
+        }
+        refuses("git checkout", "checkout/music")
+        refuses("game data folder", "data/music")
+        refuses("not a folder", "file/music")
+        // `..` must not hide where the folder is.
+        refuses("git checkout", "data/../checkout/music")
+    }
+
+    @Test
+    fun aFailedWriteIsOneLine() = withTempDir { root ->
+        val out = File(root, "music")
+        val reason = prepareChecked(syntheticGame(), File(root, "data"), out) { throw IOException("disk full") }
+        assertEquals("The music could not be written, run this again: java.io.IOException: disk full", reason)
+        assertFalse(File(out, "music.txt").exists())
+    }
+
+    @Test
+    fun aCheckedRunPreparesTheWholeSet() = withTempDir { root ->
+        val out = File(root, "new/music")
+        val said = mutableListOf<String>()
+        assertNull(prepareChecked(syntheticGame(), File(root, "data"), out, said::add))
+        assertEquals(SONGS.size, said.size)
+        assertNotNull(MusicManifest.parse(File(out, "music.txt").readText()))
+    }
+
+    /** After any song, also the last one, when nothing is left to wait for. */
+    @Test
+    fun anInterruptPassesThrough() = withTempDir { root ->
+        for (last in listOf(1, 5, SONGS.size)) {
+            val out = File(root, "music$last")
+            var songs = 0
+            try {
+                assertFailsWith<InterruptedException>("after $last") {
+                    prepareChecked(syntheticGame(), File(root, "data"), out) {
+                        if (++songs == last) Thread.currentThread().interrupt()
+                    }
+                }
+            } finally {
+                Thread.interrupted() // not for the next test
+            }
+            assertEquals(SONGS.take(last).map { "${it.name}.wav" }.toSet(), out.list()?.toSet())
+        }
+    }
+
+    @Test
+    fun onlyFailedWritesBecomeAReason() = withTempDir { root ->
+        val dataDir = File(root, "data")
+        val out = File(root, "music")
+        assertFailsWith<InterruptedException> { prepareChecked(syntheticGame(), dataDir, out) { throw InterruptedException() } }
+        assertFailsWith<OutOfMemoryError> { prepareChecked(syntheticGame(), dataDir, out) { throw OutOfMemoryError() } }
+    }
+
+    @Test
     fun aDamagedSongLeavesTheOldSetAlone() = withTempDir { root ->
         File(root, "music.txt").writeText("old")
         val noEnd = SyntheticAdLib.song(listOf(0), 0x90, 60, 100, 9)

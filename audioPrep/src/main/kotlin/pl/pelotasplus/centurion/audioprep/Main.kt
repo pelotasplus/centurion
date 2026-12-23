@@ -26,37 +26,61 @@ fun main(args: Array<String>) {
 
 /** `--out DIR`, `--data-dir DIR` (default `./game-data`). Returns 0, 2 if nothing was touched, or 1 if writing failed. */
 fun run(args: Array<String>): Int =
-    run(args, File(System.getProperty("user.home").orEmpty()), ::println, System.err::println)
+    run(args, userHome(), ::println, System.err::println)
 
 internal fun run(args: Array<String>, home: File, report: (String) -> Unit, explain: (String) -> Unit): Int {
-    val out: File
-    val data: LoadResult.Ready
-    try {
+    val failure = try {
         val options = parseOptions(args)
         val dataDir = File(options[DATA_DIR] ?: "./game-data")
-        out = File(options[OUT] ?: throw Refused("$OUT DIR is required: the folder for the music")).canonicalFile
-        checkTarget(out, dataDir.canonicalFile, home.canonicalFile)
-        data = loadData(dataDir)
-        checkWritable(out)
+        val out = File(options[OUT] ?: throw Refused("$OUT DIR is required: the folder for the music"))
+        prepareChecked(dataDir, out, home, report) { loadData(dataDir) }
     } catch (e: Refused) {
-        explain(e.message.orEmpty())
-        return 2
-    } catch (e: IOException) {
-        explain("Cannot use these folders: ${e.message}")
-        return 2
+        Failure(2, e.message.orEmpty())
     }
-    return try {
-        prepare(data, out, report)
-        0
-    } catch (e: IOException) {
-        explain("The music could not be written, run this again: $e")
-        1
-    }
+    if (failure == null) return 0
+    explain(failure.reason)
+    return failure.exitCode
 }
 
 /**
+ * [prepare] with the checks of the command line: [out] must be a writable folder of its own, not in [dataDir]
+ * and not in a git checkout. Null: done, else the reason in one line. An [InterruptedException] passes through.
+ */
+fun prepareChecked(data: LoadResult.Ready, dataDir: File, out: File, report: (String) -> Unit): String? =
+    prepareChecked(dataDir, out, userHome(), report) { data }?.reason
+
+/** [exitCode] 2: nothing was touched; 1: writing failed. */
+private class Failure(val exitCode: Int, val reason: String)
+
+/** [load] comes after the look at the folders, so that a wrong folder is named first. */
+private fun prepareChecked(
+    dataDir: File, out: File, home: File, report: (String) -> Unit, load: () -> LoadResult.Ready,
+): Failure? {
+    val target: File
+    val data: LoadResult.Ready
+    try {
+        target = out.canonicalFile
+        checkTarget(target, dataDir.canonicalFile, home.canonicalFile)
+        data = load()
+        checkWritable(target)
+    } catch (e: Refused) {
+        return Failure(2, e.message.orEmpty())
+    } catch (e: IOException) {
+        return Failure(2, "Cannot use these folders: ${e.message}")
+    }
+    return try {
+        prepare(data, target, report)
+        null
+    } catch (e: IOException) {
+        Failure(1, "The music could not be written, run this again: $e")
+    }
+}
+
+private fun userHome() = File(System.getProperty("user.home").orEmpty())
+
+/**
  * Renders all songs into [out]. It replaces only its own files there. The manifest goes first and comes back
- * last, so a run that breaks off leaves none.
+ * last, so a run that breaks off leaves none. An interrupt breaks it off with an [InterruptedException].
  */
 fun prepare(data: LoadResult.Ready, out: File, report: (String) -> Unit) {
     val music = GameMusic(data)
@@ -76,6 +100,8 @@ fun prepare(data: LoadResult.Ready, out: File, report: (String) -> Unit) {
             val pcm = track.pcm
             replace(File(out, song.file), Wav.write(pcm.samples))
             report(describe(song, track))
+            // A song that is ready is handed over without a look at the interrupt.
+            if (Thread.interrupted()) throw InterruptedException()
             TrackInfo(song.id, song.file, pcm.samples.size, pcm.loopStart)
         }
         replace(File(out, MusicManifest.FILE), MusicManifest(tracks).format().toByteArray())

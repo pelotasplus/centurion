@@ -43,10 +43,16 @@ fun checkMusic(manifestText: String?, sizeOf: (String) -> Long?): Pair<MusicStat
  * it calls no output. Not thread-safe: all calls come from the game's thread. It only listens to the game and
  * never changes it.
  */
-class MusicPlayer(val status: MusicStatus, manifest: MusicManifest?, output: MusicOutput?) : MusicSink {
-    private val tracks = manifest?.tracks.orEmpty().associateBy { it.song }
+class MusicPlayer(status: MusicStatus, manifest: MusicManifest?, output: MusicOutput?) : MusicSink {
+    var status = status
+        private set
+    private var tracks = manifest.bySong()
     private var output = output.takeIf { status == MusicStatus.Ready }
     private var gain = 1f
+    private var closed = false
+
+    /** The song the game asked for last, also while there is no music; null after a stop. */
+    private var wantedSong: Int? = null
 
     var paused = false
         set(value) {
@@ -70,11 +76,13 @@ class MusicPlayer(val status: MusicStatus, manifest: MusicManifest?, output: Mus
 
     /** A song that is not in the manifest is silence. */
     override fun play(song: Int) {
-        val track = tracks[song] ?: return stop()
-        output?.start(track)
+        wantedSong = song
+        val track = tracks[song]
+        if (track != null) output?.start(track) else output?.stop()
     }
 
     override fun stop() {
+        wantedSong = null
         output?.stop()
     }
 
@@ -85,7 +93,24 @@ class MusicPlayer(val status: MusicStatus, manifest: MusicManifest?, output: Mus
         muted = false
     }
 
+    /**
+     * Goes on with new music: closes the old output and starts the song the game wants on [output], from its
+     * beginning, also one that plays once and has ended. After [close] it only closes [output].
+     */
+    fun reload(manifest: MusicManifest, output: MusicOutput) {
+        if (closed) return output.close()
+        this.output?.close()
+        this.output = output
+        status = MusicStatus.Ready
+        tracks = manifest.bySong()
+        // The song last: nothing may sound before the gain and the pause hold.
+        if (gain != 1f) output.setGain(gain)
+        if (paused) output.setPaused(true)
+        tracks[wantedSong]?.let(output::start)
+    }
+
     fun close() {
+        closed = true
         output?.close()
         output = null
     }
@@ -97,6 +122,8 @@ class MusicPlayer(val status: MusicStatus, manifest: MusicManifest?, output: Mus
         gain = wanted
         output?.setGain(wanted)
     }
+
+    private fun MusicManifest?.bySong() = this?.tracks.orEmpty().associateBy { it.song }
 
     companion object {
         fun silent() = MusicPlayer(MusicStatus.Unsupported, null, null)

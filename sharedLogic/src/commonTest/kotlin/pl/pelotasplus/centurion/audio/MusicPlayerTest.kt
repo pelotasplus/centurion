@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class MusicPlayerTest {
     private class RecordingOutput : MusicOutput {
@@ -132,6 +133,100 @@ class MusicPlayerTest {
         player.play(17)
         player.play(-1)
         assertEquals(listOf("stop", "stop"), output.take())
+    }
+
+    @Test
+    fun reloadPlaysTheSongTheGameWants() {
+        val silent = MusicPlayer(MusicStatus.Missing, null, null)
+        silent.play(1)
+        silent.play(2)
+        silent.play(2)
+        silent.reload(manifest, output)
+        assertEquals(MusicStatus.Ready, silent.status)
+        assertEquals(listOf("start CN3A.wav"), output.take())
+        silent.play(3)
+        silent.stop()
+        assertEquals(listOf("start ${SONGS[3].name}.wav", "stop"), output.take())
+    }
+
+    /** The player does not know that a song has ended: one that plays once begins again. */
+    @Test
+    fun reloadStartsASongThatPlaysOnceAgain() {
+        player.play(1)
+        val next = RecordingOutput()
+        player.reload(manifest, next)
+        assertEquals(listOf("start CN2.wav"), next.take())
+    }
+
+    @Test
+    fun reloadAfterAStopIsSilent() {
+        val endings = listOf<MusicPlayer.() -> Unit>({ stop() }, { reset() }, { play(17) }, { })
+        for (end in endings) for (status in listOf(MusicStatus.Ready, MusicStatus.Missing)) {
+            val player = MusicPlayer(status, manifest, RecordingOutput())
+            if (end !== endings.last()) player.play(1)
+            player.end()
+            player.reload(manifest, output)
+            assertEquals(emptyList(), output.take())
+        }
+    }
+
+    /** The song comes last, so that nothing sounds before the pause and the gain hold. */
+    @Test
+    fun reloadKeepsVolumeMuteAndPause() {
+        for (status in listOf(MusicStatus.Ready, MusicStatus.Missing)) {
+            val player = MusicPlayer(status, manifest, RecordingOutput())
+            player.volume = 50
+            player.play(1)
+            player.reload(manifest, output)
+            assertEquals(listOf("gain 2500", "start CN2.wav"), output.take())
+
+            player.muted = true
+            player.paused = true
+            val next = RecordingOutput()
+            player.reload(manifest, next)
+            assertEquals(listOf("gain 0", "paused true", "start CN2.wav"), next.take())
+            assertTrue(player.muted && player.paused)
+            assertEquals(50, player.volume)
+            player.paused = false
+            player.muted = false
+            assertEquals(listOf("paused false", "gain 2500"), next.take())
+            output.take()
+        }
+    }
+
+    @Test
+    fun reloadClosesTheOldOutput() {
+        val second = RecordingOutput()
+        val third = RecordingOutput()
+        player.reload(manifest, second) // the first one has played nothing
+        assertEquals(listOf("close"), output.take())
+        player.play(1)
+        player.reload(manifest, third)
+        assertEquals(listOf("start CN2.wav", "close"), second.take())
+        player.play(2)
+        player.close()
+        assertEquals(listOf("start CN2.wav", "start CN3A.wav", "close"), third.take())
+        assertEquals(emptyList(), output.take() + second.take())
+    }
+
+    @Test
+    fun reloadTakesTheNewManifest() {
+        player.play(1)
+        val renamed = MusicManifest(manifest.tracks.map { it.copy(file = "new-${it.file}") })
+        val next = RecordingOutput()
+        player.reload(renamed, next)
+        assertEquals(listOf("start new-CN2.wav"), next.take())
+    }
+
+    @Test
+    fun aClosedPlayerOnlyClosesWhatItIsGiven() {
+        val closed = MusicPlayer(MusicStatus.Missing, null, null)
+        closed.play(1)
+        closed.close()
+        closed.reload(manifest, output)
+        useAll(closed)
+        assertEquals(listOf("close"), output.take())
+        assertEquals(MusicStatus.Missing, closed.status)
     }
 
     private fun useAll(player: MusicPlayer) {
