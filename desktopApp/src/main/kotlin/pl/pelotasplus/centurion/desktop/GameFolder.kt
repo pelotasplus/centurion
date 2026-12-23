@@ -44,13 +44,21 @@ fun checkChosen(folder: File, validate: (DataSource) -> LoadResult = { GameDataL
         .firstOrNull { it.load is LoadResult.Ready } ?: own
 }
 
-private fun checked(folder: File, validate: (DataSource) -> LoadResult) = FoundData(folder, validate(LocalDataDirectory(folder)))
+private fun checked(folder: File, validate: (DataSource) -> LoadResult) = FoundData(folder, validate(ListedOnce(LocalDataDirectory(folder))))
+
+/** [LocalDataDirectory] lists again for each file that is not there: slow in a large folder. */
+private class ListedOnce(private val dir: LocalDataDirectory) : DataSource {
+    private val names by lazy { dir.list() }
+    override fun list(): List<String> = names
+    override fun read(name: String): ByteArray? = if (name in names) dir.read(name) else null
+}
 
 /** Why the game cannot start with [found]. */
 fun setupReason(found: FoundData?): SetupReason {
     if (found == null) return SetupReason.FirstStart
     val path = found.folder.path
     if (!found.folder.isDirectory) return SetupReason.Gone(path)
+    if (found.folder.listFiles() == null) return SetupReason.Unreadable(path)
     val load = found.load as? LoadResult.Invalid
     return SetupReason.Unusable(path, load?.missing.orEmpty(), load?.wrong.orEmpty())
 }
@@ -117,13 +125,13 @@ suspend fun pickFolder(owner: Frame): File? = withContext(Dispatchers.Main) { //
 
 private fun macFolder(owner: Frame): File? {
     val before = System.setProperty(MAC_FOLDERS, "true")
-    val dialog = FileDialog(owner, TITLE, FileDialog.LOAD)
     try {
+        val dialog = FileDialog(owner, TITLE, FileDialog.LOAD)
         dialog.isVisible = true
+        dialog.dispose()
         return dialog.file?.let { File(dialog.directory, it) }
     } finally {
         if (before == null) System.clearProperty(MAC_FOLDERS) else System.setProperty(MAC_FOLDERS, before)
-        dialog.dispose()
     }
 }
 

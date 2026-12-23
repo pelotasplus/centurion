@@ -1,14 +1,9 @@
 package pl.pelotasplus.centurion.desktop
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -21,6 +16,7 @@ import pl.pelotasplus.centurion.state.SaveStorage
 import pl.pelotasplus.centurion.ui.CenturionApp
 import pl.pelotasplus.centurion.ui.FileSaveStorage
 import pl.pelotasplus.centurion.ui.FileSettingsStore
+import pl.pelotasplus.centurion.ui.SearchScreen
 import pl.pelotasplus.centurion.ui.SettingsStore
 import pl.pelotasplus.centurion.ui.SetupScreen
 import pl.pelotasplus.centurion.ui.desktopMusic
@@ -63,7 +59,7 @@ fun main(args: Array<String>) {
                     remembers = settings.writable,
                 )
             } else {
-                Box(Modifier.fillMaxSize().background(Color.Black)) // as the game's own, for the moment of the search
+                SearchScreen()
             }
         }
     }

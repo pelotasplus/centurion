@@ -88,7 +88,7 @@ class SetupScreenTest {
         val title = "These files are from another version"
         val only = texts(SetupReason.Unusable(folder, emptyList(), listOf("CENT.DAT")))
         assertEquals(listOf(title, "• CENT.DAT"), only.dropWhile { it != title }.take(2))
-        assertTrue(only.any { folder in it }, "the folder is named")
+        assertContains(only, "This folder cannot be used: $folder")
         assertFalse(only.any { "not complete" in it || it == "Missing files" })
 
         val both = texts(SetupReason.Unusable(folder, required - "CENT.DAT", listOf("CENT.DAT")))
@@ -97,7 +97,27 @@ class SetupScreenTest {
 
     @Test
     fun aFolderThatIsGoneIsNamed() {
-        assertContains(texts(SetupReason.Gone(folder)), "The game folder is not there any more: $folder")
+        assertContains(texts(SetupReason.Gone(folder)), "The game folder is not there: $folder")
+    }
+
+    @Test
+    fun aFolderThatMayNotBeReadIsNamed() {
+        assertContains(texts(SetupReason.Unreadable(folder)), "This folder cannot be read: $folder")
+    }
+
+    /** At once it would flash at every start. */
+    @Test
+    fun aLongSearchIsAnnounced() {
+        val scene = ImageComposeScene(480, 320) { SearchScreen() }
+        try {
+            scene.render(0)
+            assertEquals(emptyList(), scene.texts())
+            Thread.sleep(700)
+            scene.render(700_000_000)
+            assertEquals(listOf("Looking for the game files…"), scene.texts())
+        } finally {
+            scene.close()
+        }
     }
 
     @Test

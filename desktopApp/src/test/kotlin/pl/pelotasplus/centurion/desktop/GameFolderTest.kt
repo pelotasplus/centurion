@@ -130,6 +130,33 @@ class GameFolderTest {
     }
 
     @Test
+    fun aFolderThatMayNotBeReadIsSaidSo() {
+        val closed = game("closed")
+        if (!closed.setReadable(false) || closed.canRead()) return // Windows, root
+        try {
+            assertEquals(SetupReason.Unreadable(closed.path), setupReason(checkChosen(closed)))
+        } finally {
+            closed.setReadable(true)
+        }
+    }
+
+    /** A chosen folder may be a large one: the home folder, say. */
+    @Test
+    fun missingFilesAreNotLookedForOneByOne() {
+        val parent = folder("parent")
+        checkChosen(parent) { source ->
+            assertNull(source.read("GAME"))
+            File(parent, "GAME").writeText("")
+            assertNull(source.read("GAME"), "the folder is listed once")
+            LoadResult.Invalid(listOf("GAME"), emptyList(), "")
+        }
+        checkChosen(parent) { source ->
+            assertNotNull(source.read(source.list().single()))
+            LoadResult.Ready(emptyMap())
+        }
+    }
+
+    @Test
     fun nothingAnywhereIsAFirstStart() = runBlocking<Unit> {
         assertNull(find())
         assertEquals(SetupReason.FirstStart, setupReason(null))
