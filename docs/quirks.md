@@ -989,7 +989,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: original gameplay, proven live and kept in saves
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: `ArenaBuyTest.Q_ARENA_01_escapeLeavesTheManTaken`
+- Tests: `ArenaBuyTest.Q_ARENA_01_escapeLeavesTheManTaken`, `ArenaInputTest.Q_ARENA_01_cancelLeavesTheTrainingMenuFree`
 - Status: decided
 
 ### Q-ARENA-02 Cats are not saved and have no visible generation

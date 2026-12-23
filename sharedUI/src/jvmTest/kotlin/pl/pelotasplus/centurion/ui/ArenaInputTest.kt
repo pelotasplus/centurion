@@ -257,8 +257,8 @@ class ArenaInputTest {
     // ------------------------------------------------------------------ the touch buttons
 
     /** The show in a window of [w]x[h] dp, with the touch buttons on. */
-    private class Ui(ready: LoadResult.Ready, val w: Int, val h: Int, density: Float) : Host(ready) {
-        private val scene = SessionScene(s, w, h, density) { now }
+    private class Ui(ready: LoadResult.Ready, val w: Int, val h: Int, density: Float, fontScale: Float) : Host(ready) {
+        private val scene = SessionScene(s, w, h, density, fontScale) { now }
 
         override fun ticks(n: Int) { super.ticks(n); scene.render() }
 
@@ -268,6 +268,8 @@ class ArenaInputTest {
         fun button(label: String) = scene.button(label)
         fun touchButtons() = scene.touchButtons()
         fun itemRect(d: MenuDesc, i: Int) = scene.itemRect(d, i)
+        fun itemHitRect(d: MenuDesc, i: Int) = scene.itemHitRect(d, i)
+        fun trainingMenu() = MenuDesc(s.machine.ds, 0x7CB0).also { assertEquals(4, it.count) }
         fun save(file: File) = scene.save(file)
         fun close() = scene.scene.close()
 
@@ -276,6 +278,9 @@ class ArenaInputTest {
 
         /** Press and release in one frame, the shortest there is. */
         fun tap(at: Offset) { finger(9, at); finger(9, null); ticks(4) }
+
+        /** Picks a card at its top left, by finger. */
+        fun pick(slot: Int) = tap(at(106 * (slot % 3) + 17, 100 * (slot / 3) + 12))
 
         /** To the first pass of a bout against the man of level 0. */
         fun toBout(training: Char = '4') {
@@ -296,8 +301,8 @@ class ArenaInputTest {
     private val fighting = mapOf(ADVANCE to 2, BACK to 1, LONG to 0x0A, SHORT_BUTTON to 6, HIGH_BUTTON to 8, LOW_BUTTON to 4)
     private val phoneSizes = listOf(360 to 640, 640 to 360, 800 to 360)
 
-    private fun ui(w: Int = 360, h: Int = 640, density: Float = 1f, test: Ui.() -> Unit) {
-        val ui = Ui(readyOrSkip() ?: return, w, h, density)
+    private fun ui(w: Int = 360, h: Int = 640, density: Float = 1f, fontScale: Float = 1f, test: Ui.() -> Unit) {
+        val ui = Ui(readyOrSkip() ?: return, w, h, density, fontScale)
         try { ui.test() } finally { ui.close() }
     }
 
@@ -478,14 +483,11 @@ class ArenaInputTest {
             }
             fun assertTrainingFree(label: String) {
                 assertOnlyCancel(label)
-                val menu = MenuDesc(s.machine.ds, 0x7CB0)
-                assertEquals(4, menu.count)
+                val menu = trainingMenu()
                 for (i in 0 until menu.count) for ((name, rect) in buttonRects()) {
                     assertFalse(itemRect(menu, i).overlaps(rect), "${w}x$h: $label: $name $rect over '${menu.label(i)}'")
                 }
             }
-            /** The top left of the card, by finger. */
-            fun pick(slot: Int) = tap(at(106 * (slot % 3) + 17, 100 * (slot / 3) + 12))
             ticks(2)
             assertOnlyCancel("title")
             tap(button(CANCEL))
@@ -513,6 +515,43 @@ class ArenaInputTest {
             assertTrue(s.live)
             assertEquals(fighting.keys + CANCEL, touchButtons(), "${w}x$h: bout")
             if (w > h) assertEquals(place, cancel(), "${w}x$h: Cancel does not move")
+        }
+    }
+
+    /**
+     * Also where the columns do not fit and Cancel is in a row over the picture: it covers no item of the training menu
+     * (Q-ARENA-01), and a tap on the middle of a message box closes it.
+     */
+    @Test
+    fun Q_ARENA_01_cancelLeavesTheTrainingMenuFree() {
+        for ((w, h) in phoneSizes + (568 to 320)) for (fontScale in listOf(1f, 1.3f, 1.5f, 2f)) ui(w, h, fontScale = fontScale) {
+            val label = "${w}x$h font x$fontScale"
+            val middle = at(0x9F, 0x63)
+            fun treasury() = GameState(s.machine.ds).treasury
+            fun assertCancelOffTheMenu(of: String) {
+                val menu = trainingMenu()
+                val cancel = buttonRects().getValue(CANCEL)
+                for (i in 0 until menu.count) for (rect in listOf(itemRect(menu, i), itemHitRect(menu, i))) {
+                    assertFalse(rect.overlaps(cancel), "$label: $of training: Cancel $cancel over '${menu.label(i)}' $rect")
+                }
+            }
+            /** Low in the middle of the item's text. */
+            fun tapItem(i: Int) = itemRect(trainingMenu(), i).let { tap(Offset(it.center.x, it.bottom - 2)) }
+            ticks(2)
+            tap(middle) // title
+            tap(middle) // the box over the cards
+            pick(0)
+            assertCancelOffTheMenu("the player's")
+            tapItem(3)
+            assertEquals(160, treasury(), "$label: trained as a master")
+            tap(middle)
+            pick(4)
+            assertCancelOffTheMenu("the opponent's")
+            tapItem(0)
+            assertEquals(150, treasury(), "$label: the opponent is bought")
+            assertEquals(3 to false, depth to s.live, "$label: versus")
+            tap(middle)
+            assertTrue(s.live, "$label: the bout")
         }
     }
 
@@ -556,6 +595,13 @@ class ArenaInputTest {
                 tap(at(10, 100))
                 assertVoting("vote")
             }
+        }
+        for ((w, h, fontScale) in listOf(Triple(568, 320, 1f), Triple(640, 360, 1.3f))) ui(w, h, density = 2f, fontScale) {
+            ticks(2)
+            type('x')
+            type('x')
+            pick(0)
+            save(File(dir, "task-9b-training-${w}x$h${if (fontScale == 1f) "" else "-font$fontScale"}-after.png"))
         }
     }
 

@@ -261,9 +261,9 @@ internal fun BoxScope.ShellChrome(
             shellBar()
         }
     } else {
-        // Help/Debug/Settings stay at BottomEnd. Touch controls (+ text entry) sit directly above that row, centred or
-        // in the bars beside the picture, while open panels sit at BottomEnd above the same row and draw on top of the
-        // touch controls.
+        // Help/Debug/Settings stay at BottomEnd. Touch controls (+ text entry) sit directly above that row, centred (the
+        // arena's on the left until the bout) or in the bars beside the picture, while open panels sit at BottomEnd above
+        // the same row and draw on top of the touch controls.
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val windowWidth = maxWidth
             val windowHeight = maxHeight
@@ -283,8 +283,10 @@ internal fun BoxScope.ShellChrome(
                             columns.right, columns, context, post, onTypeAnswer, touchPress, Modifier.align(Alignment.BottomEnd),
                         )
                     }
+                    // Centred, the arena's Cancel would cover the training menu, where a tap on it loses the man (Q-ARENA-01).
+                    val rowsAt = if (context == InputContext.Arena && !actionStarted) Alignment.BottomStart else Alignment.BottomCenter
                     Column(
-                        Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp),
+                        Modifier.align(rowsAt).padding(horizontal = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {

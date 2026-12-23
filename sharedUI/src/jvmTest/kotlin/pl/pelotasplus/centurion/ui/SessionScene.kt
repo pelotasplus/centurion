@@ -28,9 +28,11 @@ import kotlin.test.assertNotNull
 
 /** The app's canvas and touch buttons over [s], in a window of [w]x[h] dp. [now]: the time of the last frame, in ms. */
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
-internal class SessionScene(private val s: GameSession, val w: Int, val h: Int, private val density: Float, private val now: () -> Long) {
+internal class SessionScene(
+    private val s: GameSession, val w: Int, val h: Int, private val density: Float, fontScale: Float = 1f, private val now: () -> Long,
+) {
     val pointer = CanvasPointer()
-    val scene = ImageComposeScene((w * density).toInt(), (h * density).toInt(), Density(density)) {
+    val scene = ImageComposeScene((w * density).toInt(), (h * density).toInt(), Density(density, fontScale)) {
         val frame = s.frameVersion
         MaterialTheme {
             Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -94,6 +96,10 @@ internal class SessionScene(private val s: GameSession, val w: Int, val h: Int, 
         val right = left + 0x0B + TextLayout.measure(s.machine.gfx.font(), d.label(i))
         return gameRect(left, d.y1 + d.boxY1(i), right, d.y1 + d.boxY2(i) + 1)
     }
+
+    /** What takes the click for item [i] (`017f:552B`, both ends included). */
+    fun itemHitRect(d: MenuDesc, i: Int): Rect =
+        gameRect(d.x1 + d.boxX1(i), d.y1 + d.boxY1(i), minOf(d.x1 + d.boxX2(i), d.x2) + 1, minOf(d.y1 + d.boxY2(i), d.y2) + 1)
 
     fun save(file: File) {
         val png = assertNotNull(scene.render(1_000_000_000_000).encodeToData(EncodedImageFormat.PNG))

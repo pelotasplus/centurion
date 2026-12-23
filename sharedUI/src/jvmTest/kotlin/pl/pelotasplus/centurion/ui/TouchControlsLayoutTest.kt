@@ -580,8 +580,8 @@ class TouchControlsLayoutTest {
                         rect
                     }
                     val touchGroupRect = unionRect(touchRects)
-                    // The arena's Cancel is in the left column already.
-                    if (inputContext != InputContext.Arena || widthDp to heightDp !in columnSizes) {
+                    // The arena's Cancel stands on the left until the bout, off the training menu.
+                    if (inputContext != InputContext.Arena) {
                         assertHorizontallyCentered("$inputContext touch buttons", touchGroupRect, widthPx, density = 1f, ctx)
                     }
 
