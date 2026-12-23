@@ -28,7 +28,7 @@ internal fun moveAtomically(
     }
 }
 
-/** Writes [bytes] beside [target], then moves them over it, [beforeMove] in between. If it throws, only [target] is there. */
+/** Writes [bytes] beside [target], then moves them over it, [beforeMove] in between. If it throws, nothing of the new file is left. */
 internal fun writeAtomically(
     target: File,
     bytes: ByteArray,

@@ -214,6 +214,23 @@ class FileSettingsStoreTest {
     }
 
     @Test
+    fun aFolderThatMayNotBeWrittenIsSaidSo() {
+        given(Settings(volume = 70).format())
+        val folder = file.parentFile
+        if ("posix" !in folder.toPath().fileSystem.supportedFileAttributeViews()) return
+        val rights = Files.getPosixFilePermissions(folder.toPath())
+        Files.setPosixFilePermissions(folder.toPath(), setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_EXECUTE))
+        try {
+            if (folder.canWrite()) return // root
+            val said = mutableListOf<String>()
+            FileSettingsStore(file, say = said::add).update { it.copy(volume = 20) }
+            assertEquals(listOf("Settings cannot be saved in $folder: AccessDeniedException"), said)
+        } finally {
+            Files.setPosixFilePermissions(folder.toPath(), rights)
+        }
+    }
+
+    @Test
     fun anImpossiblePathDoesNotStopTheGame() {
         for (path in listOf(File("/"), File(root, "a\u0000b"))) {
             val said = mutableListOf<String>()

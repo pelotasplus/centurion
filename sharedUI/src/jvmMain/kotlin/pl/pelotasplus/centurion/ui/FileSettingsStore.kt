@@ -4,6 +4,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.file.FileSystemException
 
 /** The settings in [file], read once and written at every change. A damaged file is renamed to `.bad` by the first write. */
 class FileSettingsStore internal constructor(
@@ -58,7 +59,7 @@ class FileSettingsStore internal constructor(
     private fun unreadable(e: Exception) {
         readOnly = true
         problem = "Settings are not saved: the file cannot be read"
-        say("$problem: ${e.message}")
+        say("$problem: ${reason(e)}")
     }
 
     override fun update(change: (Settings) -> Settings) {
@@ -72,9 +73,13 @@ class FileSettingsStore internal constructor(
         } catch (e: Exception) { // also a path that cannot be: the game goes on
             val before = problem
             problem = "Settings cannot be saved in ${file.parent ?: file}"
-            if (problem != before) say("$problem: ${e.message ?: e}")
+            if (problem != before) say("$problem: ${reason(e)}")
         }
     }
+
+    /** The message of a [FileSystemException] may be only the path. */
+    private fun reason(e: Exception): String =
+        (if (e is FileSystemException) e.reason else e.message) ?: e::class.java.simpleName
 
     private fun write() {
         val folder = file.parentFile ?: throw IOException("not a file")
