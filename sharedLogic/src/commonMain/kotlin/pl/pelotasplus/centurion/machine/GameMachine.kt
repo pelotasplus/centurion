@@ -28,7 +28,7 @@ import pl.pelotasplus.centurion.timing.GameScheduler
 class GameMachine(
     val ds: DsImage,
     val assets: BootAssets,
-    val music: MusicSink = MusicSink.None,
+    private val music: MusicSink = MusicSink.None,
     val strategic: StrategicAssets = StrategicAssets.Missing,
     val saves: SaveStorage = MemorySaveStorage(),
 ) {

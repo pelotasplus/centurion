@@ -54,7 +54,8 @@ private suspend fun GameScheduler.play(m: GameMachine, sim: RaceSim) {
     ds.w8(RACE_LEAD, 0xFF)
     sim.dustInit()
     val assets = RaceAssets.load(m)
-    // Backing out: no race this turn yet, the map's song plays on, and the prep has freed the gallery (D099).
+    // Backing out: no race this turn yet, and the prep has freed the gallery (D099). It stays silent: entering Italia
+    // stopped the map's song (`0866`).
     val track = racePrep(m, assets, assets.gallery) { RaceRenderer.drawStaticRaceScreen(m.gfx, assets) } ?: return
 
     ds.w16(LAST_RACE, GameState(ds).turn)

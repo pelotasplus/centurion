@@ -107,16 +107,28 @@ class MapGoldenTest {
         r1.checkRect("date-274bc", 277, 2, 317, 18)
     }
 
-    /** docs/quirks.md Q-MAP-03: `494A` ends with `5D29(1)` (chani L4040) on every call. */
+    /** docs/quirks.md Q-MAP-03: `494A` ends with `5D29(1)` (`4A13..4A16`), which does nothing while song 1 is current. */
     @Test
-    fun Q_MAP_03_songPerRedraw() {
-        var first: List<Int>? = null
+    fun Q_MAP_03_redrawsDoNotRestartTheSong() {
         val r = mapHandoff { run ->
-            first = run.songs.toList()
             redrawMap(run.m, 0xFF)
             redrawMap(run.m, 0)
         } ?: return
-        assertEquals(listOf(1), first)
-        assertEquals(listOf(1, 1, 1), r.songs)
+        assertEquals(listOf(1), r.events)
+    }
+
+    /** docs/quirks.md Q-MAP-03: opening a province stops the song (`0866`), so the redraw on leaving starts it again. */
+    @Test
+    fun Q_MAP_03_aProvincePanelRestartsTheSong() {
+        val r = mapLoop { run ->
+            run.loadSave("0.CSV")
+            redrawMap(run.m, 0xFF)
+        } ?: return
+        val m = r.m
+        val (x, y) = anchor(m.ds, 11)
+        m.click(x, y)
+        assertEquals(listOf(1, STOP), r.events, "the panel is open")
+        m.char('c')
+        assertEquals(listOf(1, STOP, 1), r.events)
     }
 }

@@ -69,16 +69,16 @@ class PanelFlowTest {
         assertFalse(f.done())
     }
 
-    /** `73F7..7409`: Continue -> `494A(0)` (pointer to `anchor(0)`, song 1), `1D8A`. */
+    /** `73F7..7409`: Continue -> `494A(0)` (pointer to `anchor(0)`), `1D8A`. Song 1 is still current: no `0866` here. */
     @Test
     fun italiaContinueExits() {
         val f = italia() ?: return
         val m = f.r.m
-        f.r.songs.clear()
+        f.r.events.clear()
         m.char('c')
         assertTrue(f.done())
         assertEquals(anchor(m.ds, 0), m.ds.u16(0xB6) to m.ds.u16(0xB8))
-        assertEquals(listOf(1), f.r.songs)
+        assertEquals(emptyList(), f.r.events)
         assertEquals(emptyList(), f.hooks.calls)
     }
 

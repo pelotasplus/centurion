@@ -186,15 +186,15 @@ This file is the source of truth for tests and debug behaviour.
 - Tests: `MapBoxesTest.Q_MAP_02_easterEgg`
 - Status: decided
 
-### Q-MAP-03 Song 1 restarts on every map redraw
+### Q-MAP-03 A map redraw starts song 1 only if it is not current
 - Subsystem: map redraw / music
-- Proof: `494A` calls `5D29(1)` (chani L4040 "THE MUSIC")
-- Observed: music restarts after each panel close
-- Test vector: `MusicSink` sees `play(1)` per `494A`
+- Proof: `494A` ends with `5D29(1)` (`4A13..4A16`), and `5D29` does nothing while `DS:3EEE` is already 1 (`5D39..5D3D`). So the tune starts again only if something stopped it (`5D20` writes `FF`) or played another song: opening a province (`0866`) or the date box (`0828`), a legion move (`398F`), a battle (`ov2:DF31`), a sea duel (`ov5:BD90`), the circus, the arena, Cleopatra's banquet (`62CF`, `6473`)
+- Observed: the map tune runs on through "M", End Turn and fleet moves; it starts from the top after a province panel
+- Test vector: boot, then two `494A` → songs `[1]`, not `[1, 1, 1]`; open and leave a province → `play(1)`, `stop`, `play(1)`
 - Decision: faithful
-- Rationale: original behaviour; audio itself is Plan 5
-- Owner discussion: 2026-12-19, faithful
-- Tests: `MapGoldenTest.Q_MAP_03_songPerRedraw`
+- Rationale: original behaviour. First registered as "restarts on every redraw", which missed the check in `5D29`
+- Owner discussion: 2026-12-19, faithful; correction accepted 2026-12-23
+- Tests: `MapGoldenTest.Q_MAP_03_redrawsDoNotRestartTheSong`, `MapGoldenTest.Q_MAP_03_aProvincePanelRestartsTheSong`, `LegionFlowTest.moveWithinRome`, `PanelFlowTest.italiaContinueExits`, `NavalEndToEndTest.Q_NAVAL_05_zeroShipMaraudersFromMap`, `SongPathTest.aSongAlreadyPlayingIsNotStartedAgain`, `SongPathTest.aStopAllowsTheSameSongAgain`
 - Status: decided
 
 ### Q-MAP-04 Outlines skipped if `22CC` malloc (500×4) fails
@@ -1142,6 +1142,17 @@ This file is the source of truth for tests and debug behaviour.
 - Rationale: the port has only the AdLib driver
 - Owner discussion: 2026-12-23, Recommend value adopted
 - Tests: none (no such driver in the port)
+- Status: decided
+
+### Q-AUDIO-04 A song that has ended is not started again while it is current
+- Subsystem: audio / song start (`017f:5D29`)
+- Proof: `5D29` compares the song with `DS:3EEE` only (`5D39..5D3D`), and the end of a song does not change `DS:3EEE`
+- Observed: the arena title, the gallery and the battle report go quiet if the player waits. The title song ends after 93 s
+- Test vector: `playSong(4)`, 468 ticks (its length) and more, `playSong(4)` → one `play(4)`
+- Decision: faithful
+- Rationale: original behaviour; no song is repeated that the original does not repeat
+- Owner discussion: 2026-12-23, Recommend value adopted
+- Tests: `SongPathTest.Q_AUDIO_04_anEndedSongStaysSilent`
 - Status: decided
 
 ## Pending

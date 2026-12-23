@@ -858,7 +858,7 @@ class NavalEndToEndTest {
                 m.ds.cstr(MESSAGE).contains("Carthago") && m.ds.cstr(MESSAGE).contains("Mare Tyrrhenum")
         }
         m.assertBox(m.ds.cstr(MESSAGE))
-        val songsBefore = r.songs.size
+        val eventsBefore = r.events.size
         assertNotEquals(anchor(m.ds, SEA_TYRRHENUM), 160 to 100, "dismiss click off sea 32 anchor")
         m.click(160, 100)
 
@@ -876,7 +876,7 @@ class NavalEndToEndTest {
         assertEquals(1, st.fleetStatus(0))
         assertEquals(battlesBefore, m.ds.u16(CAREER_FLEET_BATTLES), "Q-NAVAL-05: DS:C0FC unchanged on zero-ship short-circuit")
         assertEquals(1, m.ds.u16(CAREER_FLEET_WON), "Q-NAVAL-05: DS:C0FE incremented on outcome 2")
-        assertEquals(listOf(1), r.songs.drop(songsBefore), "no naval songs played; redrawMap restored song 1")
+        assertEquals(emptyList(), r.events.drop(eventsBefore), "no naval songs, no stop: song 1 plays on (Q-MAP-03)")
         assertEquals(anchor(m.ds, SEA_TYRRHENUM), m.pointer(), "Q-MOVE-01: pointer warped to clicked sea 32")
     }
 

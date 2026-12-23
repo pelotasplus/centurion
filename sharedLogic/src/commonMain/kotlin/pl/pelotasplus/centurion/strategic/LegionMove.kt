@@ -81,7 +81,7 @@ suspend fun GameScheduler.moveLegion(m: GameMachine, k: Int, hooks: StrategicHoo
             }
             if (loc >= GameState.PROVINCE_COUNT) continue
             s.setLegionStatus(k, 1)
-            m.music.stop()
+            m.stopSong()
             if (!meetArmies(m, loc, k, hooks)) {
                 target = own
                 done = true

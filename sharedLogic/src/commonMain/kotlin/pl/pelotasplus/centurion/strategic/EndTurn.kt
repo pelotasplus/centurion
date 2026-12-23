@@ -144,7 +144,7 @@ class EndTurn(val m: GameMachine, val hooks: StrategicHooks) {
     internal suspend fun GameScheduler.battle(p: Int, k: Int, enemy: Int, what: String): Boolean {
         if (enemy != NONE && !s.armyActive(enemy)) {
             val ds = m.ds
-            m.music.stop()
+            m.stopSong()
             ds.w16(BATTLES_FOUGHT, (ds.u16(BATTLES_FOUGHT) + 1) and 0xFFFF)
             ds.w8(BATTLE_COMMANDER, s.commander(k))
             ds.bytes.copyInto(ds.bytes, BATTLE_ENEMY, GameState.ARMIES + 14 * enemy + 2, GameState.ARMIES + 14 * enemy + 14)

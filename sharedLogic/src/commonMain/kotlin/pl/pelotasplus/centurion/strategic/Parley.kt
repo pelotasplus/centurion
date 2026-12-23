@@ -114,7 +114,7 @@ class Parley(val m: GameMachine, val p: Int, val legion: Int, val hooks: Strateg
 
     /** `62CC..6341`: Cleopatra's banquet (after `62C9`'s alliance prompt), then state 15. */
     internal suspend fun GameScheduler.banquet() {
-        m.music.play(8)
+        m.playSong(8)
         gfx.sprite(love2[2], 0, 0)
         ds.w16(FILL_COLOUR, ds.u16(GROUND_COLOUR))
         gfx.fill(8, 0x97, 0x6B, 0xC6)
@@ -158,7 +158,7 @@ class Parley(val m: GameMachine, val p: Int, val legion: Int, val hooks: Strateg
 
     /** `6458..647C`: stops song 8 and ends with the alliance intact. */
     private fun close() {
-        m.music.stop()
+        m.stopSong()
         result = 0xFFFF
         outcome = "ally"
     }

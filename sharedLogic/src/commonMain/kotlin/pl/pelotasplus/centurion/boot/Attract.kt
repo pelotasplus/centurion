@@ -24,12 +24,12 @@ suspend fun GameScheduler.attract(m: GameMachine) {
     val t = m.timer
     m.display.target = m.display.screen
     m.assets.world.pixels.copyInto(m.display.back.pixels) // VGA: WORLD.LZW into the back buffer
-    m.music.stop()
+    m.stopSong()
     ds.w16(0x9AFA, 0)
     g.fill(0, 0, 319, 199)
     g.sprite(m.assets.romulus, 0, 0)
     t.mark0()
-    m.music.play(0)
+    m.playSong(0)
 
     fun read() = m.keyboard.read() != 0
     fun poll() = creditsPoll(m)
@@ -63,7 +63,7 @@ suspend fun GameScheduler.attract(m: GameMachine) {
     t.mark0()
     wait({ t.elapsed0() >= 0x2D0 }, ::poll)
     PaletteCycle.restore(ds, m.display.dac)
-    m.music.stop()
+    m.stopSong()
 }
 
 /** `ov1:B970`: pages `ov1:B9D3(page, 0x120)`; a key ends the pages. */

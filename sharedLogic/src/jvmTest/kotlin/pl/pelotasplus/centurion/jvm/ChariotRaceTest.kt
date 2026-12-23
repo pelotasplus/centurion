@@ -547,7 +547,7 @@ class ChariotRaceTest {
         toRace()
         assertEquals(InputContext.ChariotRace, m.context, "open again on the same turn")
         m.char('l'); m.char('x'); m.char('r'); m.char('y')
-        r.songs.clear()
+        r.events.clear()
         m.char(' ')
         var n = 0
         while (m.ds.u8(GameMachine.CURRENT_SONG_DS) != 3) { assertTrue(n++ < 10); m.tick() }

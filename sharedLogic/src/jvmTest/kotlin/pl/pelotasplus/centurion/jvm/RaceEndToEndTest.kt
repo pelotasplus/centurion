@@ -472,7 +472,7 @@ class RaceEndToEndTest {
         assertEquals(listOf(false, true, false), f.relative.map { it.second })
         assertEquals(listOf(InputContext.StrategicMap, InputContext.ChariotRace, InputContext.StrategicMap), f.contexts.map { it.second })
         // The tap is up again when the gallery ends, so the race starts on the same tick.
-        assertEquals(listOf(2, 3, SILENCE, 2, SILENCE), f.songs.drop(1).map { it.second })
+        assertEquals(listOf(SILENCE, 2, 3, SILENCE, 2, SILENCE), f.songs.drop(1).map { it.second })
         val (from, to) = f.songs.takeLast(2).map { it.first }
         assertEquals(RACE_PARADE_TICKS.toLong(), to - from, "the parade runs out")
 
@@ -586,7 +586,7 @@ class RaceEndToEndTest {
         f.type("x")
 
         assertEquals(InputContext.StrategicMap, f.m.context, "no parade")
-        assertEquals(listOf(2, 3, SILENCE), f.songs.drop(1).map { it.second })
+        assertEquals(listOf(SILENCE, 2, 3, SILENCE), f.songs.drop(1).map { it.second })
         assertEquals(listOf(odds + 1, skill), listOf(ds.u8(T_ODDS), ds.u8(RACE_SKILL_BASE)))
         assertEquals(listOf(195, prestige), listOf(f.s.treasury, f.s.prestige))
         assertEquals(listOf(races + 1, won, f.s.turn), listOf(ds.u16(CAREER_RACES), ds.u16(CAREER_RACES_WON), ds.u16(LAST_RACE)))

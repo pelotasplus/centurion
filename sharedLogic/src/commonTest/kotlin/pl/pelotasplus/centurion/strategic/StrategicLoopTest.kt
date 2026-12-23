@@ -100,7 +100,7 @@ class StrategicLoopTest {
 
     @Test
     fun borderClickDoesNothing() {
-        // 6C67 -> 0xFF: 0889 jumps straight to 096E; no hook, no redraw (494A restarts song 1).
+        // 6C67 -> 0xFF: 0889 jumps straight to 096E; no hook, no redraw.
         val r = run()
         val before = r.m.display.screen.pixels.copyOf()
         r.click(180, 100)

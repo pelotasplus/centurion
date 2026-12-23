@@ -62,7 +62,7 @@ private suspend fun GameScheduler.click(m: GameMachine, hooks: StrategicHooks, s
         loc < GameState.PROVINCE_COUNT -> {
             ds.w8(CURRENT, loc)
             if (event == MapEvent.Left) {
-                m.music.stop()
+                m.stopSong()
                 with(hooks) { if (loc == 0) italia(m) else province(m, loc) }
             } else {
                 with(hooks) { localLegions(m, loc) }
@@ -102,7 +102,7 @@ private suspend fun GameScheduler.key(m: GameMachine, hooks: StrategicHooks): Bo
 
 /** `0828..0836`, the date panel or Esc: `5D20`, `1A8B`, `494A(0xFF)`. */
 private suspend fun GameScheduler.dateClick(m: GameMachine, hooks: StrategicHooks): Boolean {
-    m.music.stop()
+    m.stopSong()
     val quit = controlMenu(m, hooks)
     redrawMap(m, 0xFF)
     return quit

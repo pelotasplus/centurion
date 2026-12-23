@@ -16,8 +16,8 @@ fun anchor(ds: DsImage, loc: Int): Pair<Int, Int> = ds.s16(ANCHORS + 4 * loc) to
 
 /**
  * `017f:494A`: redraw the strategic map into the back buffer and copy it to the screen. [loc] != 0xFF warps the
- * game pointer to its anchor (Q-INPUT-01). Outline alloc `22CC` never fails (Q-MAP-04); song 1 restarts on every
- * call (Q-MAP-03). Never waits a tick.
+ * game pointer to its anchor (Q-INPUT-01). Outline alloc `22CC` never fails (Q-MAP-04); song 1 starts
+ * unless it is current (Q-MAP-03). Never waits a tick.
  */
 @Suppress("RedundantSuspendModifier")
 suspend fun GameScheduler.redrawMap(m: GameMachine, loc: Int) {
@@ -51,7 +51,7 @@ suspend fun GameScheduler.redrawMap(m: GameMachine, loc: Int) {
     }
     gfx.targetScreen()
     gfx.copyBack(0, 0, 319, 199)
-    m.music.play(1)
+    m.playSong(1)
     m.cursor.pop()
 }
 

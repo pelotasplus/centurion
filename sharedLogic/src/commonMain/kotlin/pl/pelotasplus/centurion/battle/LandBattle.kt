@@ -29,7 +29,7 @@ suspend fun GameScheduler.landBattle(m: GameMachine, province: Int, legion: Int,
     val prevContext = m.context
     m.context = InputContext.LandBattle
     try {
-        m.music.stop()
+        m.stopSong()
         val sim = BattleSim(m.ds)
         m.cursor.push(false)
         if (!sim.enter(province, legion, enemy)) {
@@ -88,10 +88,10 @@ suspend fun GameScheduler.landBattle(m: GameMachine, province: Int, legion: Int,
         m.mouse.pressCount(1)
         if (m.ds.u8(SOUND_ENABLED) == 0xFF) {
             m.timer.mark(2)
-            m.music.play(m.ds.u8(BATTLE_SONGS))
+            m.playSong(m.ds.u8(BATTLE_SONGS))
             while (m.timer.elapsed(2) < FANFARE_TICKS) nextTick()
         }
-        m.music.play(m.ds.u8(BATTLE_SONGS + 1))
+        m.playSong(m.ds.u8(BATTLE_SONGS + 1))
 
         while (!sim.isOver()) {
             m.timer.mark0()
@@ -107,15 +107,15 @@ suspend fun GameScheduler.landBattle(m: GameMachine, province: Int, legion: Int,
         }
 
         m.gfx.finishBack()
-        m.music.stop()
+        m.stopSong()
         val result = sim.writeback(province, legion, enemy)
-        m.music.play(m.ds.u8(BATTLE_SONGS))
+        m.playSong(m.ds.u8(BATTLE_SONGS))
         drawBattleReport(m.gfx, m.ds, legion, result)
         waitClick(m)
         if (sim.needsCommanderReplacement(legion)) {
             GameState(m.ds).assignCommander(legion, m.rng)?.let { messageBox(m, it) }
         }
-        m.music.stop()
+        m.stopSong()
         m.cursor.pop()
         return result.win
     } finally {

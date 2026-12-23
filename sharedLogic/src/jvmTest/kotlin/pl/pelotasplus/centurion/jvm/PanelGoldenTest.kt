@@ -311,7 +311,7 @@ class PanelGoldenTest {
         val m = r.m
         m.click(145, 117)
         m.checkGolden("city-italia")
-        r.songs.clear()
+        r.events.clear()
         m.char('c')
         assertEquals(listOf(1), r.songs)
         assertEquals(anchor(m.ds, 0), m.ds.u16(0xB6) to m.ds.u16(0xB8))
@@ -457,7 +457,7 @@ class PanelGoldenTest {
             assertEquals(cap.u16(0xB6) to cap.u16(0xB8), m.ds.u16(0xB6) to m.ds.u16(0xB8))
         }
         m.key(GameAction.Char(' '.code))
-        r.songs.clear()
+        r.events.clear()
         m.char('c')
         assertEquals(listOf(1), r.songs)
         assertEquals(anchor(m.ds, 0), m.ds.u16(0xB6) to m.ds.u16(0xB8))
