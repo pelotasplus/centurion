@@ -44,10 +44,10 @@ class TrackMixer {
         }
 
     /**
-     * Nothing would be heard until the next call of another function. A song at gain 0 is idle too, but it
-     * runs on only while [render] is called.
+     * Nothing sounds and nothing moves until the next call of another function: [render] need not be called.
+     * A song at gain 0 is not idle, as it runs on.
      */
-    val idle: Boolean get() = current == null || silent
+    val idle: Boolean get() = current == null || paused && silent
 
     private val silent get() = level == 0f && fadeLeft == 0
 

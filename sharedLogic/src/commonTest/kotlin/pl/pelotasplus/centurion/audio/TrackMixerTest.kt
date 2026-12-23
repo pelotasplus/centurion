@@ -102,6 +102,7 @@ class TrackMixerTest {
         val mixer = TrackMixer().apply { start(ramp(20_000)) }
         mixer.frames(10_000)
         mixer.paused = true
+        assertFalse(mixer.idle)
         val out = mixer.frames(FADE)
         assertEquals(10_000, out.first())
         assertNoStep(10_000, out, 50)
@@ -140,6 +141,7 @@ class TrackMixerTest {
         mixer.frames(1000)
         mixer.gain = 0f
         assertNoStep(1000, mixer.frames(FADE), 20)
+        assertFalse(mixer.idle, "the output must go on")
         assertSilence(mixer.frames(48_000 - FADE))
         mixer.gain = 1f
         assertNoStep(0, mixer.frames(FADE), 100)
@@ -152,12 +154,22 @@ class TrackMixerTest {
         mixer.gain = 0f
         assertSilence(mixer.frames(1000))
         mixer.paused = true
+        assertTrue(mixer.idle)
         assertSilence(mixer.frames(1000))
         mixer.gain = 1f
         assertSilence(mixer.frames(1000))
         mixer.paused = false
         mixer.frames(FADE)
         assertEquals(1000 + FADE, mixer.frames(1).single())
+    }
+
+    @Test
+    fun aMutedSongEnds() {
+        val mixer = TrackMixer().apply { start(ramp(100)) }
+        mixer.gain = 0f
+        assertFalse(mixer.idle)
+        assertSilence(mixer.frames(100))
+        assertTrue(mixer.idle)
     }
 
     @Test

@@ -100,6 +100,7 @@ class MusicPlayerTest {
         assertRefused(MusicStatus.Unusable, text.replaceFirst("centurion-music 1", "centurion-music 2"), sizes)
         assertRefused(MusicStatus.Unusable, MusicManifest(manifest.tracks.dropLast(1)).format(), sizes)
         assertRefused(MusicStatus.Unusable, text, sizes + ("CN6.wav" to sizes.getValue("CN6.wav") - 2))
+        assertRefused(MusicStatus.Unusable, text, sizes + ("CN6.wav" to sizes.getValue("CN6.wav") + 2))
         assertRefused(MusicStatus.Unusable, text, sizes - "CN9D.wav")
     }
 
