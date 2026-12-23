@@ -65,10 +65,14 @@ class GameSession(
     private val heldButtons = LinkedHashSet<Int>()
     private val heldDirections = LinkedHashSet<Int>()
     /**
-     * Keys (raw scans) down when [live] went off or at [GameMachine.endHolds]: silent until let go, as their repeats would
-     * close the box after the bout, or vote.
+     * Keys (raw scans) down when [live] went off, at [GameMachine.endHolds] or at the end of the race or the arena: silent
+     * until let go, as their repeats would close the box after the bout, vote, or act on the map.
      */
     private val spentKeys = HashSet<Int>()
+
+    /** Counts the moments that fill [spentKeys]: a finger down on the canvas since before one is no click ([gamePointer]). */
+    internal var holdsSpent = 0
+        private set
 
     /** On the race track (Q-RACE-06): the mouse and touch steer by their moves. */
     internal val relativePointer: Boolean get() = machine.relativePointer
@@ -113,7 +117,11 @@ class GameSession(
         val changed = cur != lastContext
         val nowLive = live
         val holdsOver = (wasLive && !nowLive) || machine.holdsEnded != holdsEnded
-        if (holdsOver) spentKeys += heldKeys.keys
+        // The sea duel only lets go.
+        if (holdsOver || (changed && lastContext.rules.steering == Steering.WhileLive)) {
+            spentKeys += heldKeys.keys
+            holdsSpent++
+        }
         if (holdsOver || (changed && lastContext.rules.steering != Steering.Never)) {
             releaseHeld()
             machine.clearPendingPointerDelta()

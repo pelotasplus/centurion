@@ -313,6 +313,7 @@ internal fun BoxScope.ShellChrome(
 internal fun Modifier.gamePointer(session: GameSession, pointer: CanvasPointer): Modifier =
     pointerInput(session, pointer) {
         var lastUptime = 0L
+        var holdsSpent = session.holdsSpent
         awaitPointerEventScope {
             while (true) {
                 val due = pointer.touch.dueAt
@@ -325,6 +326,11 @@ internal fun Modifier.gamePointer(session: GameSession, pointer: CanvasPointer):
                 val relative = session.relativePointer
                 val live = session.live
                 val context = session.machine.context
+                if (session.holdsSpent != holdsSpent) {
+                    // Before the event is looked at: a new press counts.
+                    holdsSpent = session.holdsSpent
+                    pointer.touch.clear()
+                }
                 if (e == null) {
                     // Held without events until the long-press deadline.
                     lastUptime = due!!

@@ -74,6 +74,44 @@ class LivePointerTest {
         }
     }
 
+    /** Down as the context ends: no click on the map after the arena or the race. After the sea duel it still is one. */
+    @Test
+    fun aFingerDownOverTheEndOfTheContextClicksAfterTheSeaDuelOnly() {
+        for ((context, clicks) in listOf(InputContext.Arena to false, InputContext.ChariotRace to false, InputContext.SeaDuel to true)) {
+            val s = TestSessions.session(TestSessions::keypadDs).also { it.machine.context = context }
+            val scene = ImageComposeScene(320, 240, Density(1f)) { Box(Modifier.fillMaxSize().gamePointer(s, CanvasPointer())) }
+            try {
+                var now = 0L
+                var clicked = false
+                fun ticks(n: Int) = repeat(n) { now += 14; s.onFrame(now); if (s.machine.mouse.buttons != 0) clicked = true }
+                fun finger(down: Boolean) {
+                    scene.sendPointerEvent(
+                        if (down) PointerEventType.Press else PointerEventType.Release,
+                        listOf(ComposeScenePointer(PointerId(1), Offset(100f, 120f), down, PointerType.Touch)), timeMillis = now,
+                    )
+                    scene.render(now * 1_000_000)
+                }
+                s.onFrame(0)
+                scene.render(0)
+                ticks(1)
+                finger(true)
+                ticks(2)
+                s.machine.context = InputContext.StrategicMap
+                ticks(2)
+                finger(false)
+                ticks(3)
+                assertEquals(clicks, clicked, "$context")
+                clicked = false
+                finger(true)
+                finger(false)
+                ticks(3)
+                assertTrue(clicked, "$context: a new tap")
+            } finally {
+                scene.close()
+            }
+        }
+    }
+
     /** No event comes between the press and the deadline, so only the timeout can make the click. The wait is real time. */
     @Test
     fun aFingerHeldStillWhileLiveIsARightClick() = runBlocking {

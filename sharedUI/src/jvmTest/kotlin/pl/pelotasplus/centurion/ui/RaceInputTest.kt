@@ -24,6 +24,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -38,8 +39,8 @@ class RaceInputTest {
     private val steering = setOf(TURN_LEFT, TURN_RIGHT, BRAKE, WHIP, LASH_LEFT, LASH_RIGHT)
     private val phoneSizes = listOf(360 to 640, 640 to 360, 800 to 360)
 
-    private inner class Host(ready: LoadResult.Ready, val w: Int, val h: Int, density: Float, races: Int) {
-        val s = GameSession(ready, BootOptions(biosTicks = 0), script = { m ->
+    private inner class Host(ready: LoadResult.Ready, val w: Int, val h: Int, density: Float, races: Int, fromTheMap: Boolean) {
+        val s = if (fromTheMap) mapSession(ready) else GameSession(ready, BootOptions(biosTicks = 0), script = { m ->
             m.context = InputContext.StrategicMap
             m.display.dac.loadCmap(m.assets.cmap)
             m.cursor.setSprite(m.assets.init[0], 0)
@@ -63,7 +64,9 @@ class RaceInputTest {
         val direction get() = ds.u8(0x8A9E)
         val buttons get() = ds.u16(MouseDriver.BUTTONS)
         val held get() = ds.u8(0xA2)
-        val depth get() = ds.u8(SoftwareCursor.DEPTH)
+        /** Italia's panel is one deeper than the map, so the race's boxes are too. */
+        private var below = 0
+        val depth get() = ds.u8(SoftwareCursor.DEPTH) - below
         val song get() = ds.u8(GameMachine.CURRENT_SONG_DS)
         private val frames get() = ds.u16(0xC322)
 
@@ -86,9 +89,33 @@ class RaceInputTest {
         fun button(label: String) = ui.button(label)
         fun touchButtons() = ui.touchButtons()
         fun itemRect(d: MenuDesc, i: Int) = ui.itemRect(d, i)
+        fun gameRect(x1: Int, y1: Int, x2: Int, y2: Int) = ui.gameRect(x1, y1, x2, y2)
         fun save(file: File) = ui.save(file)
 
         fun type(vararg keys: Char) = keys.forEach { s.post(GameAction.Char(it.code)); ticks(3) }
+
+        /** By Italia's menu; back there [depth] is 1. */
+        fun openRace() {
+            s.toItalia(::ticks)
+            below = depth - 1
+            type('h', 'r')
+            assertEquals(InputContext.ChariotRace, s.machine.context)
+        }
+
+        /** From the map to the result box of a race lost. */
+        fun toLastBox() {
+            openRace()
+            toTrack()
+            endTrack()
+            ticks(20)
+            assertEquals(2, depth, "the box is up")
+        }
+
+        /** To the tick after the one that closes the last box. */
+        fun toItaliaAgain(label: String) {
+            var n = 0
+            while (s.machine.context == InputContext.ChariotRace) { assertTrue(n++ < 5, "$label: the box stands"); ticks(1) }
+        }
 
         fun toTrack() = apply {
             ticks(2)
@@ -142,8 +169,8 @@ class RaceInputTest {
             assertEquals(listOf(0, 0, 0), listOf(held, s.machine.mouse.buttons, buttons), label)
     }
 
-    private fun host(w: Int = 360, h: Int = 640, density: Float = 1f, races: Int = 1, test: Host.() -> Unit) {
-        val host = Host(data ?: return, w, h, density, races)
+    private fun host(w: Int = 360, h: Int = 640, density: Float = 1f, races: Int = 1, fromTheMap: Boolean = false, test: Host.() -> Unit) {
+        val host = Host(data ?: return, w, h, density, races, fromTheMap)
         try { host.test() } finally { host.scene.close() }
     }
 
@@ -328,6 +355,49 @@ class RaceInputTest {
             key(key, ch, true)
             ticks(6)
             assertNotNull(s.outcome, "$label: pressed anew it closes the box")
+        }
+    }
+
+    /** Repeated on every tick: Esc would leave Italia, H open its games. */
+    @Test
+    fun Q_RACE_06_aKeyHeldOverTheLastBoxDoesNothingOnTheMap() {
+        for ((key, ch) in listOf(Key.Escape to '\u001B', Key.H to 'h')) host(fromTheMap = true) {
+            toLastBox()
+            key(key, ch, true)
+            toItaliaAgain("$key")
+            repeat(200) {
+                key(key, ch, true)
+                ticks(1)
+                assertEquals(1, depth, "$key: Italia, repeat $it")
+            }
+            key(key, ch, false)
+            key(key, ch, true)
+            ticks(3)
+            assertNotEquals(1, depth, "$key: pressed anew")
+        }
+    }
+
+    /** Down in the last box, which a key closes, then lifted on "Hold Games" in Italia's menu. */
+    @Test
+    fun Q_RACE_06_aFingerDownSinceTheLastBoxDoesNotClickOnTheMap() {
+        for ((w, h) in listOf(360 to 640, 640 to 360)) for (rest in listOf(0, 5, 20)) host(w, h, fromTheMap = true) {
+            val label = "${w}x$h, lifted after $rest ticks"
+            val item = with(HOLD_GAMES) { gameRect(first, second, first + 1, second + 1).center }
+            toLastBox()
+            finger(1, item)
+            ticks(2)
+            s.post(GameAction.Char('x'.code))
+            toItaliaAgain(label)
+            ticks(rest)
+            finger(1, null)
+            repeat(20) {
+                ticks(1)
+                assertEquals(1 to 0, depth to s.machine.mouse.buttons, "$label: Italia")
+            }
+            finger(1, item)
+            finger(1, null)
+            ticks(6)
+            assertNotEquals(1, depth, "$label: a new tap opens the games")
         }
     }
 

@@ -22,6 +22,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -32,8 +33,9 @@ class ArenaInputTest {
     @get:Rule
     val limit: Timeout = Timeout.seconds(10)
 
-    private open class Host(ready: LoadResult.Ready) {
-        val s = GameSession(ready, BootOptions(biosTicks = 0), script = { m ->
+    /** The show alone, or with [fromTheMap] the whole game, once [openShow] is called. */
+    private open class Host(ready: LoadResult.Ready, fromTheMap: Boolean = false) {
+        val s = if (fromTheMap) mapSession(ready) else GameSession(ready, BootOptions(biosTicks = 0), script = { m ->
             m.context = InputContext.StrategicMap
             m.display.dac.loadCmap(m.assets.cmap)
             m.cursor.setSprite(m.assets.init[0], 0)
@@ -47,7 +49,9 @@ class ArenaInputTest {
         protected var now = 0L
             private set
         val held get() = s.machine.ds.u8(0xA2)
-        val depth get() = s.machine.ds.u8(SoftwareCursor.DEPTH)
+        /** Italia's panel is one deeper than the map, so the show's boxes are too. */
+        private var below = 0
+        val depth get() = s.machine.ds.u8(SoftwareCursor.DEPTH) - below
 
         open fun ticks(n: Int) = repeat(n) { now += 14; s.onFrame(now) }
         fun key(key: Key, ch: Char, down: Boolean) = s.hostKey((HostKeys.map(key, ch.code, down) as HostInput.Game).key)
@@ -56,6 +60,16 @@ class ArenaInputTest {
         fun click(x: Int, y: Int) {
             s.hostPointer(GameAction.PointerMove(x, y))
             for (down in listOf(true, false)) { s.hostPointer(GameAction.PointerButton(1, down)); ticks(2) }
+        }
+
+        /** By Italia's menu; back there [depth] is 1. */
+        fun openShow() {
+            s.toItalia(::ticks)
+            below = depth - 1
+            s.machine.rng.seed(0, 0)
+            type('h')
+            type('g')
+            assertEquals(InputContext.Arena, s.machine.context)
         }
 
         /** To the box over the versus screen: slot 0, trained by the menu's item [training], against slot 4 level 0. */
@@ -88,6 +102,16 @@ class ArenaInputTest {
         }
 
         fun direction(bits: Int, down: Boolean) = s.post(GameAction.Direction(bits, down))
+
+        /** From the map to the show's last box, the man alive. */
+        fun toLastBox() {
+            openShow()
+            toThumbs()
+            toVote()
+            ticks(3)
+            click(117, 50)
+            assertEquals(3 to false, depth to s.live, "the last box")
+        }
 
         /** The click that closes the box, away from the thumbs; its release is still queued. */
         fun closingClick() {
@@ -254,10 +278,35 @@ class ArenaInputTest {
         }
     }
 
+    /** Repeated on every tick: Esc would leave Italia, H open its games. */
+    @Test
+    fun aKeyHeldOverTheLastBoxDoesNothingOnTheMap() {
+        val ready = readyOrSkip() ?: return
+        for ((key, ch) in listOf(Key.Escape to '\u001B', Key.H to 'h')) {
+            val label = "$key"
+            val h = Host(ready, fromTheMap = true)
+            h.toLastBox()
+            h.key(key, ch, true)
+            var n = 0
+            while (h.s.machine.context == InputContext.Arena) { assertTrue(n++ < 5, "$label: the box stands"); h.ticks(1) }
+            repeat(200) {
+                h.key(key, ch, true)
+                h.ticks(1)
+                assertEquals(1, h.depth, "$label: Italia, $it ticks after the show")
+            }
+            h.key(key, ch, false)
+            h.key(key, ch, true)
+            h.ticks(3)
+            assertNotEquals(1, h.depth, "$label: pressed anew")
+        }
+    }
+
     // ------------------------------------------------------------------ the touch buttons
 
     /** The show in a window of [w]x[h] dp, with the touch buttons on. */
-    private class Ui(ready: LoadResult.Ready, val w: Int, val h: Int, density: Float, fontScale: Float) : Host(ready) {
+    private class Ui(
+        ready: LoadResult.Ready, val w: Int, val h: Int, density: Float, fontScale: Float, fromTheMap: Boolean,
+    ) : Host(ready, fromTheMap) {
         private val scene = SessionScene(s, w, h, density, fontScale) { now }
 
         override fun ticks(n: Int) { super.ticks(n); scene.render() }
@@ -301,8 +350,10 @@ class ArenaInputTest {
     private val fighting = mapOf(ADVANCE to 2, BACK to 1, LONG to 0x0A, SHORT_BUTTON to 6, HIGH_BUTTON to 8, LOW_BUTTON to 4)
     private val phoneSizes = listOf(360 to 640, 640 to 360, 800 to 360)
 
-    private fun ui(w: Int = 360, h: Int = 640, density: Float = 1f, fontScale: Float = 1f, test: Ui.() -> Unit) {
-        val ui = Ui(readyOrSkip() ?: return, w, h, density, fontScale)
+    private fun ui(
+        w: Int = 360, h: Int = 640, density: Float = 1f, fontScale: Float = 1f, fromTheMap: Boolean = false, test: Ui.() -> Unit,
+    ) {
+        val ui = Ui(readyOrSkip() ?: return, w, h, density, fontScale, fromTheMap)
         try { ui.test() } finally { ui.close() }
     }
 
@@ -404,6 +455,67 @@ class ArenaInputTest {
             finger(1, button(guard))
             ticks(3)
             assertVoted(down = guard == LOW_BUTTON, before, "$label, pressed anew")
+        }
+    }
+
+    /** It rests on a thumb while the box is closed by a key or by a second finger on Cancel. */
+    @Test
+    fun Q_ARENA_06_aFingerDownSinceTheBoxDoesNotVote() {
+        for ((w, h) in listOf(360 to 640, 640 to 360)) for ((x, down) in listOf(117 to false, 195 to true)) {
+            for (byCancel in listOf(false, true)) for (rest in listOf(1, 5, 20)) ui(w, h) {
+                val label = "${w}x$h, thumb down: $down, by Cancel: $byCancel, lifted after $rest ticks"
+                toThumbs()
+                finger(1, at(x, 50))
+                ticks(2)
+                if (byCancel) {
+                    val cancel = button(CANCEL)
+                    finger(2, cancel)
+                    finger(2, null)
+                } else {
+                    s.post(GameAction.Char('x'.code))
+                }
+                var n = 0
+                while (!s.live) { assertTrue(n++ < 5, "$label: the box stands"); ticks(1) }
+                ticks(rest)
+                finger(1, null)
+                ticks(20)
+                assertVoting(label)
+                val before = generation
+                tap(at(x, 50))
+                assertVoted(down, before, "$label, a new tap")
+            }
+        }
+    }
+
+    /** The first tap after the box has closed, on the very next event, votes. */
+    @Test
+    fun Q_ARENA_06_aTapRightAfterTheBoxVotes() = ui {
+        toThumbs()
+        toVote()
+        val before = generation
+        tap(at(195, 50))
+        assertVoted(down = true, before, "a tap")
+    }
+
+    /** Down in the last box, which a key closes, then lifted on "Hold Games" in Italia's menu. */
+    @Test
+    fun aFingerDownSinceTheLastBoxDoesNotClickOnTheMap() {
+        for ((w, h) in listOf(360 to 640, 640 to 360)) for (rest in listOf(0, 5, 20)) ui(w, h, fromTheMap = true) {
+            val label = "${w}x$h, lifted after $rest ticks"
+            toLastBox()
+            finger(1, at(HOLD_GAMES.first, HOLD_GAMES.second))
+            ticks(2)
+            s.post(GameAction.Char('x'.code))
+            var n = 0
+            while (s.machine.context == InputContext.Arena) { assertTrue(n++ < 5, "$label: the box stands"); ticks(1) }
+            ticks(rest)
+            finger(1, null)
+            repeat(20) {
+                ticks(1)
+                assertEquals(1 to 0, depth to s.machine.mouse.buttons, "$label: Italia")
+            }
+            tap(at(HOLD_GAMES.first, HOLD_GAMES.second))
+            assertNotEquals(1, depth, "$label: a new tap opens the games")
         }
     }
 
