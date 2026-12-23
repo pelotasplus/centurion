@@ -36,7 +36,7 @@ loading. Web and Android still show a placeholder; iOS has no app yet.
 
     ./gradlew :desktopApp:run                  # run from the repo
     ./gradlew :desktopApp:createDistributable  # the app
-    ./gradlew :desktopApp:packageDmg           # a disk image, in build/compose/binaries/main/dmg
+    ./gradlew :desktopApp:packageDmg           # a disk image, in desktopApp/build/compose/binaries/main/dmg
 
 From the repo the game also looks for `game-data/` at its root and uses it without
 asking. That directory is gitignored and must never be committed.

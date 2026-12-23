@@ -106,6 +106,7 @@ tasks.withType<Test>().configureEach {
     }
     // BundleTest looks at what goes into the app.
     inputs.files(libraries).withNormalizer(ClasspathNormalizer::class).withPropertyName("libraries")
+    inputs.property("libraryNames", libraries.map { jars -> jars.map { it.name } })
     inputs.files(licences).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("licences")
     jvmArgumentProviders.add(BundleProperties(libraries.get(), layout.buildDirectory.dir("licences/common"), appVersion))
     testLogging {

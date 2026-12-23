@@ -27,6 +27,8 @@ class BundleTest {
         assertTrue(jars.any { it.startsWith("skiko-awt-runtime-") } && jars.any { it.startsWith("kotlin-stdlib-") }, "$jars")
         val listed = listed()
         assertEquals(emptyList(), jars.filter { it !in listed }, "not in licenses/libraries.txt")
+        val ofOtherSystems = listed.keys.filter { it.startsWith("skiko-awt-runtime-") }
+        assertEquals(emptySet(), listed.keys - jars - ofOtherSystems, "no longer in the app")
         assertEquals(setOf("Apache-2.0"), listed.values.toSet(), "a licence without its text")
     }
 
@@ -50,7 +52,7 @@ class BundleTest {
             "Apache-2.0.txt" to listOf("Version 2.0, January 2004", "END OF TERMS AND CONDITIONS"),
             "Skia.txt" to listOf(
                 "Google Inc.", "libpng", "Independent JPEG", "WebM", "Jean-loup Gailly", "Expat maintainers", "HarfBuzz", "Unicode, Inc.",
-                "DNG technology under license by Adobe", "FreeType", "Advanced Micro Devices", "The Chromium Authors", "Wuffs", "piex", "SPIRV-Cross",
+                "DNG technology under license by Adobe", "FreeType", "Advanced Micro Devices", "The Chromium Authors", "Wuffs", "piex", "SPIRV-Cross", "SpiderSymbol", "SIL OPEN FONT LICENSE Version 1.1",
             ),
         )) for (word in words) assertTrue(word in text(name), "$name: $word")
     }

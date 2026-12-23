@@ -1,0 +1,4 @@
+# About splits these at blank lines, and they go into the app as they are.
+/LICENSE text eol=lf
+/THIRD_PARTY_NOTICES.md text eol=lf
+/licenses/*.txt text eol=lf
