@@ -519,8 +519,8 @@ class LandBattleFlowTest {
      */
     @Test
     fun Q_AUDIO_06_inputDuringTheFanfareCountsAfterIt() {
-        val press = listOf<GameAction>(GameAction.PointerButton(1, true), GameAction.PointerButton(1, false))
-        for (input in listOf(press, listOf(GameAction.Char(' '.code)), listOf(GameAction.Confirm))) {
+        fun click(button: Int) = listOf<GameAction>(GameAction.PointerButton(button, true), GameAction.PointerButton(button, false))
+        for (input in listOf(click(1), click(2), listOf(GameAction.Char(' '.code)), listOf(GameAction.Confirm))) {
             val (m, music) = startFanfare()
             val from = m.ticks
             repeat(100) { m.tick() }
@@ -528,8 +528,12 @@ class LandBattleFlowTest {
             assertEquals(12, ticksToCommandBar(m, music), "$input")
             assertEquals(432L + 12, m.ticks - from, "$input does not shorten the wait")
         }
-        val (m, music) = startFanfare()
-        assertNull(ticksToCommandBar(m, music), "no input, no bar")
+        for (input in listOf(null, GameAction.Char('r'.code))) {
+            val (m, music) = startFanfare()
+            repeat(100) { m.tick() }
+            input?.let(m::post)
+            assertNull(ticksToCommandBar(m, music), "$input: no bar")
+        }
     }
 
     /** The menu waits for the release (`35DB`), so no button is held into the fanfare. */

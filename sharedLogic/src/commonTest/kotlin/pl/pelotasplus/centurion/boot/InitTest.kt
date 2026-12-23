@@ -84,6 +84,7 @@ class InitTest {
         m.start {
             r.outcome = bootInit(m) {
                 r.attractAt += m.ticks
+                assertTrue(m.soundOn, "Ctrl+S works from the title on")
                 r.mapHandleAtAttract += m.ds.u16(0x0254)
                 assertContentEquals(SyntheticBoot.assets().cmap.map { it.toInt() and 0x3F }, (0 until 250).flatMap { m.display.dac.get(it).toList() })
             }

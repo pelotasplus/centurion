@@ -56,7 +56,11 @@ class JavaSoundOutputTest {
 
         /** Takes what comes until the line is closed. */
         fun untilClosed(): List<Short> = buildList {
-            while (closed.count > 0) blocks.poll(1, MILLISECONDS)?.let { addAll(it.toList()) }
+            val inTime = deadline("the line is still open")
+            while (closed.count > 0) {
+                inTime()
+                blocks.poll(1, MILLISECONDS)?.let { addAll(it.toList()) }
+            }
             blocks.poll()?.let { addAll(it.toList()) }
         }
 
@@ -80,12 +84,17 @@ class JavaSoundOutputTest {
     @AfterTest
     fun close() {
         outputs.forEach { it.close() }
-        // A line may be opened late: let go of all of them until the threads are gone.
-        for (o in outputs) while (o.thread.isAlive) {
-            (used + lines).forEach { it.release() }
-            o.thread.join(5)
+        try {
+            // A line may be opened late: let go of all of them until the threads are gone.
+            val inTime = deadline("a thread runs on")
+            for (o in outputs) while (o.thread.isAlive) {
+                inTime()
+                (used + lines).forEach { it.release() }
+                o.thread.join(5)
+            }
+        } finally {
+            dir.deleteRecursively()
         }
-        dir.deleteRecursively()
     }
 
     @Test
@@ -303,7 +312,8 @@ class JavaSoundOutputTest {
         out.start(track)
         line().untilClosed()
         val asleep = { out.thread.state == Thread.State.WAITING }
-        while (!asleep()) Thread.onSpinWait()
+        val inTime = deadline("the thread does not sleep")
+        while (!asleep()) { inTime(); Thread.onSpinWait() }
         assertNull(lines.poll(20, MILLISECONDS))
         assertTrue(asleep())
     }
@@ -357,4 +367,10 @@ class JavaSoundOutputTest {
         assertTrue(list.delete() && list.mkdir())
         assertEquals(MusicStatus.Missing, status())
     }
+}
+
+/** For a loop that waits: call the result in each turn. It fails after 5 s. */
+private fun deadline(what: String): () -> Unit {
+    val end = System.nanoTime() + SECONDS.toNanos(5)
+    return { if (System.nanoTime() > end) fail(what) }
 }

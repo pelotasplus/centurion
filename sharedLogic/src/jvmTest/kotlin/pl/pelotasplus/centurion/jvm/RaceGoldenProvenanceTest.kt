@@ -237,8 +237,11 @@ class RaceGoldenProvenanceTest {
             )
         }
 
-        for (audioId in listOf("Q-AUDIO-01", "Q-AUDIO-02", "Q-AUDIO-03")) {
+        val audioPart = extractH2Section(decidedPart, "## Audio (Plan 5)", "docs/quirks.md")
+        for (n in 1..7) {
+            val audioId = "Q-AUDIO-0$n"
             assertFalse(pendingPart.contains(audioId), "$audioId must not remain under ## Pending")
+            assertEquals(1, Regex("(?m)^### $audioId(?:\\s|$)").findAll(audioPart).count(), "$audioId must be one ### heading under Audio")
         }
     }
 }

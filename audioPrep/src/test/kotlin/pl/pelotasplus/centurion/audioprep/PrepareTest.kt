@@ -89,11 +89,14 @@ class PrepareTest {
         val worktree = oldSet("worktree").apply { File(this, ".git").writeText("gitdir: elsewhere") }
         val file = File(root, "file").apply { writeText("a file") }
         val blocked = oldSet("blocked").apply { File(this, "CN9D.wav").mkdirs() }
+        // To a folder below the .git, which the link itself does not show.
+        val link = File(root, "link").apply { Files.createSymbolicLink(toPath(), inCheckout.toPath()) }
+        val home = File(root, "home").apply { File(this, ".git").mkdirs() }
         val before = root.contents()
 
         fun refuses(why: String, vararg args: String) {
             val said = mutableListOf<String>()
-            assertEquals(2, run(arrayOf(*args), root.resolve("home"), said::add, said::add), args.joinToString())
+            assertEquals(2, run(arrayOf(*args), home, said::add, said::add), args.joinToString())
             assertEquals(1, said.size, "$said")
             assertTrue(why in said.single() && '\n' !in said.single(), "$why: $said")
             assertEquals(before, root.contents(), args.joinToString())
@@ -117,6 +120,8 @@ class PrepareTest {
         refuses("git", *data, "--out", inCheckout.path)
         refuses("git", *data, "--out", File(checkout, "new").path)
         refuses("git", *data, "--out", worktree.path)
+        refuses("git", *data, "--out", File(link, "new").path)
+        refuses("CENT.DAT", *data, "--out", File(home, "music").path) // past the git check
         refuses("game data", *data, "--out", noData.path)
         refuses("game data", *data, "--out", File(noData, "music").path)
     }

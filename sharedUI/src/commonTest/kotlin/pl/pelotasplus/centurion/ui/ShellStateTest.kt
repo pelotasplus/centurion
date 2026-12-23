@@ -60,6 +60,25 @@ class ShellStateTest {
     }
 
     @Test
+    fun eachPanelAndALostFocusPauseAGameThatStarts() {
+        val state = ShellState(empty, "x") { LoadResult.Ready(emptyMap()) }
+        assertEquals(emptySet(), state.pauses(focused = true))
+        assertEquals(setOf(GameSession.Pause.FocusLost), state.pauses(focused = false))
+        for ((toggle, pause) in listOf(
+            state::toggleHelp to GameSession.Pause.HelpOpen,
+            state::toggleDebug to GameSession.Pause.DebugOpen,
+            state::toggleSettings to GameSession.Pause.SettingsOpen,
+        )) {
+            toggle()
+            assertEquals(setOf(pause), state.pauses(focused = true))
+            assertEquals(setOf(pause, GameSession.Pause.FocusLost), state.pauses(focused = false))
+            toggle()
+        }
+        state.toggleTouchControls()
+        assertEquals(emptySet(), state.pauses(focused = true))
+    }
+
+    @Test
     fun importShippedUpdatesStatusAndPreservesExisting() {
         fun makeSave(tag: String): ByteArray = ByteArray(SaveChunks.SIZE).apply {
             SaveStorage.VERSION_MAGIC.forEachIndexed { i, c -> this[i] = c.code.toByte() }

@@ -483,16 +483,22 @@ class ShellWiringTest {
 
     @Test
     fun ctrlSShowsInSettings() {
+        for (context in listOf(InputContext.StrategicMap, InputContext.ChariotRace, InputContext.Arena)) {
+            ctrlSShowsInSettings(context)
+        }
+    }
+
+    private fun ctrlSShowsInSettings(context: InputContext) {
         val player = music()
         player.volume = 70
         host(640, 360, music = player) {
-            s.machine.context = InputContext.StrategicMap
+            s.machine.context = context
             s.machine.ds.w8(GameMachine.SOUND_ON_DS, 0xFF)
             frames()
             for (line in listOf("Music: off (Ctrl+S turns it on)", "Music volume: 70%")) {
                 key(Key.S, ctrl = true)
                 key(Key.F2)
-                assertEquals(line, texts().last())
+                assertEquals(line, texts().last(), "$context")
                 assertEquals("70%", slider()!!.config[SemanticsProperties.StateDescription])
                 key(Key.S, ctrl = true)
                 assertEquals(line, texts().last(), "the paused game does not take it, so the text stays true")
@@ -516,9 +522,14 @@ class ShellWiringTest {
 
     /** The game switches the sound on only after the question: until then nobody pressed Ctrl+S. */
     @Test
-    fun theQuestionDoesNotBlameCtrlS() = host(640, 360, music = music(), touchControls = false) {
-        openSettings(InputContext.CopyProtection, soundOn = false)
-        assertEquals("Music volume: 100%", texts().last())
+    fun theQuestionDoesNotBlameCtrlS() {
+        for ((context, text) in listOf(
+            InputContext.CopyProtection to "Music volume: 100%",
+            InputContext.Attract to "Music: off (Ctrl+S turns it on)",
+        )) host(640, 360, music = music(), touchControls = false) {
+            openSettings(context, soundOn = false)
+            assertEquals(text, texts().last(), "$context")
+        }
     }
 
     @Test

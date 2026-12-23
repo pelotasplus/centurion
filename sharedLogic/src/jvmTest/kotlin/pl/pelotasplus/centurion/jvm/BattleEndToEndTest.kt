@@ -91,8 +91,8 @@ class BattleEndToEndTest {
         char('b')
         repeat(5) { tick() }
         char('1')
-        // Wait until deployment & setup complete and battle loop begins (cursor hidden).
-        tickUntil(600, "enter battle loop") { ds.battleUnitCount() > 1 && !cursor.visible }
+        // Wait until deployment & setup are complete and the fanfare begins (cursor hidden).
+        tickUntil(600, "the fanfare") { ds.battleUnitCount() > 1 && !cursor.visible }
     }
 
     /** Finds an editable Roman cohort (non-general, not gone, within commander voice range). */
@@ -440,7 +440,7 @@ class BattleEndToEndTest {
         m.tap(4)
         m.tap(8)
         m.key(GameAction.Confirm)
-        m.tickUntil(600, "enter battle loop (no-mouse)") { m.ds.battleUnitCount() > 1 && !m.cursor.visible }
+        m.tickUntil(600, "the fanfare (no-mouse)") { m.ds.battleUnitCount() > 1 && !m.cursor.visible }
         repeat(15) { m.tick() }
 
         // Space during the fanfare (Q-AUDIO-06) opens the command bar after it; pointer starts at (159, 99).

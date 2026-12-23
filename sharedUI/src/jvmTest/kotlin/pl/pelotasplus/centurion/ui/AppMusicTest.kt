@@ -4,17 +4,27 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import pl.pelotasplus.centurion.audio.MusicPlayer
+import pl.pelotasplus.centurion.audio.MusicStatus
 import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.state.MemorySaveStorage
 import pl.pelotasplus.centurion.util.findCaseInsensitive
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 
@@ -54,7 +64,7 @@ class AppMusicTest {
             }
         }
         try {
-            // Before its first frame, so no song can slip out.
+            // The shell reports the same a moment later; SessionMusicTest covers the start itself.
             assertEquals(listOf("stop", "paused true"), output.take())
             var now = 0L
             fun frames() = repeat(5) { now += 14; scene.render(now * 1_000_000) }
@@ -63,6 +73,30 @@ class AppMusicTest {
             window.isWindowFocused = true
             frames()
             assertEquals(listOf("paused false"), output.take().filter { it.startsWith("paused") })
+        } finally {
+            scene.close()
+        }
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
+    @Test
+    fun theHintReachesSettings() {
+        readyOrSkip() ?: return
+        val data = source(File(System.getenv("CENTURION_DATA_DIR")))
+        val scene = ImageComposeScene(640, 480, Density(1f)) {
+            CenturionApp(
+                data, "data", saves = MemorySaveStorage(), music = MusicPlayer(MusicStatus.Missing, null, null), musicHint = "Do this.",
+            )
+        }
+        try {
+            var now = 0L
+            fun frames() = repeat(5) { now += 14; scene.render(now * 1_000_000) }
+            fun texts(n: SemanticsNode): List<String> =
+                n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + n.children.flatMap(::texts)
+            frames()
+            scene.sendKeyEvent(KeyEvent(Key.F2, KeyEventType.KeyDown))
+            frames()
+            assertContains(scene.semanticsOwners.flatMap { texts(it.rootSemanticsNode) }, "Music is not prepared.\nDo this.")
         } finally {
             scene.close()
         }

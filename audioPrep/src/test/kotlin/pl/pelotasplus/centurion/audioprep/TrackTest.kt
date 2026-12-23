@@ -52,6 +52,9 @@ class TrackTest {
 
         val step = abs(pcm.samples[loopStart] - pcm.samples.last())
         assertTrue(step <= largestStep + 1, "step $step, the tone's own $largestStep")
+        assertEquals(pcm.samples[loopStart - 1], pcm.samples.last(), "the end is the place before the loop")
+        val middle = pcm.samples.size - 480
+        assertTrue(abs(pcm.samples[middle] - plain(middle)) > 4500, "the blend takes 20 ms")
         // Nor does the blend begin with one.
         val steps = pcm.samples.toList().takeLast(2000).zipWithNext { a, b -> abs(b - a) }
         assertTrue(steps.max() <= largestStep * 1.02, "step ${steps.max()} in the blend")
