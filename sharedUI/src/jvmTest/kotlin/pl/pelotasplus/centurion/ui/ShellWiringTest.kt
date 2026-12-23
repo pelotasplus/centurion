@@ -225,6 +225,19 @@ class ShellWiringTest {
         }
     }
 
+    /** Settings is the only way to Debug by touch there: the long help must not push it out of sight. */
+    @Test
+    fun settingsStandAboveAnOpenHelp() {
+        for (context in listOf(InputContext.ChariotRace, InputContext.Arena)) for ((w, h) in sizes) host(w, h) {
+            s.machine.context = context
+            frames()
+            tap("Help")
+            tap("Settings")
+            tap("Debug")
+            assertTrue(state.debugOpen, "$context ${w}x$h")
+        }
+    }
+
     @Test
     fun f12OpensDebugInTheRaceAndTheArena() {
         for (context in listOf(InputContext.ChariotRace, InputContext.Arena)) host(640, 360) {

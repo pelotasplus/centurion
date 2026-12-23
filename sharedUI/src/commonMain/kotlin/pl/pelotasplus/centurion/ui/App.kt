@@ -215,9 +215,9 @@ internal fun Shell(
             onToggleSettings = state::toggleSettings,
             panels = {
                 if (GameSession.Pause.UserPaused in session.pauses) Panel("Paused", "Press Pause to continue.")
-                if (state.helpOpen) KeyboardHelpOverlay(context)
-                // Above the debug panel, which only its button closes by touch.
+                // Above the help and the debug panel: by touch, only its button opens and closes Debug.
                 if (state.settingsOpen && debugInSettings(context)) SettingsPanel(state, offerDebug = true)
+                if (state.helpOpen) KeyboardHelpOverlay(context)
                 if (state.debugOpen) {
                     Panel(
                         "Debug",
@@ -267,9 +267,10 @@ internal fun BoxScope.ShellChrome(
             shellBar()
         }
     } else {
-        // The shell's buttons stay at BottomEnd, in a row, or in the right bar where it has room for them too. Touch controls (+ text entry) sit directly above them, centred (the
-        // arena's on the left until the bout) or in the bars beside the picture, while open panels sit at BottomEnd above
-        // the same buttons and draw on top of the touch controls.
+        // The shell's buttons stay at BottomEnd, in a row, or in the right bar where it has room for them too. Touch
+        // controls (+ text entry) sit directly above them, centred (the arena's on the left until the bout) or in the
+        // bars beside the picture, while open panels sit at BottomEnd above the same buttons and draw on top of the
+        // touch controls.
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val windowWidth = maxWidth
             val windowHeight = maxHeight
@@ -285,7 +286,7 @@ internal fun BoxScope.ShellChrome(
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false)) {
                     val columns = withShell
                         ?: if (touchControls) sideColumns(context, actionStarted, windowWidth, windowHeight, maxHeight) else null
-                    // New buttons when the shell's come or go below: these move, and a held one must let go.
+                    // A safeguard: the buttons move when the shell's come or go below, and a held one must let go.
                     if (columns != null) key(withShell != null) {
                         TouchColumn(
                             columns.left, columns, context, post, onTypeAnswer, touchPress, Modifier.align(Alignment.BottomStart),
