@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -50,16 +52,21 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import pl.pelotasplus.centurion.Placeholder
 import pl.pelotasplus.centurion.archive.ArchiveFormatException
 import pl.pelotasplus.centurion.audio.MusicPlayer
+import pl.pelotasplus.centurion.audio.MusicStatus
 import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.state.SaveStorage
+import kotlin.math.roundToInt
 
 /** Placeholder for targets without a data source yet (web, Android). */
 @Composable
@@ -75,6 +82,7 @@ fun App() {
  * [canvasPointerIcon]: shown over the canvas (desktop passes a blank one). [touchControls]: initial setting.
  * Q-EXIT-01: Restart boots a new [GameSession] with [newOptions]; [onClose] null hides Close.
  * [music] belongs to the app from here on, for all its games: it is closed when the app leaves the composition.
+ * [musicHint]: how to get the music, for Settings when it is missing.
  */
 @Composable
 fun CenturionApp(
@@ -87,10 +95,11 @@ fun CenturionApp(
     onClose: (() -> Unit)? = null,
     saves: SaveStorage? = null,
     music: MusicPlayer = remember { MusicPlayer.silent() },
+    musicHint: String? = null,
 ) {
     val saveStorage = remember(saves) { saves ?: platformSaveStorage() }
-    val state = remember(dataSource, dataLocationLabel, saveStorage) {
-        ShellState(dataSource, dataLocationLabel, touchControls, saves = saveStorage)
+    val state = remember(dataSource, dataLocationLabel, saveStorage, music, musicHint) {
+        ShellState(dataSource, dataLocationLabel, touchControls, saves = saveStorage, music = music, musicHint = musicHint)
     }
     DisposableEffect(music) { onDispose { music.close() } }
     val focused = LocalWindowInfo.current.isWindowFocused
@@ -153,6 +162,8 @@ internal fun Shell(
 
     val frame = session.frameVersion
     val context = machine.context
+    // The game switches its sound on only after the question; before that Ctrl+S is not to blame.
+    val soundOn = machine.soundOn || context == InputContext.CopyProtection
     val showTextEntry = textEntryVisible(context, state.touchControls)
     var textFocused by remember(session) { mutableStateOf(false) }
     val textFocus = remember { FocusRequester() }
@@ -173,6 +184,8 @@ internal fun Shell(
             focus.requestFocus()
         }
     }
+    // A control in Settings may hold the focus when the panel closes or is laid out anew: the keys come back here.
+    LaunchedEffect(session, state.settingsOpen, state.touchControls) { focus.requestFocus() }
     // Entering a direct-drag context drops any pending map long-press so it cannot fire into LandBattle.
     LaunchedEffect(session, context) {
         if (touchUsesDirectDrag(context)) pointer.touch.clear()
@@ -188,7 +201,11 @@ internal fun Shell(
         val firstPress = shellKeys.firstPress(e.key, pressed)
         when (val r = HostKeys.map(e.key, e.utf16CodePoint, pressed, e.isShiftPressed, e.isCtrlPressed, e.isAltPressed)) {
             null -> return false
-            is HostInput.Game -> session.hostKey(r.key)
+            is HostInput.Game -> {
+                session.hostKey(r.key)
+                // The game is paused and drops them: Tab, arrows and the rest work the panel.
+                if (state.settingsOpen) return false
+            }
             is HostInput.Shell -> if (firstPress) when (r.action) {
                 ShellAction.Help -> state.toggleHelp()
                 ShellAction.Settings -> state.toggleSettings()
@@ -225,7 +242,7 @@ internal fun Shell(
             panels = {
                 if (GameSession.Pause.UserPaused in session.pauses) Panel("Paused", "Press Pause to continue.")
                 // Above the help and the debug panel: by touch, only its button opens and closes Debug.
-                if (state.settingsOpen && debugInSettings(context)) SettingsPanel(state, offerDebug = true)
+                if (state.settingsOpen && debugInSettings(context)) SettingsPanel(state, offerDebug = true, soundOn = soundOn)
                 if (state.helpOpen) KeyboardHelpOverlay(context)
                 if (state.debugOpen) {
                     Panel(
@@ -233,7 +250,7 @@ internal fun Shell(
                         "tick $frame\ncontext $context" + if (machine.debugModified) "\ndebug-modified" else "",
                     )
                 }
-                if (state.settingsOpen && !debugInSettings(context)) SettingsPanel(state)
+                if (state.settingsOpen && !debugInSettings(context)) SettingsPanel(state, soundOn = soundOn)
             },
             textEntry = { TextEntryOverlay(session, frame, textFocus, onFocused = { textFocused = it }) },
         )
@@ -272,7 +289,13 @@ internal fun BoxScope.ShellChrome(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            panels()
+            Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                panels()
+            }
             shellBar()
         }
     } else {
@@ -382,7 +405,7 @@ internal fun Modifier.gamePointer(session: GameSession, pointer: CanvasPointer):
     }
 
 @Composable
-internal fun SettingsPanel(state: ShellState, offerDebug: Boolean = false) {
+internal fun SettingsPanel(state: ShellState, offerDebug: Boolean = false, soundOn: Boolean = true) {
     val hasShipped = remember(state) { state.hasShippedSaves() }
     Surface(Modifier.widthIn(max = 320.dp), tonalElevation = 4.dp, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -399,7 +422,28 @@ internal fun SettingsPanel(state: ShellState, offerDebug: Boolean = false) {
                 Button({ state.importShipped() }) { Text("Import shipped saves") }
             }
             state.importStatus?.let { Text(it) }
+            MusicSettings(state, soundOn)
         }
+    }
+}
+
+/** The slider stays while the music is off: at 0 it is the way back, and after Ctrl+S it sets the volume for later. */
+@Composable
+private fun MusicSettings(state: ShellState, soundOn: Boolean) {
+    val volume = state.musicVolume
+    // Selectable for the command in the hint.
+    SelectionContainer { Text(musicLine(state.musicStatus, soundOn, volume, state.musicHint)) }
+    if (state.musicStatus == MusicStatus.Ready) {
+        Slider(
+            value = volume.toFloat(),
+            onValueChange = { state.changeMusicVolume(it.roundToInt()) },
+            modifier = Modifier.semantics {
+                contentDescription = "Music volume"
+                stateDescription = "$volume%"
+            },
+            valueRange = 0f..100f,
+            steps = 9, // between the ends: every 10
+        )
     }
 }
 

@@ -163,6 +163,7 @@ class ActionInjectorTest {
         InputContext.entries.forEach { assertTrue(Bindings.forContext(it).isNotEmpty(), "$it") }
         val stolen = Regex("""(^|[ ,/])([A-Za-z0-9]|Space|Enter|Esc)($|[ ,/])""")
         Bindings.shell.forEach { assertFalse(stolen.containsMatchIn(it.keys), it.keys) }
+        assertEquals(listOf("Ctrl+S"), Bindings.everywhere.map { it.keys }, "the original's own, so not the shell's")
         assertTrue(Bindings.forContext(InputContext.Attract).any { "click" in it.keys })
         assertTrue(Bindings.forContext(InputContext.CopyProtection).any { it.keys == "Esc" && "accept" in it.action })
     }

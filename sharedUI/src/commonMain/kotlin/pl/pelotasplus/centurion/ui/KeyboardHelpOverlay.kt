@@ -21,7 +21,7 @@ import pl.pelotasplus.centurion.input.InputContext
 fun contextLabel(context: InputContext): String =
     context.name.replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase().replaceFirstChar { it.uppercaseChar() }
 
-fun helpBindings(context: InputContext): List<Binding> = Bindings.shell + Bindings.forContext(context)
+fun helpBindings(context: InputContext): List<Binding> = Bindings.shell + Bindings.everywhere + Bindings.forContext(context)
 
 /** F1 / Help button; the session is paused while it is open. */
 @Composable

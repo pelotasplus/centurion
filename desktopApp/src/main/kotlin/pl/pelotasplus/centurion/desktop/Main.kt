@@ -44,6 +44,7 @@ fun main(args: Array<String>) {
                 onClose = ::exitApplication,
                 saves = saves,
                 music = music,
+                musicHint = "Run: ${musicCommand(musicDir, path)}",
             )
         }
     }
@@ -76,9 +77,13 @@ internal fun musicDirArg(args: Array<String>): String? {
     return path
 }
 
+/** Makes the songs of [dataDir] into [musicDir]. */
+internal fun musicCommand(musicDir: File, dataDir: String): String =
+    "./gradlew :audioPrep:run --args=\"--data-dir '$dataDir' --out '${musicDir.absolutePath}'\""
+
 /** How to get music into [musicDir], in one line; null if it is there. */
 internal fun musicHint(status: MusicStatus, musicDir: File, dataDir: String): String? {
-    val command = "./gradlew :audioPrep:run --args=\"--data-dir '$dataDir' --out '${musicDir.absolutePath}'\""
+    val command = musicCommand(musicDir, dataDir)
     return when (status) {
         MusicStatus.Ready -> null
         MusicStatus.Unusable -> "The music in ${musicDir.absolutePath} cannot be used. To make it again: $command"

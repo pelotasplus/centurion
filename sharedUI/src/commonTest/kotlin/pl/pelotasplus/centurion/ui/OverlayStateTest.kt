@@ -69,6 +69,9 @@ class OverlayStateTest {
         val a = helpBindings(InputContext.Attract)
         assertTrue(Binding("click/tap", "skip") in a)
         assertFalse(Binding("Esc", "accept") in a)
+        for (context in InputContext.entries) {
+            assertEquals(1, helpBindings(context).count { it == Binding("Ctrl+S", "sound on / off") }, "$context")
+        }
     }
 
     @Test

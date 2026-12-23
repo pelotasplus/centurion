@@ -11,6 +11,9 @@ object Bindings {
         Binding("Pause", "pause"),
     )
 
+    /** The original's own keys that work in every context. */
+    val everywhere = listOf(Binding("Ctrl+S", "sound on / off"))
+
     fun forContext(c: InputContext): List<Binding> = when (c) {
         InputContext.CopyProtection -> listOf(
             Binding("A-Z, 0-9, Space", "type answer"),

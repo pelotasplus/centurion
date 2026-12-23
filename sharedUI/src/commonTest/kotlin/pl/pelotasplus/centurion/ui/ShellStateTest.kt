@@ -1,5 +1,7 @@
 package pl.pelotasplus.centurion.ui
 
+import pl.pelotasplus.centurion.audio.MusicPlayer
+import pl.pelotasplus.centurion.audio.MusicStatus
 import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.state.MemorySaveStorage
@@ -107,5 +109,35 @@ class ShellStateTest {
         assertTrue(state.hasShippedSaves())
         assertTrue(state.hasShippedSaves())
         assertEquals(1, listCalls)
+    }
+
+    @Test
+    fun volumeReachesThePlayer() {
+        val music = MusicPlayer(MusicStatus.Ready, null, null)
+        music.volume = 40
+        val state = ShellState(empty, "x", music = music) { LoadResult.Ready(emptyMap()) }
+        assertEquals(40, state.musicVolume, "the player's own at first")
+        for ((asked, heard) in listOf(70 to 70, 130 to 100, -5 to 0)) {
+            state.changeMusicVolume(asked)
+            assertEquals(heard, music.volume, "$asked")
+            assertEquals(heard, state.musicVolume, "$asked")
+        }
+    }
+
+    @Test
+    fun eachMusicStatusHasItsText() {
+        fun line(status: MusicStatus, soundOn: Boolean = true, volume: Int = 70, hint: String? = "Run: it") =
+            musicLine(status, soundOn, volume, hint)
+        assertEquals("Music volume: 70%", line(MusicStatus.Ready))
+        assertEquals("Music: off", line(MusicStatus.Ready, volume = 0))
+        for (volume in listOf(70, 0)) {
+            assertEquals("Music: off (Ctrl+S turns it on)", line(MusicStatus.Ready, soundOn = false, volume = volume))
+        }
+        for (soundOn in listOf(true, false)) {
+            assertEquals("Music is not prepared.\nRun: it", line(MusicStatus.Missing, soundOn))
+            assertEquals("The prepared music is incomplete or from another version.\nRun: it", line(MusicStatus.Unusable, soundOn))
+            assertEquals("No music on this platform yet.", line(MusicStatus.Unsupported, soundOn))
+        }
+        assertEquals("Music is not prepared.", line(MusicStatus.Missing, hint = null))
     }
 }

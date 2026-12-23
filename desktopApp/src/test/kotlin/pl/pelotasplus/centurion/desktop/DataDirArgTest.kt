@@ -70,6 +70,7 @@ class DataDirArgTest {
     fun missingMusicIsExplainedInOneLine() {
         assertNull(musicHint(MusicStatus.Ready, File("/m"), "/data"))
         val command = """./gradlew :audioPrep:run --args="--data-dir '/data' --out '/m m'""""
+        assertEquals(command, musicCommand(File("/m m"), "/data"), "the one that Settings shows")
         assertEquals("No music in /m m. To make it: $command", musicHint(MusicStatus.Missing, File("/m m"), "/data"))
         assertEquals("The music in /m m cannot be used. To make it again: $command", musicHint(MusicStatus.Unusable, File("/m m"), "/data"))
     }

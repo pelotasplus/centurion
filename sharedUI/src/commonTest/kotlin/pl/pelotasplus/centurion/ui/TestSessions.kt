@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.ui
 
+import pl.pelotasplus.centurion.audio.MusicPlayer
 import pl.pelotasplus.centurion.boot.BootAssets
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.machine.BootOptions
@@ -30,11 +31,12 @@ object TestSessions {
     }
 
     /** An idle script over [ds]. */
-    fun session(ds: () -> DsImage = ::DsImage): GameSession = GameSession(
+    fun session(ds: () -> DsImage = ::DsImage, music: MusicPlayer = MusicPlayer.silent()): GameSession = GameSession(
         LoadResult.Ready(emptyMap()),
         BootOptions(biosTicks = 4),
         machineFactory = { _, _ -> GameMachine(ds(), assets) },
         script = { idle() },
+        music = music,
     )
 
     private suspend fun GameScheduler.idle(): Nothing {
