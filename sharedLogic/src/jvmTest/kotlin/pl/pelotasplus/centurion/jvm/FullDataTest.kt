@@ -245,7 +245,7 @@ class FullDataTest {
     /**
      * MAIN prologue + ov1:B18A (seed 4) against the slice 67 DS dumps. The capture skipped ROMULUS with a key
      * (box over ROMULUS, slot 1 unmarked, box slot 0 = 382) and ended the box with a key before tick 473
-     * (palette phase 3 = 18 steps from 382). Excluded: host/heap/stack/timing/sound bytes and Plan 3's.
+     * (palette phase 3 = 18 steps from 382). Excluded: host/heap/stack/timing/music-cache bytes and Plan 3's.
      */
     @Test
     fun bootInitMatchesSlice67() {
@@ -301,7 +301,7 @@ class FullDataTest {
 
     private companion object {
         val BEFORE_EXCLUDED = listOf(
-            0x3EEA..0x3EEA, // sound device (ov0 0x1B, driver detect)
+            0x3EEA..0x3EEA, // sound device (ov0 0x1B, driver detect); the port sets it in bootInit
             0x9AF0..0x9AF3, // INT 12h memory size (8268)
             0x9B52..0x9B53, // 7E50 allocation
             0xA3BE..0xA433, // C runtime heap, args, environment
@@ -309,14 +309,13 @@ class FullDataTest {
             0xC0E4..0xC0E4, // current DOS drive (017f:1E05)
             0xCA60..0xDFFF, // stack, environment strings
         )
-        val AFTER_EXCLUDED = BEFORE_EXCLUDED + listOf(
+        val AFTER_EXCLUDED = BEFORE_EXCLUDED.filter { 0x3EEA !in it } + listOf(
             0x0042..0x0045, // PIT ticks (Spice86 spends ~40 ticks after the attract)
             0x0086..0x00A1, // saved INT 8/9/24h vectors (9E..A1 = INT 9), 8A tick divider, 8B sound flag copy, 8C..8F loader far pointer
             0x00B8..0x00B9, // Spice86 driver reports y 99 after 066A(160, 100)
             0x00C6..0x00C7, // sound driver init result (5E86)
             0x0254..0x0255, // picture cache slot 0, MAP.CBM (Plan 3)
             0x0684..0x0685, // pointer sprite handle = DS:C0E2 (heap)
-            0x3EE9..0x3EED, // sound driver
             0x6AE2..0x6AE2, // last palette step: capture 468, port 467 (Q-BOOT-08: one tick of drawing latency)
             0x9B48..0x9B55, // glyph blit scratch (8D56), last text drawn by the attract
             0xA694..0xA695, // pointer save-under segment (heap)

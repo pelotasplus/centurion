@@ -1155,6 +1155,17 @@ This file is the source of truth for tests and debug behaviour.
 - Tests: `SongPathTest.Q_AUDIO_04_anEndedSongStaysSilent`
 - Status: decided
 
+### Q-AUDIO-06 Sound is on at start; the fanfare holds up each land battle
+- Subsystem: audio / start (`ov1:B255`), land battle (`ov2:E052..E077`)
+- Proof: the AdLib detection sets `DS:3EEA` = `12` (`ov1:B0FB`), before the question. `ov1:B255` calls `5E86`: driver loaded → `3EE9` = `FF` (`5EA2`), `3EEC` = `FFFF` (`5EA7`). After the tactic menu `ov2:E052` compares `3EE9` with `FF`: if equal, it plays the first battle song and waits until timer 2 reaches `1B0` = 432 ticks (`E067..E071`), then plays the second; else the second at once. The wait reads no input and does not look at `3EE9` again
+- Observed: `captures/slice67/after-init.bin` has `FF 12 00 FF FF` at `3EE9`. Each land battle starts 432 ticks (5.9 s) after the tactic menu, and no key skips that. Ctrl+S (`0428`) flips `3EE9`; after it there is no wait, but during the wait it only mutes. Presses during the wait are kept: `E048..E04F` clears the press counts before it, and nothing clears them or the type-ahead after it, so a click, Space or Enter opens the command bar at the end of the first battle step (`D0F2`)
+- Test vector: after `bootInit`: `3EE9` = `FF`, `3EEA` = `12`, `3EEC` = `FFFF`. Armenia: `play(11)`, 432 ticks, `play(12)`; Alpes: 9 and 10. Sound off: 12 or 10 at once. Click on tick 100 of the wait → command bar 12 ticks after `play(12)` (Alpes: 10)
+- Decision: faithful
+- Rationale: original behaviour. The values are the same with and without music files, so music never changes the game; without them the wait is silent
+- Owner discussion: 2026-12-23, Recommend value adopted
+- Tests: `InitTest.Q_AUDIO_06_soundIsOnAfterTheQuestion`, `InitTest.ctrlSTurnsItOff`, `BattleEndToEndTest.Q_AUDIO_06_theFanfareComesFirst`, `BattleEndToEndTest.Q_AUDIO_06_noFanfareWithSoundOff`, `LandBattleFlowTest.fanfareWaits432TicksWhenSoundEnabled`, `LandBattleFlowTest.Q_AUDIO_06_inputDuringTheFanfareCountsAfterIt`, `LandBattleFlowTest.Q_AUDIO_06_theTacticMenuClickDoesNotCount`, `LandBattleFlowTest.Q_AUDIO_06_ctrlSDuringTheFanfareKeepsTheWait`, `FullDataTest.bootInitMatchesSlice67`, `BootStateTest.dsAndRngAtHandoff`
+- Status: decided
+
 ## Pending
 
 None. A stub goes here until its entry is completed with the owner, before the subsystem is implemented.

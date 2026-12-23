@@ -257,9 +257,9 @@ class BattleEndToEndTest {
         ml.pickBalancedFrontalAssault()
         repeat(15) { ml.tick() }
 
-        // Open command bar via Space, trigger Retreat ('r'), dismiss "Run Away!\nRun Away!".
+        // Space during the fanfare (Q-AUDIO-06) opens the command bar after it; trigger Retreat ('r'), dismiss "Run Away!\nRun Away!".
         ml.char(' ')
-        ml.tickUntil(60, "open command bar for retreat") { ml.cursor.visible }
+        ml.tickUntil(492, "open command bar for retreat") { ml.cursor.visible }
         ml.char('r')
         ml.tickUntil(60, "retreat confirmation box") { !ml.cursor.visible }
         ml.assertBox("Run Away!\nRun Away!")
@@ -327,12 +327,11 @@ class BattleEndToEndTest {
         val m = r.m
         m.startAlpesWarFromMap()
         m.pickBalancedFrontalAssault()
-        // Let at least one battle step execute before opening the command bar.
         repeat(15) { m.tick() }
 
-        // Open command bar via Space.
+        // Space during the fanfare (Q-AUDIO-06): the bar opens after it, on the first battle step.
         m.char(' ')
-        m.tickUntil(60, "open command bar") { m.cursor.visible }
+        m.tickUntil(492, "open command bar") { m.cursor.visible }
 
         // Press 's' to view all Roman orders, then click to dismiss back to command bar.
         val barPixels = m.display.screen.pixels.copyOf()
@@ -444,9 +443,9 @@ class BattleEndToEndTest {
         m.tickUntil(600, "enter battle loop (no-mouse)") { m.ds.battleUnitCount() > 1 && !m.cursor.visible }
         repeat(15) { m.tick() }
 
-        // Open command bar via Space; pointer starts at (159, 99).
+        // Space during the fanfare (Q-AUDIO-06) opens the command bar after it; pointer starts at (159, 99).
         m.char(' ')
-        m.tickUntil(60, "open command bar (no-mouse)") { m.cursor.visible }
+        m.tickUntil(492, "open command bar (no-mouse)") { m.cursor.visible }
         assertEquals(159 to 99, m.pointer(), "battle pointer starts at (159, 99)")
 
         // Steer pointer with arrow keys onto an editable Roman cohort cell.
@@ -517,6 +516,70 @@ class BattleEndToEndTest {
         assertEquals(1, m.ds.u16(BATTLES_FOUGHT))
         assertEquals(1, m.ds.u16(BATTLES_WON))
         assertEquals(InputContext.StrategicMap, m.context)
+    }
+
+    /** The songs since the last stop. */
+    private fun MapRun.battleSongs() = events.takeLastWhile { it != STOP }
+
+    /** Picks formation and tactic; returns the ticks from the tactic key to the first song. */
+    private fun MapRun.ticksToFirstSong(): Long {
+        m.char('b')
+        repeat(5) { m.tick() }
+        assertEquals(emptyList(), battleSongs(), "silent during the menus")
+        val from = m.ticks
+        m.post(GameAction.Char('1'.code))
+        m.tickUntil(20, "first battle song") { battleSongs().isNotEmpty() }
+        return m.ticks - from
+    }
+
+    private fun MapRun.assertFanfare(first: Int, second: Int) {
+        assertTrue(m.soundOn)
+        ticksToFirstSong()
+        assertEquals(listOf(first), battleSongs())
+        repeat(431) { m.tick() }
+        assertEquals(listOf(first), battleSongs(), "431 ticks")
+        m.tick()
+        assertEquals(listOf(first, second), battleSongs(), "432 ticks")
+    }
+
+    /** A battle in Armenia, which is not a barbarian province, 10 ticks after the map is shown. */
+    private fun armeniaBattle(): MapRun? = mapHandoff { run ->
+        waitTicks(10)
+        landBattle(run.m, province = 20, legion = 0, enemy = 0xFF)
+    }
+
+    private fun MapRun.untilBattle() = m.tickUntil(20, "enter LandBattle") { m.context == InputContext.LandBattle }
+
+    /** docs/quirks.md Q-AUDIO-06. */
+    @Test
+    fun Q_AUDIO_06_theFanfareComesFirst() {
+        val r = armeniaBattle() ?: return
+        r.untilBattle()
+        r.assertFanfare(11, 12)
+
+        val barbarian = mapLoop(hooks = GameHooks()) ?: return
+        barbarian.m.startAlpesWarFromMap()
+        barbarian.assertFanfare(9, 10)
+    }
+
+    @Test
+    fun Q_AUDIO_06_noFanfareWithSoundOff() {
+        val on = armeniaBattle() ?: return
+        on.untilBattle()
+        val toFanfare = on.ticksToFirstSong()
+
+        val off = armeniaBattle() ?: return
+        off.m.post(GameAction.ToggleSound)
+        off.untilBattle()
+        assertFalse(off.m.soundOn)
+        assertEquals(toFanfare, off.ticksToFirstSong(), "no wait")
+        assertEquals(listOf(12), off.battleSongs())
+
+        val barbarian = mapLoop(hooks = GameHooks()) ?: return
+        barbarian.m.key(GameAction.ToggleSound)
+        barbarian.m.startAlpesWarFromMap()
+        assertEquals(toFanfare, barbarian.ticksToFirstSong(), "no wait")
+        assertEquals(listOf(10), barbarian.battleSongs())
     }
 
     @Test

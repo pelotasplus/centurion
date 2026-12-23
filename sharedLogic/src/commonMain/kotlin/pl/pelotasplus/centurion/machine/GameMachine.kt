@@ -152,6 +152,9 @@ class GameMachine(
 
     fun start(script: suspend GameScheduler.() -> Unit) = scheduler.start(script)
 
+    /** The sound switch, set by `bootInit` whether or not there are music files (Q-AUDIO-06). */
+    val soundOn: Boolean get() = ds.u8(SOUND_ON_DS) == 0xFF
+
     /**
      * `017f:5D29`: deduplicates against `DS:3EEE` ([CURRENT_SONG_DS]) before calling `music.play`.
      *
@@ -174,6 +177,9 @@ class GameMachine(
     companion object {
         /** Current song byte in DS (`017f:5D20`, `5D29`; initialised `0xFF` in `OVL0.OVL`). */
         const val CURRENT_SONG_DS = 0x3EEE
+
+        /** Sound switch byte in DS: `FF` on, 0 off; Ctrl+S flips it (`017f:0428`). */
+        const val SOUND_ON_DS = 0x3EE9
     }
 }
 

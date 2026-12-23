@@ -25,6 +25,7 @@ import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.LEADER_NAMES
 import pl.pelotasplus.centurion.strategic.LEVELS
 import pl.pelotasplus.centurion.strategic.MESSAGE
+import pl.pelotasplus.centurion.strategic.MenuDesc
 import pl.pelotasplus.centurion.strategic.NEIGHBOURS
 import pl.pelotasplus.centurion.strategic.PANEL_COLOUR
 import pl.pelotasplus.centurion.strategic.PLACE_NAMES
@@ -33,6 +34,7 @@ import pl.pelotasplus.centurion.strategic.strcpy
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LandBattleFlowTest {
@@ -480,6 +482,81 @@ class LandBattleFlowTest {
         guard = 0
         while ("play:10" !in musicOff.events && guard++ < 20) mOff.tick()
         assertEquals(listOf("stop", "play:10"), musicOff.events)
+    }
+
+    /** A battle in the first tick of its fanfare; [tactic] picks the tactic. */
+    private fun startFanfare(tactic: (GameMachine) -> Unit = { postChar(it, '1') }): Pair<GameMachine, RecordingMusic> {
+        val (m, music) = setupFlowMachine(soundEnabled = true)
+        m.start { landBattle(m, province = 11, legion = 0, enemy = 0xFF) }
+        m.tick()
+        postChar(m, 'b')
+        repeat(5) { m.tick() }
+        tactic(m)
+        var guard = 0
+        while ("play:9" !in music.events && guard++ < 20) m.tick()
+        assertEquals(listOf("stop", "play:9"), music.events)
+        return m to music
+    }
+
+    /** Ticks from the first battle song to the open command bar, or null when it stays shut for 60 ticks. */
+    private fun ticksToCommandBar(m: GameMachine, music: RecordingMusic): Int? {
+        var guard = 0
+        while ("play:10" !in music.events && guard++ < 440) {
+            assertFalse(m.cursor.visible, "no bar during the fanfare")
+            m.tick()
+        }
+        assertEquals(listOf("stop", "play:9", "play:10"), music.events)
+        for (t in 0..60) {
+            if (m.cursor.visible) return t
+            m.tick()
+        }
+        return null
+    }
+
+    /**
+     * `ov2:E048..E04F` clears the press counts before the fanfare and nothing clears them or the type-ahead after it,
+     * so `D0F2` finds what was pressed meanwhile at the end of the first battle step.
+     */
+    @Test
+    fun Q_AUDIO_06_inputDuringTheFanfareCountsAfterIt() {
+        val press = listOf<GameAction>(GameAction.PointerButton(1, true), GameAction.PointerButton(1, false))
+        for (input in listOf(press, listOf(GameAction.Char(' '.code)), listOf(GameAction.Confirm))) {
+            val (m, music) = startFanfare()
+            val from = m.ticks
+            repeat(100) { m.tick() }
+            input.forEach { m.post(it); m.tick() }
+            assertEquals(12, ticksToCommandBar(m, music), "$input")
+            assertEquals(432L + 12, m.ticks - from, "$input does not shorten the wait")
+        }
+        val (m, music) = startFanfare()
+        assertNull(ticksToCommandBar(m, music), "no input, no bar")
+    }
+
+    /** The menu waits for the release (`35DB`), so no button is held into the fanfare. */
+    @Test
+    fun Q_AUDIO_06_theTacticMenuClickDoesNotCount() {
+        val (m, music) = startFanfare { m ->
+            val d = MenuDesc(m.ds, TACTIC_MENU)
+            m.post(GameAction.PointerMove(d.x1 + d.boxX1(0) + 1, d.y1 + d.boxY1(0) + 1))
+            m.post(GameAction.PointerButton(1, true))
+            repeat(30) { m.tick() }
+            m.post(GameAction.PointerButton(1, false))
+        }
+        assertNull(ticksToCommandBar(m, music))
+    }
+
+    /** `ov2:E052` reads the switch once: Ctrl+S mutes, but the wait and the second song stay. */
+    @Test
+    fun Q_AUDIO_06_ctrlSDuringTheFanfareKeepsTheWait() {
+        val (m, music) = startFanfare()
+        repeat(100) { m.tick() }
+        m.post(GameAction.ToggleSound)
+        repeat(331) { m.tick() }
+        assertFalse(m.soundOn)
+        assertEquals(listOf("stop", "play:9"), music.events)
+        m.tick()
+        assertEquals(listOf("stop", "play:9", "play:10"), music.events)
+        assertNull(ticksToCommandBar(m, music), "Ctrl+S is not a key press")
     }
 
     @Test

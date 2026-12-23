@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.input
 
+import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.state.DsImage
 
 /** Int 9 handler `017f:0400` (held bits `DS:00A2..A5`), the BIOS type-ahead ring and the `017f:03AA` read. */
@@ -45,7 +46,7 @@ class PcKeyboard(private val ds: DsImage, val bufferCapacity: Int = 15) {
     private fun isr(raw: Int, flags: Int) {
         ds.w8(FLAGS, flags)
         if (raw == ScanCodes.S && flags and FLAG_CTRL != 0) {
-            ds.w8(SOUND_ENABLED, ds.u8(SOUND_ENABLED) xor 0xFF)
+            ds.w8(GameMachine.SOUND_ON_DS, ds.u8(GameMachine.SOUND_ON_DS) xor 0xFF)
             return
         }
         var al = raw and 0x7F
@@ -74,7 +75,6 @@ class PcKeyboard(private val ds: DsImage, val bufferCapacity: Int = 15) {
         private const val FLAGS = 0xA4
         private const val COUNTER = 0xA5
         private const val TABLE = 0xA6
-        private const val SOUND_ENABLED = 0x3EE9
         private const val VIDEO_WORD = 0x9AB2 // 6 = Tandy (exe_code:0431)
     }
 }

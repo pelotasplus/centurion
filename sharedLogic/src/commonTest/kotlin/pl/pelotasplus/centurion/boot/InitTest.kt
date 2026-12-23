@@ -11,6 +11,7 @@ import pl.pelotasplus.centurion.strategic.StrategicAssets
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -125,6 +126,36 @@ class InitTest {
         // Screen cleared after the question (colour 0).
         assertTrue(r.m.display.screen.pixels.all { it.toInt() == 0 })
         assertEquals(11, ds.u8(0x110E + 36 + 9))
+    }
+
+    /** docs/quirks.md Q-AUDIO-06: `017f:5E86`, and `3EEA` from the detection at `ov1:B0FB`. */
+    @Test
+    fun Q_AUDIO_06_soundIsOnAfterTheQuestion() {
+        val r = run()
+        val ds = r.m.ds
+        ds.w8(0x3EE9, 0)
+        ds.w8(0x3EEA, 0x11)
+        ds.w8(0x3EEB, 0x77)
+        ds.w16(0x3EEC, 0)
+        assertFalse(r.m.soundOn)
+        r.enter()
+        assertEquals(listOf(0xFF, 0x12, 0x77), (0x3EE9..0x3EEB).map(ds::u8))
+        assertEquals(0xFFFF, ds.u16(0x3EEC))
+        assertTrue(r.m.soundOn)
+    }
+
+    @Test
+    fun ctrlSTurnsItOff() {
+        val r = run()
+        r.enter()
+        assertTrue(r.m.soundOn)
+        r.m.post(GameAction.ToggleSound)
+        r.m.tick()
+        assertFalse(r.m.soundOn)
+        assertEquals(0, r.m.ds.u8(GameMachine.SOUND_ON_DS))
+        r.m.post(GameAction.ToggleSound)
+        r.m.tick()
+        assertTrue(r.m.soundOn)
     }
 
     /** ov1:B18A loads archive 5 (MAP) into slot 0 after attract, just before ov1:B397(3..5). */

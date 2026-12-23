@@ -14,7 +14,6 @@ import pl.pelotasplus.centurion.strategic.waitClick
 import pl.pelotasplus.centurion.strategic.waitSinceMark0
 import pl.pelotasplus.centurion.timing.GameScheduler
 
-private const val SOUND_ENABLED = 0x3EE9
 private const val FANFARE_TICKS = 0x1B0 // 432 PIT ticks (ov2:E06E)
 private const val BATTLE_STEP_TICKS = 12 // ov2:E135
 
@@ -86,7 +85,7 @@ suspend fun GameScheduler.landBattle(m: GameMachine, province: Int, legion: Int,
         sim.afterSetup(legion)
         m.mouse.pressCount(0)
         m.mouse.pressCount(1)
-        if (m.ds.u8(SOUND_ENABLED) == 0xFF) {
+        if (m.soundOn) {
             m.timer.mark(2)
             m.playSong(m.ds.u8(BATTLE_SONGS))
             while (m.timer.elapsed(2) < FANFARE_TICKS) nextTick()
