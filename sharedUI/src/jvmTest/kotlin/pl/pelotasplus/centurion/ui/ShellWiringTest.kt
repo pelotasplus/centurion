@@ -620,7 +620,15 @@ class ShellWiringTest {
         player.volume = 70
         host(640, 320, fontScale = 2f, music = player) {
             openSettings()
-            assertTrue(scrollTo(::slider))
+            // By finger: after a wheel, Compose now and then ignores the next drag.
+            val bottom = Offset(w - 100f, 200f)
+            repeat(12) {
+                press(1, bottom)
+                for (n in 1..4) move(1, bottom - Offset(0f, 20f * n))
+                lift(1)
+                frames(60)
+            }
+            assertEquals(slider()!!.size.height.toFloat(), slider()!!.boundsInRoot.height, "the slider is in view")
             val from = sliderAt(20)
             press(1, from)
             for (n in 1..6) move(1, from + Offset(0f, 20f * n))
