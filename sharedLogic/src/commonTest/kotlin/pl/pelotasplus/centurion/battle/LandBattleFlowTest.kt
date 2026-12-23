@@ -6,6 +6,7 @@ import pl.pelotasplus.centurion.input.Bindings
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.input.ScanCodes
+import pl.pelotasplus.centurion.input.SoftwareCursor
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.MainStartup
@@ -533,6 +534,30 @@ class LandBattleFlowTest {
             repeat(100) { m.tick() }
             input?.let(m::post)
             assertNull(ticksToCommandBar(m, music), "$input: no bar")
+        }
+    }
+
+    /** Over Retreat, a button held since the fanfare opened its box at once. */
+    @Test
+    fun Q_INPUT_06_aButtonHeldSinceTheFanfareDoesNothingInTheBar() {
+        for (button in listOf(1, 2)) {
+            val (m, music) = startFanfare()
+            repeat(100) { m.tick() }
+            m.post(GameAction.PointerMove(266, 10))
+            m.post(GameAction.PointerButton(button, true))
+            assertEquals(12, ticksToCommandBar(m, music), "button $button: the bar opens on the same tick")
+            val depth = m.ds.u8(SoftwareCursor.DEPTH)
+            fun assertWaits(label: String) = repeat(60) {
+                assertTrue(m.cursor.visible, "button $button, $label: the bar is open")
+                assertEquals(depth, m.ds.u8(SoftwareCursor.DEPTH), "button $button, $label: no box")
+                m.tick()
+            }
+            assertWaits("held")
+            m.post(GameAction.PointerButton(button, false))
+            assertWaits("let go")
+            m.post(GameAction.PointerButton(button, true))
+            repeat(3) { m.tick() }
+            assertEquals(depth + 1, m.ds.u8(SoftwareCursor.DEPTH), "button $button, pressed anew: the retreat box")
         }
     }
 

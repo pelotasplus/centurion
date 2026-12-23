@@ -106,7 +106,7 @@ internal suspend fun GameScheduler.checkAndRunCommandBar(
         ds.w8(KEY, k)
     }
     if (triggered) {
-        m.keyboard.flush()
+        m.endHolds() // not in DOS: what is held must be pressed again (Q-INPUT-06)
         m.gfx.finishBack()
         drawField(m.gfx, assets)
         drawMen(m.gfx, assets)
