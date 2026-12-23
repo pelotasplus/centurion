@@ -26,3 +26,5 @@ Original bugs/quirks and how the port handles them: [docs/quirks.md](docs/quirks
 ## License
 
 MIT, see [LICENSE](LICENSE). Applies to this code only, not to the game data.
+Parts derived from other projects keep their own licenses, see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
