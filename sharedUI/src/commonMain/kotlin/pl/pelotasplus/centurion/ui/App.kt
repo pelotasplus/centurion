@@ -80,7 +80,7 @@ fun App() {
 }
 
 /**
- * [canvasPointerIcon]: shown over the canvas (desktop passes a blank one). [touchControls]: initial setting.
+ * [canvasPointerIcon]: shown over the canvas (desktop passes a blank one). [settings]: read at the start, kept up to date.
  * Q-EXIT-01: Restart boots a new [GameSession] with [newOptions]; [onClose] null hides Close.
  * [music] belongs to the app from here on, for all its games: it is closed when the app leaves the composition.
  * [musicHint]: how to get the music, for Settings when it is missing.
@@ -91,16 +91,16 @@ fun CenturionApp(
     dataLocationLabel: String,
     options: BootOptions = BootOptions(biosTicks = 0),
     canvasPointerIcon: PointerIcon = PointerIcon.Default,
-    touchControls: Boolean = false,
     newOptions: () -> BootOptions = { options },
     onClose: (() -> Unit)? = null,
     saves: SaveStorage? = null,
     music: MusicPlayer = remember { MusicPlayer.silent() },
     musicHint: String? = null,
+    settings: SettingsStore = remember { MemorySettingsStore() },
 ) {
     val saveStorage = remember(saves) { saves ?: platformSaveStorage() }
-    val state = remember(dataSource, dataLocationLabel, saveStorage, music, musicHint) {
-        ShellState(dataSource, dataLocationLabel, touchControls, saves = saveStorage, music = music, musicHint = musicHint)
+    val state = remember(dataSource, dataLocationLabel, saveStorage, music, musicHint, settings) {
+        ShellState(dataSource, dataLocationLabel, settings, saves = saveStorage, music = music, musicHint = musicHint)
     }
     DisposableEffect(music) { onDispose { music.close() } }
     val focused = LocalWindowInfo.current.isWindowFocused
@@ -412,6 +412,7 @@ internal fun SettingsPanel(state: ShellState, offerDebug: Boolean = false, sound
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Settings", style = MaterialTheme.typography.titleMedium)
             Text("Game data: ${state.dataLocationLabel}")
+            state.settingsProblem?.let { Text(it) }
             // Debug wraps to a line of its own where the text is too large.
             FlowRow(itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Switch(state.touchControls, { state.toggleTouchControls() })

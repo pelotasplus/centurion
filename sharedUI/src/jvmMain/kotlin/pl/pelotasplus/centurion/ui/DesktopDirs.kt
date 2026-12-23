@@ -29,6 +29,9 @@ fun desktopMusicDir(
     userHome: String = System.getProperty("user.home").orEmpty(),
 ): File = desktopSavesDir(osName, env, userHome).resolveSibling("music")
 
+fun desktopSettingsFile(savesDir: File = desktopSavesDir()): File =
+    savesDir.absoluteFile.normalize().resolveSibling("settings.txt")
+
 /** The player for the songs in [dir]: silent unless they are complete. Its owner closes it. */
 fun desktopMusic(dir: File): MusicPlayer {
     fun file(name: String) = File(dir, name).takeIf { it.isFile }

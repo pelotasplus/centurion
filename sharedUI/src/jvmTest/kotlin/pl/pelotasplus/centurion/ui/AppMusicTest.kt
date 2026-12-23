@@ -54,6 +54,17 @@ class AppMusicTest {
     }
 
     @Test
+    fun theRememberedVolumeReachesThePlayer() {
+        val scene = ImageComposeScene(320, 200, Density(1f)) {
+            CenturionApp(
+                source(null), "none", saves = MemorySaveStorage(), music = music, settings = MemorySettingsStore(Settings(volume = 30)),
+            )
+        }
+        assertEquals(30, music.volume)
+        scene.close()
+    }
+
+    @Test
     fun aGameInAWindowBehindOthersStartsPaused() {
         readyOrSkip() ?: return
         val window = Window()

@@ -15,18 +15,20 @@ import pl.pelotasplus.centurion.state.importShippedSaves
 import pl.pelotasplus.centurion.util.findCaseInsensitive
 
 /**
- * Shell UI state; validates [dataSource] once on construction. [touchControls]: initial setting.
+ * Shell UI state; validates [dataSource] once on construction. [settings]: read here, told of every change.
  * [musicHint]: how to get the music, shown when [music] has none to play.
  */
 class ShellState(
     private val dataSource: DataSource,
     val dataLocationLabel: String,
-    touchControls: Boolean = false,
+    private val settings: SettingsStore = MemorySettingsStore(),
     val saves: SaveStorage = MemorySaveStorage(),
     private val music: MusicPlayer = MusicPlayer.silent(),
     val musicHint: String? = null,
     loader: (DataSource) -> LoadResult = { GameDataLoader.validate(it) },
 ) {
+    init { music.volume = settings.current.volume }
+
     val load: LoadResult = loader(dataSource)
     private val shippedSavesPresent: Boolean by lazy {
         val names = dataSource.list()
@@ -39,7 +41,10 @@ class ShellState(
         private set
     var settingsOpen by mutableStateOf(false)
         private set
-    var touchControls by mutableStateOf(touchControls)
+    var touchControls by mutableStateOf(settings.current.touchControls)
+        private set
+    /** [SettingsStore.problem] */
+    var settingsProblem by mutableStateOf(settings.problem)
         private set
     var importStatus by mutableStateOf<String?>(null)
         private set
@@ -60,12 +65,21 @@ class ShellState(
         toggleDebug()
     }
 
-    fun toggleTouchControls() { touchControls = !touchControls }
+    fun toggleTouchControls() {
+        touchControls = !touchControls
+        remember { it.copy(touchControls = touchControls) }
+    }
 
     /** Only on the game's thread, as [MusicPlayer] asks. */
     fun changeMusicVolume(volume: Int) {
         music.volume = volume
         musicVolume = music.volume
+        remember { it.copy(volume = musicVolume) }
+    }
+
+    private fun remember(change: (Settings) -> Settings) {
+        settings.update(change)
+        settingsProblem = settings.problem
     }
 
     fun hasShippedSaves(): Boolean = shippedSavesPresent

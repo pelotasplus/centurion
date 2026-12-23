@@ -46,7 +46,7 @@ import kotlin.test.fail
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
 class ShellWiringTest {
     private class Host(
-        val w: Int, val h: Int, fontScale: Float, music: MusicPlayer, musicHint: String?, touchControls: Boolean, clipboard: Clipboard,
+        val w: Int, val h: Int, fontScale: Float, music: MusicPlayer, musicHint: String?, settings: SettingsStore, clipboard: Clipboard,
     ) {
         var live = false
         val s = TestSessions.session(TestSessions::keypadDs, music).also {
@@ -57,7 +57,7 @@ class ShellWiringTest {
             override fun list() = emptyList<String>()
             override fun read(name: String): ByteArray? = null
         }
-        val state = ShellState(noData, "test-data", touchControls = touchControls, music = music, musicHint = musicHint) { LoadResult.Ready(emptyMap()) }
+        val state = ShellState(noData, "test-data", settings, music = music, musicHint = musicHint) { LoadResult.Ready(emptyMap()) }
         val scene = ImageComposeScene(w, h, Density(1f, fontScale)) {
             CompositionLocalProvider(LocalClipboard provides clipboard) {
                 MaterialTheme { Shell(state, s, PointerIcon.Default, onRestart = {}, onClose = null) }
@@ -155,9 +155,10 @@ class ShellWiringTest {
 
     private fun host(
         w: Int, h: Int, fontScale: Float = 1f, music: MusicPlayer = MusicPlayer.silent(), musicHint: String? = null,
-        touchControls: Boolean = true, clipboard: Clipboard = FakeClipboard(), test: Host.() -> Unit,
+        touchControls: Boolean = true, clipboard: Clipboard = FakeClipboard(),
+        settings: SettingsStore = MemorySettingsStore(Settings(volume = music.volume, touchControls = touchControls)), test: Host.() -> Unit,
     ) {
-        val host = Host(w, h, fontScale, music, musicHint, touchControls, clipboard)
+        val host = Host(w, h, fontScale, music, musicHint, settings, clipboard)
         try {
             host.frames()
             assertFalse(host.s.paused, "the scene has the focus")
@@ -486,6 +487,48 @@ class ShellWiringTest {
                 assertEquals('q'.code, s.machine.keyboard.read(), "touch $touch: the game's again")
                 assertEquals(0, player.volume)
             }
+        }
+    }
+
+    @Test
+    fun volumeAndTouchComeBack() {
+        val settings = MemorySettingsStore()
+        host(640, 360, music = music(), settings = settings) {
+            openSettings()
+            press(1, sliderAt(30)); lift(1)
+            val switch = nodes().single { it.config.getOrNull(SemanticsProperties.Role) == Role.Switch }
+            press(1, switch.boundsInRoot.center); lift(1)
+            assertTrue(state.touchControls)
+        }
+        assertEquals(Settings(volume = 30, touchControls = true), settings.current)
+        val player = music()
+        host(640, 360, music = player, settings = settings) {
+            assertEquals(30, player.volume)
+            assertTrue(state.touchControls)
+            openSettings()
+            assertEquals("Music volume: 30%", texts().last())
+        }
+    }
+
+    @Test
+    fun settingsSayWhenTheyCannotBeSaved() {
+        val settings = object : SettingsStore {
+            override var current = Settings()
+            override var problem: String? = null
+            override fun update(change: (Settings) -> Settings) {
+                current = change(current)
+                problem = "Settings cannot be saved in /x"
+            }
+        }
+        host(640, 360, music = music(), settings = settings) {
+            openSettings()
+            assertFalse("Settings cannot be saved in /x" in texts())
+            press(1, sliderAt(30)); lift(1)
+            assertTrue("Settings cannot be saved in /x" in texts(), "${texts()}")
+        }
+        host(640, 360, settings = settings) {
+            openSettings()
+            assertTrue("Settings cannot be saved in /x" in texts(), "from the start")
         }
     }
 

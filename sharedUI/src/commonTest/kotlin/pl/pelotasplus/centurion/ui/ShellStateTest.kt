@@ -133,13 +133,14 @@ class ShellStateTest {
     @Test
     fun volumeReachesThePlayer() {
         val music = MusicPlayer(MusicStatus.Ready, null, null)
-        music.volume = 40
-        val state = ShellState(empty, "x", music = music) { LoadResult.Ready(emptyMap()) }
-        assertEquals(40, state.musicVolume, "the player's own at first")
+        val settings = MemorySettingsStore(Settings(volume = 40))
+        val state = ShellState(empty, "x", settings, music = music) { LoadResult.Ready(emptyMap()) }
+        assertEquals(listOf(40, 40), listOf(music.volume, state.musicVolume), "the remembered one at first")
         for ((asked, heard) in listOf(70 to 70, 130 to 100, -5 to 0)) {
             state.changeMusicVolume(asked)
             assertEquals(heard, music.volume, "$asked")
             assertEquals(heard, state.musicVolume, "$asked")
+            assertEquals(heard, settings.current.volume, "$asked")
         }
     }
 
