@@ -100,7 +100,10 @@ internal fun ShellState.pauses(focused: Boolean): Set<GameSession.Pause> = build
     if (settingsOpen) add(GameSession.Pause.SettingsOpen)
 }
 
-/** Help, debug and settings panels pause the game; touch controls and text entry do not. */
+/**
+ * Help, debug and settings panels pause the game; touch controls and text entry do not. Settings last: else
+ * the music could sound for a moment on the way from there to Debug.
+ */
 fun GameSession.syncOverlays(state: ShellState) {
     setPaused(GameSession.Pause.HelpOpen, state.helpOpen)
     setPaused(GameSession.Pause.DebugOpen, state.debugOpen)

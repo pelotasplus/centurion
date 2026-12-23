@@ -7,6 +7,7 @@ import pl.pelotasplus.centurion.audio.MusicStatus
 import pl.pelotasplus.centurion.audio.SONGS
 import pl.pelotasplus.centurion.audio.TrackInfo
 import pl.pelotasplus.centurion.boot.BootOutcome
+import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.machine.BootOptions
@@ -35,6 +36,11 @@ internal class RecordingOutput : MusicOutput {
     fun take() = calls.toList().also { calls.clear() }
 
     fun player() = MusicPlayer(MusicStatus.Ready, MusicManifest(SONGS.map { TrackInfo(it.id, "${it.name}.wav", 1, null) }), this)
+}
+
+private val NO_DATA = object : DataSource {
+    override fun list() = emptyList<String>()
+    override fun read(name: String): ByteArray? = null
 }
 
 class SessionMusicTest {
@@ -69,7 +75,7 @@ class SessionMusicTest {
     fun focusLossHelpAndDebugPauseTheMusic() {
         val s = session()
         assertEquals(listOf("stop", "start 1"), output.take())
-        for (reason in GameSession.Pause.entries) {
+        for (reason in GameSession.Pause.entries - GameSession.Pause.SettingsOpen) {
             s.setPaused(reason, true)
             assertEquals(listOf("paused true"), output.take(), "$reason")
             s.setPaused(reason, false)
@@ -81,6 +87,69 @@ class SessionMusicTest {
         assertEquals(listOf("paused true"), output.take(), "one reason is left")
         s.setPaused(GameSession.Pause.HelpOpen, false)
         assertEquals(listOf("paused false"), output.take())
+    }
+
+    /** The volume is set there, so it must be heard. */
+    @Test
+    fun theMusicPlaysOnUnderSettings() {
+        val s = session()
+        s.onFrame(0); s.onFrame(14)
+        output.take()
+        val ticks = s.machine.ticks
+        s.setPaused(GameSession.Pause.SettingsOpen, true)
+        s.onFrame(28); s.onFrame(1000)
+        assertTrue(s.paused)
+        assertEquals(ticks, s.machine.ticks, "the game stands still")
+        s.setPaused(GameSession.Pause.SettingsOpen, false)
+        assertEquals(emptyList(), output.take())
+        s.onFrame(2000); s.onFrame(2014)
+        assertEquals(ticks + 1, s.machine.ticks)
+    }
+
+    @Test
+    fun anyOtherPauseSilencesTheMusicUnderSettings() {
+        val s = session()
+        output.take()
+        for (reason in GameSession.Pause.entries - GameSession.Pause.SettingsOpen) {
+            s.setPaused(GameSession.Pause.SettingsOpen, true)
+            assertEquals(emptyList(), output.take(), "$reason: only Settings")
+            s.setPaused(reason, true)
+            assertEquals(listOf("paused true"), output.take(), "$reason over Settings")
+            s.setPaused(reason, false)
+            assertEquals(listOf("paused false"), output.take(), "$reason over, Settings left")
+            s.setPaused(reason, true)
+            assertEquals(listOf("paused true"), output.take(), "$reason again")
+            s.setPaused(GameSession.Pause.SettingsOpen, false)
+            assertEquals(emptyList(), output.take(), "$reason left")
+            s.setPaused(reason, false)
+            assertEquals(listOf("paused false"), output.take(), "$reason over")
+        }
+    }
+
+    @Test
+    fun fromSettingsToDebugTheMusicStopsOnce() {
+        val s = session()
+        output.take()
+        val state = ShellState(NO_DATA, "x") { LoadResult.Ready(emptyMap()) }
+        state.toggleSettings()
+        s.syncOverlays(state)
+        assertEquals(emptyList(), output.take())
+        state.debugFromSettings()
+        s.syncOverlays(state)
+        assertEquals(setOf(GameSession.Pause.DebugOpen), s.pauses)
+        assertEquals(listOf("paused true"), output.take())
+        state.toggleDebug()
+        s.syncOverlays(state)
+        assertEquals(listOf("paused false"), output.take())
+    }
+
+    /** As after a restart with the panel open. */
+    @Test
+    fun aSessionThatStartsUnderSettingsPlaysAtOnce() {
+        val s = session(startPaused = setOf(GameSession.Pause.SettingsOpen))
+        s.onFrame(0); s.onFrame(1000)
+        assertEquals(0, s.machine.ticks)
+        assertEquals(listOf("stop", "start 1"), output.take())
     }
 
     @Test

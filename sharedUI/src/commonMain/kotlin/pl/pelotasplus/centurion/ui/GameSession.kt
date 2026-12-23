@@ -59,7 +59,7 @@ class GameSession(
         // Before the machine starts: its script may play a song at once.
         clock.paused(paused)
         music.reset()
-        music.paused = paused
+        pauseMusic()
     }
 
     val machine: GameMachine =
@@ -156,7 +156,7 @@ class GameSession(
         val was = paused
         pauses = if (on) pauses + reason else pauses - reason
         clock.paused(paused)
-        music.paused = paused
+        pauseMusic()
         // Paused wall time never counts; the clock remainder holds only running time.
         if (was != paused) lastMillis = null
         if (on) {
@@ -165,6 +165,11 @@ class GameSession(
             // Without the focus the releases go elsewhere.
             if (reason == Pause.FocusLost) spentKeys.clear()
         }
+    }
+
+    /** Settings alone does not silence it: the volume is set there. */
+    private fun pauseMusic() {
+        music.paused = pauses.any { it != Pause.SettingsOpen }
     }
 
     fun togglePaused(reason: Pause) = setPaused(reason, reason !in pauses)
