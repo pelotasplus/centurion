@@ -438,6 +438,16 @@ class RaceEndToEndTest {
         until("parade", RACE_PARADE_TICKS) { m.context == InputContext.StrategicMap }
     }
 
+    /** A race won, its parade, and back to the map, for [SongTourTest]. */
+    internal fun wonRace(): MapRun? {
+        val f = moneyFlow() ?: return null
+        val (d, held) = f.raceForMoney()
+        f.assertWon()
+        f.throughTheWin(d, held)
+        f.act(GameAction.Cancel)
+        return f.r
+    }
+
     /** From the map to Italia's box that refuses another race, and back. */
     private fun Flow.assertNoSecondRace() {
         openItalia()

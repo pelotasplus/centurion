@@ -87,7 +87,7 @@ class BattleEndToEndTest {
     }
 
     /** Picks formation `'b'` (Balanced Army) and tactic `'1'` (Frontal Assault) inside live `landBattle`. */
-    private fun GameMachine.pickBalancedFrontalAssault() {
+    internal fun GameMachine.pickBalancedFrontalAssault() {
         char('b')
         repeat(5) { tick() }
         char('1')
@@ -110,7 +110,7 @@ class BattleEndToEndTest {
         error("No editable Roman cohort found (count=$count)")
     }
 
-    private fun runWarFromStrategicMap(): MapRun? {
+    internal fun runWarFromStrategicMap(): MapRun? {
         val r = mapLoop(hooks = GameHooks()) ?: return null
         val m = r.m
         m.startAlpesWarFromMap()

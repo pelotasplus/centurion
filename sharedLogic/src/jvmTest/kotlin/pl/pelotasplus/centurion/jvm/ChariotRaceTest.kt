@@ -196,7 +196,7 @@ class ChariotRaceTest {
         s.assertLeft("crash")
     }
 
-    /** `D099`, `C70F`: the map's song plays on, `DS:154E` stays, the chariot is not paid back. */
+    /** `D099`, `C70F`: no song starts or stops (in the game none plays: `0866`), `DS:154E` stays, the chariot is not paid back. */
     @Test
     fun leavingThePreparationIsNoRace() {
         for (bought in listOf(false, true)) {

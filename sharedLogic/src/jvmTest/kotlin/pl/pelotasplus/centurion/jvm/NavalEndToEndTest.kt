@@ -290,6 +290,9 @@ class NavalEndToEndTest {
         return r to trace
     }
 
+    /** The duel of [runLiveVictoryVsNavy3], for [SongTourTest]. */
+    internal fun wonDuel(): MapRun? = runLiveVictoryVsNavy3()?.first
+
     /**
      * 1. `0.CSV` map -> Fleet I (sea 33) attacks Carthaginian navy 3 (sea 32):
      *    - Path A: Retreat `'r'` + `Q-NAVAL-07` water palette persistence check across duel & map return.

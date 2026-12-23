@@ -449,8 +449,8 @@ class LegionFlowTest {
 
     /**
      * 0.CSV, Pontus panel, 'l', 'm' -> `382A(0)`; click `anchor(9)` (Asia, status 1, no army): `3987..3A19` `+0E` = 1,
-     * `+0C` = 9, `494A(9)` (song 1). `4065` returns FFFF, `6CB8` leaves through `6EFB` `494A(8)`: pointer at
-     * `anchor(8)`, song 1 again, and 'b' no longer reaches the panel's Build Fleet.
+     * `+0C` = 9, `494A(9)` starts song 1, which `398F` stopped. `4065` returns FFFF, `6CB8` leaves through `6EFB`
+     * `494A(8)`: pointer at `anchor(8)`, song 1 plays on, and 'b' no longer reaches the panel's Build Fleet.
      */
     @Test
     fun moveWithinRome() {

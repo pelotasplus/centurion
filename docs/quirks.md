@@ -188,13 +188,13 @@ This file is the source of truth for tests and debug behaviour.
 
 ### Q-MAP-03 A map redraw starts song 1 only if it is not current
 - Subsystem: map redraw / music
-- Proof: `494A` ends with `5D29(1)` (`4A13..4A16`), and `5D29` does nothing while `DS:3EEE` is already 1 (`5D39..5D3D`). So the tune starts again only if something stopped it (`5D20` writes `FF`) or played another song: opening a province (`0866`) or the date box (`0828`), a legion move (`398F`), a battle (`ov2:DF31`), a sea duel (`ov5:BD90`), the circus, the arena, Cleopatra's banquet (`62CF`, `6473`)
-- Observed: the map tune runs on through "M", End Turn and fleet moves; it starts from the top after a province panel
+- Proof: `494A` ends with `5D29(1)` (`4A13..4A16`), and `5D29` does nothing while `DS:3EEE` is already 1 (`5D39..5D3D`). So the tune starts again only if something stopped it (`5D20` writes `FF`) or played another song: opening a province (`0866`) or the date box (`0828`), a legion move onto land (`398F`; `397E..3984` skips it for a sea), a battle (`ov2:DF31`), a sea duel (`ov5:BD90`), the circus, the arena, Cleopatra's banquet (`62CF`, `6473`)
+- Observed: the map tune runs on through "M", End Turn, fleet moves and a legion going aboard; it starts from the top after a province panel
 - Test vector: boot, then two `494A` → songs `[1]`, not `[1, 1, 1]`; open and leave a province → `play(1)`, `stop`, `play(1)`
 - Decision: faithful
 - Rationale: original behaviour. First registered as "restarts on every redraw", which missed the check in `5D29`
 - Owner discussion: 2026-12-19, faithful; correction accepted 2026-12-23
-- Tests: `MapGoldenTest.Q_MAP_03_redrawsDoNotRestartTheSong`, `MapGoldenTest.Q_MAP_03_aProvincePanelRestartsTheSong`, `LegionFlowTest.moveWithinRome`, `PanelFlowTest.italiaContinueExits`, `NavalEndToEndTest.Q_NAVAL_05_zeroShipMaraudersFromMap`, `SongPathTest.aSongAlreadyPlayingIsNotStartedAgain`, `SongPathTest.aStopAllowsTheSameSongAgain`
+- Tests: `MapGoldenTest.Q_MAP_03_redrawsDoNotRestartTheSong`, `MapGoldenTest.Q_MAP_03_aProvincePanelRestartsTheSong`, `LegionFlowTest.moveWithinRome`, `PanelFlowTest.italiaContinueExits`, `NavalEndToEndTest.Q_NAVAL_05_zeroShipMaraudersFromMap`, `SongPathTest.aSongAlreadyPlayingIsNotStartedAgain`, `SongPathTest.aStopAllowsTheSameSongAgain`, `SongTourTest.endTurnAndRedrawKeepTheTune`, `SongTourTest.provincePanelAndBack`, `SongTourTest.loadingAGameRestartsOnlyThroughTheMap`
 - Status: decided
 
 ### Q-MAP-04 Outlines skipped if `22CC` malloc (500×4) fails
@@ -824,6 +824,7 @@ This file is the source of truth for tests and debug behaviour.
 - Proof: `ov5:BDAF..BDDF` only writes `DS:C37A` for ship kinds with `count != 0`; if `fleet[ai]` has `0/0/0` ships (reachable via `Q-FLEET-03` Marauding Fleet of a 0-man army), `DS:C37A` keeps stale data and `ov5:B174` (`dec word ptr [bx+110eh]`) wraps `0 -> 0xFFFF`. `ov5:C274..C30E`: if `fleet[player]` has `0/0/0` (`DI == 0 <= 1`, `jbe 0C307h` at `ov5:C2D4`), `ov5:C307` (`mov al, [bp+si-8]`) reads uninitialised stack byte `[bp-8]` and `ov5:B1DE` (`dec word ptr [bx+110eh]`) wraps `0 -> 0xFFFF`
 - Observed: Uninitialised stack read (`ov5:C307`), stale `DS:C37A`, and 16-bit ship count wrap `0 -> 65535` (inferred from listing; owner capture C-45)
 - Test vector: (1) `ai` (slot 6 Marauding Fleet) `0/0/0`, `player` `1/0/0`: no menu/intro/combat/box/wrap; enemy `+08 = 0xFF`, riding army cleared, `DS:C0FE += 1` (matching `ov5:B618` on outcome `2`), `DS:C0FC` unchanged, returns `2`. (2) `player` `0/0/0`, `ai` `1/0/0`: player `+08 = 0xFF`, riding legion disbanded (`017f:4816`), `DS:C0FE`/`C0FC` unchanged, returns `1`. (3) Both `0/0/0`: both `+08 = 0xFF`, `DS:C0FE`/`C0FC` unchanged, returns `3`
+- Differs from DOS: the original has stopped the song by then (`ov5:BD90`); the port lets the map's song play on
 - Decision: deterministic-default
 - Rationale: if either fleet has 0 total ships on entry, skip menu/intro/combat and run empty-fleet writeback (`ov5:B4C6..B55A`, plus `DS:C0FE += 1` on outcome `2`) only; avoids uninitialised stack reads and ship-count underflow
 - Owner discussion: 2026-12-21, Recommend value adopted
@@ -1175,7 +1176,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: original behaviour. The values are the same with and without music files, so music never changes the game; without them the wait is silent
 - Owner discussion: 2026-12-23, Recommend value adopted
-- Tests: `InitTest.Q_AUDIO_06_soundIsOnAfterTheQuestion`, `InitTest.ctrlSTurnsItOff`, `BattleEndToEndTest.Q_AUDIO_06_theFanfareComesFirst`, `BattleEndToEndTest.Q_AUDIO_06_noFanfareWithSoundOff`, `LandBattleFlowTest.fanfareWaits432TicksWhenSoundEnabled`, `LandBattleFlowTest.Q_AUDIO_06_inputDuringTheFanfareCountsAfterIt`, `LandBattleFlowTest.Q_AUDIO_06_theTacticMenuClickDoesNotCount`, `LandBattleFlowTest.Q_AUDIO_06_ctrlSDuringTheFanfareKeepsTheWait`, `FullDataTest.bootInitMatchesSlice67`, `BootStateTest.dsAndRngAtHandoff`
+- Tests: `InitTest.Q_AUDIO_06_soundIsOnAfterTheQuestion`, `InitTest.ctrlSTurnsItOff`, `BattleEndToEndTest.Q_AUDIO_06_theFanfareComesFirst`, `BattleEndToEndTest.Q_AUDIO_06_noFanfareWithSoundOff`, `LandBattleFlowTest.fanfareWaits432TicksWhenSoundEnabled`, `LandBattleFlowTest.Q_AUDIO_06_inputDuringTheFanfareCountsAfterIt`, `LandBattleFlowTest.Q_AUDIO_06_theTacticMenuClickDoesNotCount`, `LandBattleFlowTest.Q_AUDIO_06_ctrlSDuringTheFanfareKeepsTheWait`, `FullDataTest.bootInitMatchesSlice67`, `BootStateTest.dsAndRngAtHandoff`, `SongTourTest.battleAndBack`, `SongTourTest.barbarianBattleAndBack`, `SongTourSessionTest.musicFilesDoNotChangeTheGame`
 - Status: decided
 
 ### Q-AUDIO-07 A new song cuts the old one

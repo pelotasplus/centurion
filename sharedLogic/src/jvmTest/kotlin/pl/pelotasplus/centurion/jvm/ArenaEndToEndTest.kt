@@ -388,6 +388,14 @@ class ArenaEndToEndTest {
         return length
     }
 
+    /** A show won, and back to the map, for [SongTourTest]. */
+    internal fun wonShow(): MapRun? {
+        val f = flow(Start(200)) ?: return null
+        f.winByTouch()
+        f.leaveItalia()
+        return f.r
+    }
+
     // ------------------------------------------------------------------ 1
 
     @Test

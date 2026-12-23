@@ -15,9 +15,11 @@ is gitignored and must never be committed.
     ./gradlew :desktopApp:run
 
 Options (`--args="..."`): `--data-dir DIR`, `--seed N` (BIOS ticks, pins the
-copy-protection question), `--no-mouse`. The game boots through the
-copy-protection question and attract to the strategic map (map loop and Game Control Menu; turn
-actions are not implemented yet).
+copy-protection question), `--no-mouse`, `--saves-dir DIR`, `--music-dir DIR`.
+
+On the desktop the whole game can be played: the map and its turns, negotiation,
+land battles, sea duels, the chariot race, the gladiator show, saving and
+loading. Web and Android still show a placeholder; iOS has no app yet.
 
 ## Music
 
@@ -28,8 +30,11 @@ The songs are made once from your own game data, on your computer:
 `<folder>` is the game's music folder, beside its saves:
 
 - macOS: `$HOME/Library/Application Support/Centurion/music`
-- Windows: `%APPDATA%\Centurion\music`
+- Windows: `%APPDATA%\Centurion\music` (in PowerShell `$env:APPDATA\Centurion\music`)
 - Linux: `$HOME/.local/share/centurion/music` (`$XDG_DATA_HOME/centurion/music` if that is set)
+
+To keep the music elsewhere, give the game that folder with `--music-dir`.
+Without music the game is silent and otherwise the same.
 
 It takes 55 MB. The files contain the original music: they are for you only, and
 the tool refuses a folder inside a git checkout.

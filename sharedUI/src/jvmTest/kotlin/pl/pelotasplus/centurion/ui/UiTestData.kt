@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.ui
 
+import pl.pelotasplus.centurion.audio.MusicPlayer
 import pl.pelotasplus.centurion.boot.StrategicEntry
 import pl.pelotasplus.centurion.boot.StrategicMapEntry
 import pl.pelotasplus.centurion.data.DataSource
@@ -30,7 +31,7 @@ internal fun readyOrSkip(): LoadResult.Ready? {
 }
 
 /** The whole game after its boot: on the map, 200 talents, an amphitheatre, no games held this turn. */
-internal fun mapSession(ready: LoadResult.Ready) = GameSession(
+internal fun mapSession(ready: LoadResult.Ready, music: MusicPlayer = MusicPlayer.silent()) = GameSession(
     ready, BootOptions(biosTicks = 4),
     entry = StrategicEntry { m ->
         GameState(m.ds).treasury = 200
@@ -38,6 +39,7 @@ internal fun mapSession(ready: LoadResult.Ready) = GameSession(
         for (last in listOf(0x154C, 0x154E)) m.ds.w16(last, 0xFFFF)
         with(StrategicMapEntry()) { run(m) }
     },
+    music = music,
 )
 
 /** "Hold Games" in Italia's menu, in game pixels. */

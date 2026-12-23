@@ -348,7 +348,7 @@ No capture at all, so read from the listing only and tested without a recording:
 - Any part of the show without a mouse
 - The wall clamp of a cat (`ov3:BDDD`), which cannot run in play. Right wall (x > `0x122`): a cat there is always close to the player, so it never advances. Left wall (x < `0x1E`): a cat steps back only from x >= `0x1E` (`BD6C..BD77`). A cat at the left wall is recorded (`captures/slice52/wall`, x 27, `BD73`)
 - Difficulty 1 (0, 2 and 3 are recorded)
-- Which song is heard: the recordings hold `DS:3EEE` only
+- Which song is heard: the recordings hold `DS:3EEE` only. `SongTourTest` follows the songs of every scene, read from the listing
 
 No raw 320×200 picture (320×240 stretched shots exist for some and are not used):
 - The refund and "too dear" boxes (`DS:7D0A`, `DS:7D7D`), a cat's training menu, the end walk, the picture after a down vote, and the last, empty box (`DS:7BC7`)
