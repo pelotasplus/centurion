@@ -1,6 +1,8 @@
 package pl.pelotasplus.centurion.desktop
 
+import pl.pelotasplus.centurion.audio.MusicStatus
 import pl.pelotasplus.centurion.machine.BootOptions
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -52,5 +54,23 @@ class DataDirArgTest {
         assertEquals("/t", savesDirArg(arrayOf("--saves-dir=/t")))
         for (args in listOf(arrayOf("--saves-dir"), arrayOf("--saves-dir", " "), arrayOf("--saves-dir="), arrayOf("--saves-dir=  ")))
             assertFailsWith<IllegalArgumentException>(args.joinToString()) { savesDirArg(args) }
+    }
+
+    @Test
+    fun musicDirArgument() {
+        assertNull(musicDirArg(arrayOf()))
+        assertNull(musicDirArg(arrayOf("--saves-dir", "/x")))
+        assertEquals("/m", musicDirArg(arrayOf("--music-dir", "/m")))
+        assertEquals("/n", musicDirArg(arrayOf("--music-dir=/n")))
+        for (args in listOf(arrayOf("--music-dir"), arrayOf("--music-dir", " "), arrayOf("--music-dir="), arrayOf("--music-dir=  ")))
+            assertFailsWith<IllegalArgumentException>(args.joinToString()) { musicDirArg(args) }
+    }
+
+    @Test
+    fun missingMusicIsExplainedInOneLine() {
+        assertNull(musicHint(MusicStatus.Ready, File("/m"), "/data"))
+        val command = """./gradlew :audioPrep:run --args="--data-dir '/data' --out '/m m'""""
+        assertEquals("No music in /m m. To make it: $command", musicHint(MusicStatus.Missing, File("/m m"), "/data"))
+        assertEquals("The music in /m m cannot be used. To make it again: $command", musicHint(MusicStatus.Unusable, File("/m m"), "/data"))
     }
 }

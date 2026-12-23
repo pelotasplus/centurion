@@ -3,6 +3,8 @@ package pl.pelotasplus.centurion.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import pl.pelotasplus.centurion.audio.MusicPlayer
+import pl.pelotasplus.centurion.audio.MusicSink
 import pl.pelotasplus.centurion.boot.BootOutcome
 import pl.pelotasplus.centurion.boot.GameAssets
 import pl.pelotasplus.centurion.boot.StrategicEntry
@@ -28,6 +30,9 @@ import pl.pelotasplus.centurion.timing.VirtualClock
  * One running game: frame clock -> virtual ticks, host input -> [GameMachine.post]; boot, then [entry].
  * [entry] is used only by the default [script]; its result is [outcome], after which ticks stop, mid-frame
  * included, and host input is dropped (Q-EXIT-01).
+ *
+ * [music] is where the machine's songs go; a [machineFactory] must give it to its machine. It is reset for this game,
+ * and stays the caller's to close. [startPaused]: the reasons to pause that hold from the start, before the first song.
  */
 class GameSession(
     ready: LoadResult.Ready,
@@ -37,6 +42,8 @@ class GameSession(
     entry: StrategicEntry = StrategicMapEntry(),
     script: suspend GameScheduler.(GameMachine) -> BootOutcome = { play(it, entry) },
     saves: SaveStorage = MemorySaveStorage(),
+    private val music: MusicPlayer = MusicPlayer.silent(),
+    startPaused: Set<Pause> = emptySet(),
 ) {
     enum class Pause { FocusLost, HelpOpen, DebugOpen, SettingsOpen, UserPaused }
 
@@ -44,18 +51,29 @@ class GameSession(
     var outcome by mutableStateOf<BootOutcome?>(null)
         private set
 
+    var pauses by mutableStateOf(startPaused)
+        private set
+    val paused: Boolean get() = pauses.isNotEmpty()
+
+    init {
+        // Before the machine starts: its script may play a song at once.
+        clock.paused(paused)
+        music.reset()
+        music.paused = paused
+    }
+
     val machine: GameMachine =
-        (machineFactory?.invoke(ready, options) ?: bootMachine(ready, options, saves)).also { m ->
-            m.start { outcome = script(m) }
+        (machineFactory?.invoke(ready, options) ?: bootMachine(ready, options, saves, music)).also { m ->
+            m.start {
+                outcome = script(m)
+                m.stopSong()
+            }
         }
 
     /** Canvas re-upload key; equals [GameMachine.ticks] after each frame. */
     var frameVersion by mutableStateOf(machine.ticks)
         private set
 
-    var pauses by mutableStateOf(emptySet<Pause>())
-        private set
-    val paused: Boolean get() = pauses.isNotEmpty()
     private val accepting: Boolean get() = !paused && outcome == null
 
     private var lastMillis: Long? = null
@@ -108,6 +126,7 @@ class GameSession(
                 checkContextExit()
             }
         }
+        music.muted = !machine.soundOn
         frameVersion = machine.ticks
     }
 
@@ -137,6 +156,7 @@ class GameSession(
         val was = paused
         pauses = if (on) pauses + reason else pauses - reason
         clock.paused(paused)
+        music.paused = paused
         // Paused wall time never counts; the clock remainder holds only running time.
         if (was != paused) lastMillis = null
         if (on) {
@@ -243,10 +263,11 @@ class GameSession(
             ready: LoadResult.Ready,
             options: BootOptions,
             saves: SaveStorage = MemorySaveStorage(),
+            music: MusicSink = MusicSink.None,
         ): GameMachine {
             val ds = OvlDgroup.load(ready.files.getValue("OVL0.OVL"))
             MainStartup.apply(ds, options)
-            return GameMachine(ds, GameAssets.boot(ready), strategic = GameAssets.strategic(ready), saves = saves)
+            return GameMachine(ds, GameAssets.boot(ready), music, strategic = GameAssets.strategic(ready), saves = saves)
         }
     }
 }

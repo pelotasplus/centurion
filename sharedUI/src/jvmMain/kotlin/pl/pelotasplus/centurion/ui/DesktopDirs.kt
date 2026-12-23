@@ -1,6 +1,11 @@
 package pl.pelotasplus.centurion.ui
 
+import pl.pelotasplus.centurion.audio.MusicManifest
+import pl.pelotasplus.centurion.audio.MusicPlayer
+import pl.pelotasplus.centurion.audio.MusicStatus
+import pl.pelotasplus.centurion.audio.checkMusic
 import java.io.File
+import java.io.IOException
 
 fun desktopSavesDir(
     osName: String = System.getProperty("os.name").orEmpty(),
@@ -23,3 +28,13 @@ fun desktopMusicDir(
     env: Map<String, String> = System.getenv(),
     userHome: String = System.getProperty("user.home").orEmpty(),
 ): File = desktopSavesDir(osName, env, userHome).resolveSibling("music")
+
+/** The player for the songs in [dir]: silent unless they are complete. Its owner closes it. */
+fun desktopMusic(dir: File): MusicPlayer {
+    fun file(name: String) = File(dir, name).takeIf { it.isFile }
+    val list = file(MusicManifest.FILE)?.let {
+        try { it.readText() } catch (_: IOException) { "" } // there, but not usable
+    }
+    val (status, manifest) = checkMusic(list) { file(it)?.length() }
+    return MusicPlayer(status, manifest, if (status == MusicStatus.Ready) JavaSoundOutput(dir) else null)
+}

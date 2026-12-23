@@ -61,6 +61,14 @@ class ShellState(
         }
 }
 
+/** Why a game that starts now is paused; [focused]: its window has the focus. */
+internal fun ShellState.pauses(focused: Boolean): Set<GameSession.Pause> = buildSet {
+    if (!focused) add(GameSession.Pause.FocusLost)
+    if (helpOpen) add(GameSession.Pause.HelpOpen)
+    if (debugOpen) add(GameSession.Pause.DebugOpen)
+    if (settingsOpen) add(GameSession.Pause.SettingsOpen)
+}
+
 /** Help, debug and settings panels pause the game; touch controls and text entry do not. */
 fun GameSession.syncOverlays(state: ShellState) {
     setPaused(GameSession.Pause.HelpOpen, state.helpOpen)

@@ -6,10 +6,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import pl.pelotasplus.centurion.audio.MusicStatus
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.MainStartup
 import pl.pelotasplus.centurion.ui.CenturionApp
 import pl.pelotasplus.centurion.ui.FileSaveStorage
+import pl.pelotasplus.centurion.ui.desktopMusic
+import pl.pelotasplus.centurion.ui.desktopMusicDir
 import pl.pelotasplus.centurion.ui.platformSaveStorage
 import java.awt.Point
 import java.awt.Toolkit
@@ -20,6 +23,9 @@ import java.time.LocalTime
 fun main(args: Array<String>) {
     val path = dataDirArg(args)
     val saves = savesDirArg(args)?.let { FileSaveStorage(File(it)) } ?: platformSaveStorage()
+    val musicDir = musicDirArg(args)?.let(::File) ?: desktopMusicDir()
+    val music = desktopMusic(musicDir)
+    musicHint(music.status, musicDir, path)?.let(::println)
     val clock = { LocalTime.now().toNanoOfDay() / 1_000_000 }
     val options = bootOptionsArg(args, clock)
     val dir = LocalDataDirectory(File(path))
@@ -37,6 +43,7 @@ fun main(args: Array<String>) {
                 newOptions = { bootOptionsArg(args, clock) },
                 onClose = ::exitApplication,
                 saves = saves,
+                music = music,
             )
         }
     }
@@ -58,6 +65,25 @@ internal fun savesDirArg(args: Array<String>): String? {
     if (i < 0 && path == null) return null
     require(!path.isNullOrBlank()) { "--saves-dir needs a path" }
     return path
+}
+
+/** `--music-dir PATH` or `--music-dir=PATH`; absent uses [desktopMusicDir]. */
+internal fun musicDirArg(args: Array<String>): String? {
+    val i = args.indexOf("--music-dir")
+    val path = if (i >= 0) args.getOrNull(i + 1) else args.firstOrNull { it.startsWith("--music-dir=") }?.substringAfter('=')
+    if (i < 0 && path == null) return null
+    require(!path.isNullOrBlank()) { "--music-dir needs a path" }
+    return path
+}
+
+/** How to get music into [musicDir], in one line; null if it is there. */
+internal fun musicHint(status: MusicStatus, musicDir: File, dataDir: String): String? {
+    val command = "./gradlew :audioPrep:run --args=\"--data-dir '$dataDir' --out '${musicDir.absolutePath}'\""
+    return when (status) {
+        MusicStatus.Ready -> null
+        MusicStatus.Unusable -> "The music in ${musicDir.absolutePath} cannot be used. To make it again: $command"
+        MusicStatus.Missing, MusicStatus.Unsupported -> "No music in ${musicDir.absolutePath}. To make it: $command"
+    }
 }
 
 /** `--seed N` / `--seed=N` (BIOS ticks, debug pin) else local time (Q-BOOT-12); `--no-mouse`. */

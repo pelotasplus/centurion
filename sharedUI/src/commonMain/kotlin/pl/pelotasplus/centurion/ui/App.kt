@@ -20,6 +20,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -52,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import pl.pelotasplus.centurion.Placeholder
 import pl.pelotasplus.centurion.archive.ArchiveFormatException
+import pl.pelotasplus.centurion.audio.MusicPlayer
 import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
@@ -72,6 +74,7 @@ fun App() {
 /**
  * [canvasPointerIcon]: shown over the canvas (desktop passes a blank one). [touchControls]: initial setting.
  * Q-EXIT-01: Restart boots a new [GameSession] with [newOptions]; [onClose] null hides Close.
+ * [music] belongs to the app from here on, for all its games: it is closed when the app leaves the composition.
  */
 @Composable
 fun CenturionApp(
@@ -83,24 +86,30 @@ fun CenturionApp(
     newOptions: () -> BootOptions = { options },
     onClose: (() -> Unit)? = null,
     saves: SaveStorage? = null,
+    music: MusicPlayer = remember { MusicPlayer.silent() },
 ) {
     val saveStorage = remember(saves) { saves ?: platformSaveStorage() }
     val state = remember(dataSource, dataLocationLabel, saveStorage) {
         ShellState(dataSource, dataLocationLabel, touchControls, saves = saveStorage)
     }
+    DisposableEffect(music) { onDispose { music.close() } }
+    val focused = LocalWindowInfo.current.isWindowFocused
     var generation by remember { mutableStateOf(0) }
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
             when (val load = state.load) {
                 is LoadResult.Invalid -> SetupScreen(load, dataLocationLabel)
                 is LoadResult.Ready -> {
-                    val session = remember(load, options, generation, saveStorage) {
+                    val session = remember(load, options, generation, saveStorage, music) {
                         try {
                             Result.success(
                                 GameSession(
                                     load,
                                     if (generation == 0) options else newOptions(),
                                     saves = saveStorage,
+                                    music = music,
+                                    // The effects in Shell report these only after the game has started.
+                                    startPaused = state.pauses(focused),
                                 ),
                             )
                         } catch (e: ArchiveFormatException) {

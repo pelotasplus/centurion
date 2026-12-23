@@ -1,0 +1,85 @@
+package pl.pelotasplus.centurion.ui
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.unit.Density
+import pl.pelotasplus.centurion.audio.MusicPlayer
+import pl.pelotasplus.centurion.data.DataSource
+import pl.pelotasplus.centurion.machine.BootOptions
+import pl.pelotasplus.centurion.state.MemorySaveStorage
+import pl.pelotasplus.centurion.util.findCaseInsensitive
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+
+/** [CenturionApp] and its player. */
+class AppMusicTest {
+    private val output = RecordingOutput()
+    private val music = output.player()
+
+    private class Window : WindowInfo {
+        override var isWindowFocused by mutableStateOf(false)
+    }
+
+    private fun source(dir: File?) = object : DataSource {
+        override fun list() = dir?.list()?.toList().orEmpty()
+        override fun read(name: String) = findCaseInsensitive(list(), name)?.let { File(dir, it).readBytes() }
+    }
+
+    @Test
+    fun theAppClosesItsPlayerWhenItLeaves() {
+        val scene = ImageComposeScene(320, 200, Density(1f)) {
+            CenturionApp(source(null), "none", saves = MemorySaveStorage(), music = music)
+        }
+        repeat(3) { scene.render(it * 14_000_000L) }
+        assertEquals(emptyList(), output.take())
+        scene.close()
+        assertEquals(listOf("close"), output.take())
+    }
+
+    @Test
+    fun aGameInAWindowBehindOthersStartsPaused() {
+        readyOrSkip() ?: return
+        val window = Window()
+        val data = source(File(System.getenv("CENTURION_DATA_DIR")))
+        val scene = ImageComposeScene(320, 200, Density(1f)) {
+            CompositionLocalProvider(LocalWindowInfo provides window) {
+                CenturionApp(data, "data", saves = MemorySaveStorage(), music = music)
+            }
+        }
+        try {
+            // Before its first frame, so no song can slip out.
+            assertEquals(listOf("stop", "paused true"), output.take())
+            var now = 0L
+            fun frames() = repeat(5) { now += 14; scene.render(now * 1_000_000) }
+            frames()
+            assertEquals(emptyList(), output.take().filter { it.startsWith("paused") })
+            window.isWindowFocused = true
+            frames()
+            assertEquals(listOf("paused false"), output.take().filter { it.startsWith("paused") })
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
+    fun theGameIsTheSameWithAndWithoutMusic() {
+        val ready = readyOrSkip() ?: return
+        fun play(player: MusicPlayer): ByteArray {
+            val s = GameSession(ready, BootOptions(biosTicks = 4), music = player)
+            var now = 0L
+            s.onFrame(now)
+            s.toItalia { n -> repeat(n) { now += 14; s.onFrame(now) } }
+            return ByteArray(0x10000) { s.machine.ds.u8(it).toByte() }
+        }
+        assertContentEquals(play(MusicPlayer.silent()), play(music))
+        val songs = output.take().filter { it.startsWith("start") }
+        assertEquals(listOf("start 0", "start 1"), songs.take(2))
+    }
+}
