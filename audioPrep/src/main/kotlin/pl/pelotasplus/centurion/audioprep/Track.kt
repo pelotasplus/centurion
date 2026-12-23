@@ -5,10 +5,8 @@ import pl.pelotasplus.centurion.audio.Pcm
 import pl.pelotasplus.centurion.audio.TICK_SECONDS
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** [peak] is before clamping, so it shows by how much a track is too loud; [clipped] counts the clamped samples. */
@@ -30,7 +28,7 @@ private const val JOINT = 960
 /** After the end mark of a song that ends: 0.5 s. */
 private const val TAIL_TICKS = 37
 
-/** Turns the chip's output for [streamTicks] ticks into a track at [MUSIC_RATE]. */
+/** Turns the chip's output for [streamTicks] ticks into a track at [MUSIC_RATE]. With [StrictMath], so the same on every machine. */
 fun finishTrack(raw: ShortArray, length: SongLength): FinishedTrack {
     val loopStart = if (length.loops) framesIn(1 + length.loopTicks) else null
     val frames = framesIn(if (length.loops) 1 + 2 * length.loopTicks else length.ticks + TAIL_TICKS)
@@ -55,7 +53,7 @@ private fun framesIn(ticks: Int): Int = (ticks * TICK_SECONDS * MUSIC_RATE).roun
 
 /** One pole. The chip's output has an offset, which a real card does not pass on. */
 private fun highPass(raw: ShortArray): DoubleArray {
-    val a = exp(-2 * PI * HIGH_PASS_HERTZ / CHIP_RATE)
+    val a = StrictMath.exp(-2 * PI * HIGH_PASS_HERTZ / CHIP_RATE)
     var input = 0.0
     var output = 0.0
     return DoubleArray(raw.size) { i ->
@@ -117,7 +115,7 @@ private object Kernel {
         DoubleArray(TAPS) { weights[it] / sum }
     }
 
-    private fun sinc(x: Double) = if (x == 0.0) 1.0 else sin(PI * x) / (PI * x)
+    private fun sinc(x: Double) = if (x == 0.0) 1.0 else StrictMath.sin(PI * x) / (PI * x)
 
     /** Kaiser. */
     private fun window(x: Double) = bessel(BETA * sqrt(maxOf(0.0, 1 - x * x))) / bessel(BETA)

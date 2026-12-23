@@ -8,6 +8,7 @@ import pl.pelotasplus.centurion.audio.TrackInfo
 import pl.pelotasplus.centurion.audio.TrackMixer
 import pl.pelotasplus.centurion.audio.Wav
 import java.io.File
+import java.io.RandomAccessFile
 import java.lang.reflect.Proxy
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -218,7 +219,10 @@ class JavaSoundOutputTest {
         val (noWav, _) = track(4, 1000, 20_000)
         File(dir, noWav.file).writeBytes(ByteArray(2044))
         val folder = File(dir, "folder.wav").apply { mkdir() }
+        // Sparse: it needs no room on the disk. Too long for its track, then as long as its track but too long to read.
+        val huge = File(dir, "huge.wav").apply { RandomAccessFile(this, "rw").use { it.setLength(3L shl 30) } }
         val bad = listOf(
+            TrackInfo(7, huge.name, 1000, null), TrackInfo(8, huge.name, (((3L shl 30) - 44) / 2).toInt(), null),
             cut, longer.copy(frames = 999), noWav, whole.copy(loopStart = 1000), whole.copy(loopStart = -1),
             TrackInfo(5, "absent.wav", 1000, null), TrackInfo(6, folder.name, 1000, null),
         )

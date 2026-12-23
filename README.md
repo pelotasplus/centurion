@@ -33,6 +33,8 @@ The songs are made once from your own game data, on your computer:
 - Windows: `%APPDATA%\Centurion\music` (in PowerShell `$env:APPDATA\Centurion\music`)
 - Linux: `$HOME/.local/share/centurion/music` (`$XDG_DATA_HOME/centurion/music` if that is set)
 
+Start the game again after that: it looks for the music only at its start.
+
 To keep the music elsewhere, give the game that folder with `--music-dir`.
 Without music the game is silent and otherwise the same.
 

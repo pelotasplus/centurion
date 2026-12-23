@@ -49,7 +49,7 @@ internal fun run(args: Array<String>, home: File, report: (String) -> Unit, expl
         prepare(data, out, report)
         0
     } catch (e: IOException) {
-        explain("The music is not complete, run this again: $e")
+        explain("The music could not be written, run this again: $e")
         1
     }
 }

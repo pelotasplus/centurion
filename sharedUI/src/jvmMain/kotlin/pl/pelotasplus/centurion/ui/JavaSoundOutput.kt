@@ -148,8 +148,15 @@ class JavaSoundOutput internal constructor(
 /** Null if the file is missing, damaged or not the one of the list. */
 private fun loadTrack(dir: File, track: TrackInfo): Pcm? {
     val file = File(dir, track.file)
-    if (!file.isFile) return null
-    val samples = try { Wav.read(file.readBytes()) } catch (_: IOException) { null }
+    // The length first: a file that is far too big must not be read.
+    if (!file.isFile || file.length() != Wav.sizeOf(track.frames)) return null
+    val samples = try {
+        Wav.read(file.readBytes())
+    } catch (_: IOException) {
+        null
+    } catch (_: OutOfMemoryError) {
+        null
+    }
     val loopStart = track.loopStart
     if (samples == null || samples.size != track.frames) return null
     return if (loopStart == null || loopStart in samples.indices) Pcm(samples, loopStart) else null

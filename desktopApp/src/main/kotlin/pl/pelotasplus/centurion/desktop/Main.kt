@@ -44,7 +44,7 @@ fun main(args: Array<String>) {
                 onClose = ::exitApplication,
                 saves = saves,
                 music = music,
-                musicHint = "Run: ${musicCommand(musicDir, path)}",
+                musicHint = "Run this, then start the game again: ${musicCommand(musicDir, path)}",
             )
         }
     }

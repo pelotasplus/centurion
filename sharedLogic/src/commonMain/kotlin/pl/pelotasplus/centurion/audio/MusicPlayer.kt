@@ -30,13 +30,11 @@ sealed interface MusicStatus {
     data object Unsupported : MusicStatus
 }
 
-private const val WAV_HEADER = 44L
-
 /** [sizeOf] gives the length of a file in the music folder, null if it is absent. The manifest comes with Ready only. */
 fun checkMusic(manifestText: String?, sizeOf: (String) -> Long?): Pair<MusicStatus, MusicManifest?> {
     if (manifestText == null) return MusicStatus.Missing to null
     val manifest = MusicManifest.parse(manifestText)
-    val fits = manifest != null && manifest.tracks.all { sizeOf(it.file) == WAV_HEADER + 2L * it.frames }
+    val fits = manifest != null && manifest.tracks.all { sizeOf(it.file) == Wav.sizeOf(it.frames) }
     return if (fits) MusicStatus.Ready to manifest else MusicStatus.Unusable to null
 }
 

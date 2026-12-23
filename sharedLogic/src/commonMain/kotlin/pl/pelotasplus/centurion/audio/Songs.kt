@@ -35,6 +35,9 @@ class Pcm(val samples: ShortArray, val loopStart: Int?)
 object Wav {
     private const val HEADER = 44
 
+    /** The length of a file with [frames] samples. */
+    fun sizeOf(frames: Int): Long = HEADER + 2L * frames
+
     fun write(samples: ShortArray): ByteArray {
         val bytes = header(samples.size).copyOf(HEADER + 2 * samples.size)
         for (i in samples.indices) bytes.number(HEADER + 2 * i, samples[i].toInt(), 2)

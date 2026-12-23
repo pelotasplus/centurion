@@ -25,7 +25,6 @@ internal class SongStream(private val events: SongEvents) {
 
     /** The last event is one the driver ignores: running data is passed over. */
     private var skip = false
-    private var twoBytes = false
 
     fun start(song: ByteArray) {
         this.song = song
@@ -54,7 +53,7 @@ internal class SongStream(private val events: SongEvents) {
                 channel = byte and 0x0F
                 event()
             } else if (skip) {
-                if (twoBytes) position++
+                position++
             } else {
                 // Running status: this is the first data byte of the last event again.
                 position--
@@ -71,7 +70,6 @@ internal class SongStream(private val events: SongEvents) {
     private fun event() {
         // A bend leaves the skip flag as it was.
         if (kind != BEND) skip = false
-        twoBytes = kind != PROGRAM
         when (kind) {
             PROGRAM -> events.program(channel, read())
             NOTE_OFF, NOTE_ON -> {
