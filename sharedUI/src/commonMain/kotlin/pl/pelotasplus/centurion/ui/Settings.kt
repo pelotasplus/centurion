@@ -29,7 +29,7 @@ data class Settings(
         private fun onOff(on: Boolean) = if (on) "on" else "off"
 
         fun parse(text: String): ParsedSettings {
-            val lines = text.lines()
+            val lines = text.removePrefix("\uFEFF").lines() // some Windows editors add the mark
             val version = firstLine.matchEntire(lines.first())?.groupValues?.get(1) ?: return ParsedSettings.Damaged
             var settings = Settings()
             val unknown = mutableListOf<String>()

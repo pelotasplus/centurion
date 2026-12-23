@@ -90,6 +90,42 @@ class FileSettingsStoreTest {
         assertEquals(listOf("settings.txt", "settings.txt.bad"), names())
     }
 
+    /** A good first line, but bytes that are not UTF-8: what can be read counts, and the file is kept as it was. */
+    @Test
+    fun brokenCharactersSetTheFileAside() {
+        val old = "centurion-settings 1\nvolume=70\ndata-dir=/Spi\u00eble\nshape=\u00eb\nsize=2\n".toByteArray(Charsets.ISO_8859_1)
+        given("")
+        file.writeBytes(old)
+        val store = FileSettingsStore(file)
+        assertEquals(Settings(volume = 70), store.current, "no folder with a wrong name")
+        store.update { it.copy(volume = 20) }
+        assertContentEquals(old, bad.readBytes())
+        assertEquals(Settings(volume = 20).format(listOf("size=2")), file.readText())
+    }
+
+    @Test
+    fun brokenCharactersInANewerFileChangeNothing() {
+        val old = "centurion-settings 2\nvolume=70\nshape=\u00eb\n".toByteArray(Charsets.ISO_8859_1)
+        given("")
+        file.writeBytes(old)
+        val store = FileSettingsStore(file)
+        store.update { it.copy(volume = 20) }
+        assertFalse(store.writable)
+        assertContentEquals(old, file.readBytes())
+        assertEquals(listOf("settings.txt"), names())
+    }
+
+    @Test
+    fun twoGamesOnADamagedFileKeepIt() {
+        given("garbage")
+        val one = FileSettingsStore(file)
+        val two = FileSettingsStore(file)
+        one.update { it.copy(volume = 20) }
+        two.update { it.copy(volume = 10) }
+        assertEquals("garbage", bad.readText())
+        assertEquals(Settings(volume = 10).format(), file.readText())
+    }
+
     @Test
     fun aFailedWriteKeepsTheOldFile() {
         for (old in listOf(Settings(volume = 70).format(), "garbage")) {
@@ -108,7 +144,7 @@ class FileSettingsStoreTest {
             assertEquals(listOf("settings.txt"), names(), "nothing left behind")
             assertFalse(store.writable)
             assertEquals("Settings cannot be saved in ${file.parent}", store.problem)
-            assertEquals(listOf(store.problem), said, "said once")
+            assertEquals(listOf("${store.problem}: disk full"), said, "said once, with the reason")
             full = false
             store.update { it.copy(volume = 5) }
             assertTrue(store.writable, "it works again")
@@ -126,7 +162,7 @@ class FileSettingsStoreTest {
         store.update { it.copy(volume = 20) }
         assertEquals(20, store.current.volume)
         assertEquals("not a folder", file.parentFile.readText())
-        assertEquals(listOf("Settings cannot be saved in ${file.parent}"), said)
+        assertTrue(said.single().startsWith("Settings cannot be saved in ${file.parent}: "), "$said")
     }
 
     /** `--settings-file` with a folder by mistake: it must not be renamed as if it were a damaged file. */
@@ -162,11 +198,16 @@ class FileSettingsStoreTest {
     fun anUnreadableFileIsKept() {
         val text = Settings(volume = 70).format()
         given(text)
-        Files.setPosixFilePermissions(file.toPath(), emptySet())
-        val store = FileSettingsStore(file, say = {})
+        if ("posix" !in file.toPath().fileSystem.supportedFileAttributeViews()) return
+        Files.setPosixFilePermissions(file.toPath(), setOf(PosixFilePermission.OWNER_WRITE))
+        if (file.canRead()) return // root
+        val said = mutableListOf<String>()
+        val store = FileSettingsStore(file, say = said::add)
         assertEquals(Settings(), store.current)
+        assertEquals("Settings are not saved: the file cannot be read", store.problem)
         store.update { it.copy(volume = 20) }
         assertFalse(store.writable)
+        assertEquals(1, said.size, "$said")
         assertEquals(listOf("settings.txt"), names())
         Files.setPosixFilePermissions(file.toPath(), setOf(PosixFilePermission.OWNER_READ))
         assertEquals(text, file.readText())
@@ -179,7 +220,7 @@ class FileSettingsStoreTest {
             val store = FileSettingsStore(path, say = said::add)
             store.update { it.copy(volume = 20) }
             assertEquals(20, store.current.volume)
-            assertEquals(listOf("Settings cannot be saved in ${path.parent ?: path}"), said)
+            assertTrue(said.single().startsWith("Settings cannot be saved in ${path.parent ?: path}: "), "$said")
         }
     }
 

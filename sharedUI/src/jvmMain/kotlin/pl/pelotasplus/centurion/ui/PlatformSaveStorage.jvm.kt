@@ -28,6 +28,28 @@ internal fun moveAtomically(
     }
 }
 
+/** Writes [bytes] beside [target], then moves them over it, [beforeMove] in between. If it throws, only [target] is there. */
+internal fun writeAtomically(
+    target: File,
+    bytes: ByteArray,
+    openOutput: (File) -> OutputStream = ::FileOutputStream,
+    beforeMove: () -> Unit = {},
+) {
+    val tmp = Files.createTempFile(target.absoluteFile.parentFile.toPath(), ".${target.name}.", ".tmp").toFile()
+    try {
+        openOutput(tmp).use {
+            it.write(bytes)
+            it.flush()
+            (it as? FileOutputStream)?.fd?.sync()
+        }
+        beforeMove()
+        moveAtomically(tmp.toPath(), target.toPath())
+    } catch (e: Throwable) {
+        runCatching { tmp.delete() }
+        throw e
+    }
+}
+
 class FileSaveStorage internal constructor(
     val dir: File,
     private val openOutput: (File) -> OutputStream,
@@ -140,25 +162,15 @@ class FileSaveStorage internal constructor(
             }
             return
         }
-        var tmp: File? = null
         try {
             if (!dir.exists()) dir.mkdirs()
             if (!dir.isDirectory) return
             val target = findEntry(metaName, filesOnly = false) ?: File(dir, metaName)
             if (target.isDirectory || (target.exists() && !target.canWrite())) return
-            val temp = Files.createTempFile(dir.toPath(), ".${target.name}.", ".tmp").toFile()
-            tmp = temp
-            openOutput(temp).use {
-                it.write(formatSaveMeta(meta).toByteArray(Charsets.UTF_8))
-                it.flush()
-                (it as? FileOutputStream)?.fd?.sync()
-            }
-            moveAtomically(temp.toPath(), target.toPath())
+            writeAtomically(target, formatSaveMeta(meta).toByteArray(Charsets.UTF_8), openOutput)
         } catch (_: IOException) {
-            tmp?.let { runCatching { it.delete() } }
             // Best-effort sidecar write; never alters the .csv save.
         } catch (_: SecurityException) {
-            tmp?.let { runCatching { it.delete() } }
             // Best-effort sidecar write.
         }
     }

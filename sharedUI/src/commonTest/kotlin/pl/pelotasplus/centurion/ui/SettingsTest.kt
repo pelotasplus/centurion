@@ -79,4 +79,9 @@ class SettingsTest {
             assertEquals(ParsedSettings.Damaged, Settings.parse(text), text)
         }
     }
+
+    /** Some Windows editors put it there. */
+    @Test
+    fun aByteOrderMarkIsNoDamage() =
+        assertEquals(ParsedSettings.Known(Settings(volume = 70), emptyList()), Settings.parse("\uFEFFcenturion-settings 1\nvolume=70\n"))
 }
