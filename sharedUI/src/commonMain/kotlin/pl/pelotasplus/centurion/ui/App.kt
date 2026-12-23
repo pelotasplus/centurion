@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -411,12 +412,15 @@ internal fun SettingsPanel(state: ShellState, offerDebug: Boolean = false, sound
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Settings", style = MaterialTheme.typography.titleMedium)
             Text("Game data: ${state.dataLocationLabel}")
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Debug wraps to a line of its own where the text is too large.
+            FlowRow(itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Switch(state.touchControls, { state.toggleTouchControls() })
                 Text("Touch controls")
-            }
-            if (offerDebug) {
-                Button(state::debugFromSettings) { Text(if (state.debugOpen) "Close debug" else "Debug") }
+                if (offerDebug) {
+                    Button(state::debugFromSettings) {
+                        Text(if (state.debugOpen) "Close debug" else "Debug", maxLines = 1, softWrap = false)
+                    }
+                }
             }
             if (hasShipped) {
                 Button({ state.importShipped() }) { Text("Import shipped saves") }

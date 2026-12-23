@@ -286,6 +286,25 @@ class ShellWiringTest {
         }
     }
 
+    /** Beside the touch switch, Debug takes no height of its own. */
+    @Test
+    fun theVolumeShowsWholeInTheRaceAndTheArena() {
+        for (context in listOf(InputContext.ChariotRace, InputContext.Arena)) for (on in listOf(true, false)) for (touch in listOf(true, false)) {
+            host(640, 360, music = music(), touchControls = touch) {
+                val label = "$context live $on touch $touch"
+                live = on
+                openSettings(context)
+                fun whole(node: SemanticsNode, name: String) = assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, "$label: $name")
+                whole(slider()!!, "slider")
+                whole(nodes().single { text(it) == "Debug" }, "Debug")
+                val switch = nodes().single { it.config.getOrNull(SemanticsProperties.Role) == Role.Switch }
+                assertEquals(switch.boundsInRoot.center.y, buttons().getValue("Debug").y, 1f, "$label: side by side")
+                tap("Debug")
+                assertTrue(state.debugOpen, label)
+            }
+        }
+    }
+
     /** Settings is the only way to Debug by touch there: the long help must not push it out of sight. */
     @Test
     fun settingsStandAboveAnOpenHelp() {

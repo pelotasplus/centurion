@@ -4,13 +4,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.Density
 import org.jetbrains.skia.EncodedImageFormat
 import pl.pelotasplus.centurion.audio.MusicPlayer
@@ -39,17 +36,23 @@ class SettingsPicturesTest {
         val ready = readyOrSkip() ?: return
         dir.mkdirs()
         for ((w, h) in listOf(960 to 720, 640 to 360)) for (state in listOf("ready", "ctrl-s", "missing")) {
-            picture(ready, w, h, state, race = false, File(dir, "settings-map-${w}x$h-$state.png"))
+            picture(ready, w, h, state, InputContext.StrategicMap, File(dir, "settings-map-${w}x$h-$state.png"))
         }
-        picture(ready, 640, 360, "ready", race = true, File(dir, "settings-race-640x360-ready.png"))
+        for ((name, context) in listOf("race" to InputContext.ChariotRace, "arena" to InputContext.Arena)) {
+            picture(ready, 640, 360, "ready", context, File(dir, "settings-$name-640x360-ready.png"))
+        }
     }
 
     /** The small window is a phone, with touch controls. */
-    private fun picture(ready: LoadResult.Ready, w: Int, h: Int, state: String, race: Boolean, file: File) {
+    private fun picture(ready: LoadResult.Ready, w: Int, h: Int, state: String, context: InputContext, file: File) {
         val s = mapSession(ready)
         var now = 0L
         fun ticks(n: Int) = repeat(n) { now += 14; s.onFrame(now) }
-        if (race) toTrack(s, ::ticks) else toMap(s, ::ticks)
+        when (context) {
+            InputContext.ChariotRace -> toTrack(s, ::ticks)
+            InputContext.Arena -> toBout(s, ::ticks)
+            else -> toMap(s, ::ticks)
+        }
 
         val music = MusicPlayer(if (state == "missing") MusicStatus.Missing else MusicStatus.Ready, null, null)
         music.volume = 70
@@ -68,14 +71,7 @@ class SettingsPicturesTest {
             key(Key.F2)
             assertTrue(shell.settingsOpen)
             frames(40)
-            fun save(to: File) = to.writeBytes(assertNotNull(scene.render(now * 1_000_000).encodeToData(EncodedImageFormat.PNG)).bytes)
-            save(file)
-            if (race) {
-                // The panel is a little too tall here: its end, after scrolling.
-                scene.sendPointerEvent(PointerEventType.Scroll, Offset(w * 1.4f, 100f), Offset(0f, 20f), type = PointerType.Mouse)
-                frames(60)
-                save(File(file.parentFile, "${file.nameWithoutExtension}-scrolled.png"))
-            }
+            file.writeBytes(assertNotNull(scene.render(now * 1_000_000).encodeToData(EncodedImageFormat.PNG)).bytes)
         } finally {
             scene.close()
         }
@@ -98,6 +94,25 @@ class SettingsPicturesTest {
         for (key in "lxry ") { s.post(GameAction.Char(key.code)); ticks(3) }
         var n = 0
         while (!s.relativePointer) { assertTrue(n++ < 60, "no race"); ticks(1) }
+        ticks(100)
+    }
+
+    /** By Italia's menu to the running bout. */
+    private fun toBout(s: GameSession, ticks: (Int) -> Unit) {
+        fun type(keys: String) { for (key in keys) { s.post(GameAction.Char(key.code)); ticks(3) } }
+        fun card(x: Int, y: Int) {
+            s.hostPointer(GameAction.PointerMove(x, y))
+            for (down in listOf(true, false)) { s.hostPointer(GameAction.PointerButton(1, down)); ticks(3) }
+        }
+        s.toItalia(ticks)
+        type("hg")
+        ticks(50)
+        type("xx")
+        card(52, 47)
+        type("1x")
+        card(52, 147)
+        type("1x")
+        assertTrue(s.live, "no bout")
         ticks(100)
     }
 }
