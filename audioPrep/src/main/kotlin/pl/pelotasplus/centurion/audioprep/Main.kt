@@ -12,6 +12,7 @@ import pl.pelotasplus.centurion.data.GameDataLoader
 import pl.pelotasplus.centurion.data.LoadResult
 import java.io.File
 import java.io.IOException
+import java.nio.file.AccessDeniedException
 import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -65,7 +66,7 @@ private fun prepareChecked(
         data = load()
         checkWritable(target)
     } catch (e: Refused) {
-        return Failure(2, e.message.orEmpty())
+        return Failure(2, e.plain, forConsole = e.message.orEmpty())
     } catch (e: IOException) {
         return Failure(2, "Cannot use these folders: ${e.message}")
     }
@@ -73,10 +74,15 @@ private fun prepareChecked(
         prepare(data, target, report)
         null
     } catch (e: IOException) {
-        // The message of a file's problem may be no more than its name.
-        val why = e.message?.takeUnless { e is FileSystemException && e.reason == null } ?: "$e"
-        Failure(1, "The music could not be written: $why", forConsole = "The music could not be written, run this again: $e")
+        Failure(1, "The music could not be written: ${why(e)}", forConsole = "The music could not be written, run this again: $e")
     }
+}
+
+/** The message of a file's problem may be no more than its name. */
+private fun why(e: IOException): String = when {
+    e is AccessDeniedException && e.reason == null -> "access denied, ${e.file}"
+    e is FileSystemException && e.reason == null -> "$e"
+    else -> e.message ?: "$e"
 }
 
 private fun userHome() = File(System.getProperty("user.home").orEmpty())
@@ -121,8 +127,8 @@ private const val DATA_DIR = "--data-dir"
 
 private val Song.file get() = "$name.wav"
 
-/** Nothing was changed; the message, one line, says why. */
-private class Refused(message: String) : Exception(message)
+/** Nothing was changed; the message, one line, says why; [plain]: for the player. */
+private class Refused(message: String, val plain: String = message) : Exception(message)
 
 /** `--name VALUE` or `--name=VALUE`. */
 private fun parseOptions(args: Array<String>): Map<String, String> {
@@ -175,7 +181,7 @@ private fun checkWritable(out: File) {
         Files.createDirectories(out.toPath())
         Files.delete(Files.createTempFile(out.toPath(), ".centurion", ".tmp"))
     } catch (e: IOException) {
-        throw Refused("Cannot write to $out ($e)")
+        throw Refused("Cannot write to $out ($e)", plain = "Cannot write to $out: ${if (e is AccessDeniedException) "access denied" else why(e)}")
     }
 }
 
@@ -206,6 +212,7 @@ private class GameMusic(data: LoadResult.Ready) {
 private fun replace(file: File, bytes: ByteArray) {
     val temporary = Files.createTempFile(file.parentFile.toPath(), ".${file.name}.", ".tmp")
     try {
+        temporary.toFile().deleteOnExit() // the game may be left in the middle
         Files.write(temporary, bytes)
         Files.move(temporary, file.toPath(), StandardCopyOption.REPLACE_EXISTING)
     } finally {

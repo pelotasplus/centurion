@@ -188,6 +188,18 @@ class PrepareTest {
     }
 
     @Test
+    fun aClosedFolderIsSaidInPlainWords() = withTempDir { root ->
+        val closed = File(root, "closed").apply { mkdirs() }
+        if (!closed.setWritable(false) || closed.canWrite()) return@withTempDir // Windows, root
+        try {
+            val reason = prepareChecked(syntheticGame(), File(root, "data"), closed) {}
+            assertEquals("Cannot write to ${closed.canonicalPath}: access denied", reason)
+        } finally {
+            closed.setWritable(true)
+        }
+    }
+
+    @Test
     fun aFailedWriteIsOneLine() = withTempDir { root ->
         val out = File(root, "music")
         val reason = prepareChecked(syntheticGame(), File(root, "data"), out) { throw IOException("disk full") }
@@ -248,7 +260,7 @@ class PrepareTest {
     @Test
     fun aProblemWithAFileNamesIt() = withTempDir { root ->
         val reason = prepareChecked(syntheticGame(), File(root, "data"), File(root, "music")) { throw AccessDeniedException("/m/CN1.wav") }
-        assertEquals("The music could not be written: java.nio.file.AccessDeniedException: /m/CN1.wav", reason)
+        assertEquals("The music could not be written: access denied, /m/CN1.wav", reason)
     }
 
     @Test

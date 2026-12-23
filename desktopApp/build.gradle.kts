@@ -39,6 +39,11 @@ val centurionDataDir = providers.environmentVariable("CENTURION_DATA_DIR").orEls
 
 tasks.withType<Test>().configureEach {
     inputs.property("centurionDataDir", centurionDataDir)
+    // OptionsTest looks at who uses :audioPrep.
+    for (module in listOf("sharedLogic", "sharedUI")) {
+        inputs.files(rootProject.fileTree(module) { include("build.gradle.kts", "src/**/*.kt") })
+            .withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("${module}Sources")
+    }
     centurionDataDir.get().takeIf { it.isNotBlank() }?.let {
         inputs.files(it).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("centurionData")
     }
