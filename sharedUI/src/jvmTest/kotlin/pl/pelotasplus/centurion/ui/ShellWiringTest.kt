@@ -639,7 +639,7 @@ class ShellWiringTest {
         player.volume = 70
         host(640, 320, fontScale = 2f, music = player) {
             openSettings()
-            // By finger: after a wheel, Compose now and then ignores the next drag.
+            // By finger: after a wheel without a mouse Exit, Compose often ignores the next drag.
             val bottom = Offset(w - 100f, 200f)
             repeat(12) {
                 press(1, bottom)

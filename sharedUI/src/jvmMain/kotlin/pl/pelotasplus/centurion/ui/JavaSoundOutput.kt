@@ -104,7 +104,8 @@ class JavaSoundOutput internal constructor(
 
     /** A cue that came while the file was read replaces this song before its first block ([takeWishes]). */
     private fun loadNext() {
-        val pcm = next?.let(load)
+        // A song that is too big for the memory is silent, and the thread lives on.
+        val pcm = try { next?.let(load) } catch (_: OutOfMemoryError) { null }
         next = null
         if (pcm != null) mixer.start(pcm)
     }
@@ -153,8 +154,6 @@ private fun loadTrack(dir: File, track: TrackInfo): Pcm? {
     val samples = try {
         Wav.read(file.readBytes())
     } catch (_: IOException) {
-        null
-    } catch (_: OutOfMemoryError) {
         null
     }
     val loopStart = track.loopStart
