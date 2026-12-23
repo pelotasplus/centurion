@@ -8,12 +8,15 @@ import pl.pelotasplus.centurion.data.LoadResult
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.nio.file.AccessDeniedException
 import java.nio.file.Files
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -188,7 +191,7 @@ class PrepareTest {
     fun aFailedWriteIsOneLine() = withTempDir { root ->
         val out = File(root, "music")
         val reason = prepareChecked(syntheticGame(), File(root, "data"), out) { throw IOException("disk full") }
-        assertEquals("The music could not be written, run this again: java.io.IOException: disk full", reason)
+        assertEquals("The music could not be written: disk full", reason)
         assertFalse(File(out, "music.txt").exists())
     }
 
@@ -218,6 +221,34 @@ class PrepareTest {
             }
             assertEquals(SONGS.take(last).map { "${it.name}.wav" }.toSet(), out.list()?.toSet())
         }
+    }
+
+    /** Nothing is written then, and a new run at once is whole, whatever the old one still renders. */
+    @Test
+    fun anInterruptWhileWaitingForASongPassesThrough() = withTempDir { root ->
+        val out = File(root, "music")
+        // About a minute of music: long enough to be waited for.
+        val long = SyntheticAdLib.song(listOf(0), *IntArray(4 * 15) { listOf(0x90, 60, 100, 255)[it % 4] }, 0xFC, 0)
+        var thrown: Throwable? = null
+        val run = thread {
+            thrown = runCatching { prepareChecked(syntheticGame(mapOf("CN1" to long)), File(root, "data"), out) {} }.exceptionOrNull()
+        }
+        while (run.isAlive && run.state != Thread.State.WAITING) Thread.sleep(1)
+        run.interrupt()
+        run.join()
+        assertIs<InterruptedException>(thrown)
+        assertEquals(emptyMap(), out.contents())
+
+        assertNull(prepareChecked(syntheticGame(), File(root, "data"), out) {})
+        val clean = File(root, "clean")
+        assertNull(prepareChecked(syntheticGame(), File(root, "data"), clean) {})
+        assertEquals(clean.contents(), out.contents())
+    }
+
+    @Test
+    fun aProblemWithAFileNamesIt() = withTempDir { root ->
+        val reason = prepareChecked(syntheticGame(), File(root, "data"), File(root, "music")) { throw AccessDeniedException("/m/CN1.wav") }
+        assertEquals("The music could not be written: java.nio.file.AccessDeniedException: /m/CN1.wav", reason)
     }
 
     @Test

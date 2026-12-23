@@ -103,10 +103,21 @@ class OptionsTest {
 
     @Test
     fun missingMusicIsExplainedInOneLine() {
-        assertNull(musicHint(MusicStatus.Ready, File("/m"), "/data"))
-        val command = """./gradlew :audioPrep:run --args="--data-dir '/data' --out '/m m'""""
-        assertEquals(command, musicCommand(File("/m m"), "/data"), "the one that Settings shows")
-        assertEquals("No music in /m m. To make it: $command", musicHint(MusicStatus.Missing, File("/m m"), "/data"))
-        assertEquals("The music in /m m cannot be used. To make it again: $command", musicHint(MusicStatus.Unusable, File("/m m"), "/data"))
+        assertNull(musicNotice(MusicStatus.Ready))
+        for (status in listOf(MusicStatus.Missing, MusicStatus.Unusable)) {
+            assertEquals("No music yet: open Settings (F2).", musicNotice(status))
+        }
+    }
+
+    /** The renderer belongs to the button alone: playback must not need it. */
+    @Test
+    fun onlyTheDesktopAppUsesAudioPrep() {
+        fun users(module: String, sources: String, word: String, ignoreCase: Boolean): List<String> {
+            val files = File("../$module/$sources").walk().filter { it.extension == "kt" }.toList()
+            assertTrue(files.isNotEmpty(), module)
+            return (files + File("../$module/build.gradle.kts")).filter { it.readText().contains(word, ignoreCase) }.map { it.name }
+        }
+        for (module in listOf("sharedLogic", "sharedUI")) assertEquals(emptyList(), users(module, "src", "audioprep", ignoreCase = true), module)
+        assertEquals(listOf("AudioPrepMusicMaker.kt"), users("desktopApp", "src/main", "audioprep", ignoreCase = false))
     }
 }

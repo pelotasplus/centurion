@@ -78,7 +78,8 @@ private fun Game(
     val path = data.folder.path
     val dir = remember { LocalDataDirectory(data.folder) }
     val boot = remember { options.boot() }
-    val music = remember { desktopMusic(musicDir).also { musicHint(it.status, musicDir, path)?.let(::println) } }
+    val music = remember { desktopMusic(musicDir).also { musicNotice(it.status)?.let(::println) } }
+    val maker = remember { AudioPrepMusicMaker(musicDir, data.folder) }
     // Restart: same seed if pinned, else the clock again (Q-EXIT-01).
     CenturionApp(
         dir,
@@ -90,21 +91,11 @@ private fun Game(
         onClose = onClose,
         saves = saves,
         music = music,
-        musicHint = "Run this, then start the game again: ${musicCommand(musicDir, path)}",
+        musicMaker = maker,
         settings = settings,
     )
 }
 
-/** Makes the songs of [dataDir] into [musicDir]. */
-internal fun musicCommand(musicDir: File, dataDir: String): String =
-    "./gradlew :audioPrep:run --args=\"--data-dir '$dataDir' --out '${musicDir.absolutePath}'\""
-
-/** How to get music into [musicDir], in one line; null if it is there. */
-internal fun musicHint(status: MusicStatus, musicDir: File, dataDir: String): String? {
-    val command = musicCommand(musicDir, dataDir)
-    return when (status) {
-        MusicStatus.Ready -> null
-        MusicStatus.Unusable -> "The music in ${musicDir.absolutePath} cannot be used. To make it again: $command"
-        MusicStatus.Missing, MusicStatus.Unsupported -> "No music in ${musicDir.absolutePath}. To make it: $command"
-    }
-}
+/** For the console; null: there is music. */
+internal fun musicNotice(status: MusicStatus): String? =
+    if (status == MusicStatus.Ready) null else "No music yet: open Settings (F2)."

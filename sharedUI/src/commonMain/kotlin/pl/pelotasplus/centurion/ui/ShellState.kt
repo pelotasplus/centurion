@@ -3,8 +3,11 @@ package pl.pelotasplus.centurion.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import pl.pelotasplus.centurion.audio.MusicPlayer
 import pl.pelotasplus.centurion.audio.MusicStatus
+import pl.pelotasplus.centurion.audio.SONGS
 import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.GameDataManifest
 import pl.pelotasplus.centurion.data.LoadResult
@@ -15,7 +18,7 @@ import pl.pelotasplus.centurion.util.findCaseInsensitive
 
 /**
  * Shell UI state. [load]: what the check of [dataSource] gave. [settings]: read here, told of every change.
- * [musicHint]: how to get the music, shown when [music] has none to play.
+ * [maker] makes the music that is missing, in [scope], which is the UI's: Settings offers it only with both.
  */
 class ShellState(
     private val dataSource: DataSource,
@@ -24,7 +27,8 @@ class ShellState(
     private val settings: SettingsStore = MemorySettingsStore(),
     val saves: SaveStorage = MemorySaveStorage(),
     private val music: MusicPlayer = MusicPlayer.silent(),
-    val musicHint: String? = null,
+    private val maker: MusicMaker? = null,
+    private val scope: CoroutineScope? = null,
 ) {
     init { music.volume = settings.current.volume }
 
@@ -47,7 +51,19 @@ class ShellState(
     var importStatus by mutableStateOf<String?>(null)
         private set
 
-    val musicStatus: MusicStatus get() = music.status
+    var musicStatus by mutableStateOf(music.status)
+        private set
+
+    /** Null: nothing is being made, and the last run did not fail. */
+    var musicWork by mutableStateOf<MusicWork?>(null)
+        private set
+
+    /** The button in Settings. */
+    val offersMusic: Boolean
+        get() = canMakeMusic && musicWork !is MusicWork.Running &&
+            (musicStatus == MusicStatus.Missing || musicStatus == MusicStatus.Unusable)
+
+    val canMakeMusic: Boolean = maker != null && scope != null
 
     /** 0..100, the player's own. */
     var musicVolume by mutableStateOf(music.volume)
@@ -75,6 +91,26 @@ class ShellState(
         remember { it.copy(volume = musicVolume) }
     }
 
+    /** Only on the game's thread, as [MusicPlayer] asks; [scope] must run there too. */
+    fun makeMusic() {
+        if (!offersMusic || maker == null || load !is LoadResult.Ready) return
+        musicWork = MusicWork.Running(0, SONGS.size)
+        scope?.launch {
+            var failed: MusicWork.Failed? = null
+            try {
+                when (val made = maker.make(load) { done, of -> musicWork = MusicWork.Running(done, of) }) {
+                    is MadeMusic.Ready -> {
+                        music.reload(made.manifest, made.output)
+                        musicStatus = music.status
+                    }
+                    is MadeMusic.Failed -> failed = MusicWork.Failed(made.message)
+                }
+            } finally {
+                musicWork = failed
+            }
+        }
+    }
+
     private fun remember(change: (Settings) -> Settings) {
         settings.update(change)
         settingsProblem = settings.problem
@@ -92,16 +128,22 @@ class ShellState(
         }
 }
 
-/** What Settings says about the music. [soundOn]: the game's own switch, Ctrl+S. */
-fun musicLine(status: MusicStatus, soundOn: Boolean, volume: Int, hint: String?): String = when (status) {
-    MusicStatus.Ready -> when {
+/** What Settings says about the music. [soundOn]: the game's own switch, Ctrl+S. [canMake]: there is a [MusicMaker]. */
+fun musicLine(
+    status: MusicStatus, soundOn: Boolean, volume: Int, work: MusicWork? = null, canMake: Boolean = false,
+): String = when {
+    status == MusicStatus.Ready -> when {
         !soundOn -> "Music: off (Ctrl+S turns it on)"
         volume == 0 -> "Music: off"
         else -> "Music volume: $volume%"
     }
-    MusicStatus.Missing -> listOfNotNull("Music is not prepared.", hint).joinToString("\n")
-    MusicStatus.Unusable -> listOfNotNull("The prepared music is incomplete or from another version.", hint).joinToString("\n")
-    MusicStatus.Unsupported -> "No music on this platform yet."
+    work is MusicWork.Running -> "Making the music: ${work.done} of ${work.of}"
+    work is MusicWork.Failed -> work.message
+    status == MusicStatus.Missing ->
+        if (canMake) "No music yet. It is made from your game files and takes 55 MB." else "Music is not prepared."
+    status == MusicStatus.Unusable ->
+        if (canMake) "The music files cannot be used." else "The prepared music is incomplete or from another version."
+    else -> "No music on this platform yet."
 }
 
 /** Why a game that starts now is paused; [focused]: its window has the focus. */

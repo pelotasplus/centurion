@@ -12,6 +12,7 @@ import pl.pelotasplus.centurion.data.GameDataLoader
 import pl.pelotasplus.centurion.data.LoadResult
 import java.io.File
 import java.io.IOException
+import java.nio.file.FileSystemException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.Locale
@@ -38,7 +39,7 @@ internal fun run(args: Array<String>, home: File, report: (String) -> Unit, expl
         Failure(2, e.message.orEmpty())
     }
     if (failure == null) return 0
-    explain(failure.reason)
+    explain(failure.forConsole)
     return failure.exitCode
 }
 
@@ -50,7 +51,7 @@ fun prepareChecked(data: LoadResult.Ready, dataDir: File, out: File, report: (St
     prepareChecked(dataDir, out, userHome(), report) { data }?.reason
 
 /** [exitCode] 2: nothing was touched; 1: writing failed. */
-private class Failure(val exitCode: Int, val reason: String)
+private class Failure(val exitCode: Int, val reason: String, val forConsole: String = reason)
 
 /** [load] comes after the look at the folders, so that a wrong folder is named first. */
 private fun prepareChecked(
@@ -72,7 +73,9 @@ private fun prepareChecked(
         prepare(data, target, report)
         null
     } catch (e: IOException) {
-        Failure(1, "The music could not be written, run this again: $e")
+        // The message of a file's problem may be no more than its name.
+        val why = e.message?.takeUnless { e is FileSystemException && e.reason == null } ?: "$e"
+        Failure(1, "The music could not be written: $why", forConsole = "The music could not be written, run this again: $e")
     }
 }
 

@@ -1,7 +1,6 @@
 package pl.pelotasplus.centurion.ui
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
@@ -15,24 +14,20 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.Clipboard
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.NativeClipboard
 import androidx.compose.ui.scene.ComposeScenePointer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import pl.pelotasplus.centurion.audio.MusicPlayer
 import pl.pelotasplus.centurion.audio.MusicStatus
 import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.GameMachine
-import java.awt.datatransfer.DataFlavor
-import java.awt.datatransfer.Transferable
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -46,7 +41,7 @@ import kotlin.test.fail
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
 class ShellWiringTest {
     private class Host(
-        val w: Int, val h: Int, fontScale: Float, music: MusicPlayer, musicHint: String?, settings: SettingsStore, clipboard: Clipboard,
+        val w: Int, val h: Int, fontScale: Float, music: MusicPlayer, maker: MusicMaker?, settings: SettingsStore,
     ) {
         var live = false
         val s = TestSessions.session(TestSessions::keypadDs, music).also {
@@ -57,11 +52,12 @@ class ShellWiringTest {
             override fun list() = emptyList<String>()
             override fun read(name: String): ByteArray? = null
         }
-        val state = ShellState(noData, "test-data", LoadResult.Ready(emptyMap()), settings, music = music, musicHint = musicHint)
+        val state = ShellState(
+            noData, "test-data", LoadResult.Ready(emptyMap()), settings, music = music,
+            maker = maker, scope = CoroutineScope(Dispatchers.Unconfined),
+        )
         val scene = ImageComposeScene(w, h, Density(1f, fontScale)) {
-            CompositionLocalProvider(LocalClipboard provides clipboard) {
-                MaterialTheme { Shell(state, s, PointerIcon.Default, onRestart = {}, onClose = null) }
-            }
+            MaterialTheme { Shell(state, s, PointerIcon.Default, onRestart = {}, onClose = null) }
         }
         private var now = 0L
         val held get() = s.machine.ds.u8(0xA2)
@@ -113,9 +109,9 @@ class ShellWiringTest {
             frames()
         }
 
-        fun key(key: Key, ctrl: Boolean = false, meta: Boolean = false) {
+        fun key(key: Key, ctrl: Boolean = false) {
             for (type in listOf(KeyEventType.KeyDown, KeyEventType.KeyUp)) {
-                scene.sendKeyEvent(KeyEvent(key, type, isCtrlPressed = ctrl, isMetaPressed = meta))
+                scene.sendKeyEvent(KeyEvent(key, type, isCtrlPressed = ctrl))
                 frames()
             }
         }
@@ -154,11 +150,11 @@ class ShellWiringTest {
     }
 
     private fun host(
-        w: Int, h: Int, fontScale: Float = 1f, music: MusicPlayer = MusicPlayer.silent(), musicHint: String? = null,
-        touchControls: Boolean = true, clipboard: Clipboard = FakeClipboard(),
+        w: Int, h: Int, fontScale: Float = 1f, music: MusicPlayer = MusicPlayer.silent(), maker: MusicMaker? = null,
+        touchControls: Boolean = true,
         settings: SettingsStore = MemorySettingsStore(Settings(volume = music.volume, touchControls = touchControls)), test: Host.() -> Unit,
     ) {
-        val host = Host(w, h, fontScale, music, musicHint, settings, clipboard)
+        val host = Host(w, h, fontScale, music, maker, settings)
         try {
             host.frames()
             assertFalse(host.s.paused, "the scene has the focus")
@@ -400,17 +396,7 @@ class ShellWiringTest {
         }
     }
 
-    private class FakeClipboard : Clipboard {
-        var text: String? = null
-        override val nativeClipboard: NativeClipboard get() = error("not the computer's own")
-        override suspend fun getClipEntry(): ClipEntry? = null
-        override suspend fun setClipEntry(clipEntry: ClipEntry?) {
-            text = (clipEntry?.nativeClipEntry as? Transferable)?.getTransferData(DataFlavor.stringFlavor) as String?
-        }
-    }
-
     private fun music(status: MusicStatus = MusicStatus.Ready) = MusicPlayer(status, null, null)
-    private val hint = "Run: ./gradlew :audioPrep:run --args=\"--data-dir './game-data' --out '/Users/somebody/Library/Application Support/Centurion/music'\""
 
     private fun Host.openSettings(context: InputContext = InputContext.StrategicMap, soundOn: Boolean = true) {
         s.machine.context = context
@@ -595,51 +581,113 @@ class ShellWiringTest {
     }
 
     @Test
-    fun settingsShowTheHintWithoutMusic() {
-        for ((status, text) in listOf(
-            MusicStatus.Missing to "Music is not prepared.",
-            MusicStatus.Unusable to "The prepared music is incomplete or from another version.",
-        )) for ((w, h) in sizes) host(w, h, music = music(status), musicHint = hint) {
-            openSettings()
-            val label = "$status ${w}x$h"
-            assertEquals("$text\n$hint", texts().last(), label)
-            assertNull(slider(), label)
-            val bounds = nodes().single { text in text(it) }.boundsInRoot
-            assertTrue(bounds.left >= 0 && bounds.right <= w, "$label: $bounds")
-        }
-        host(640, 360, musicHint = hint) {
-            openSettings()
-            assertEquals(NO_MUSIC, texts().last())
+    fun settingsOfferToMakeTheMusic() {
+        for ((status, text, button) in listOf(
+            Triple(MusicStatus.Missing, "No music yet. It is made from your game files and takes 55 MB.", "Make the music"),
+            Triple(MusicStatus.Unusable, "The music files cannot be used.", "Make the music again"),
+        )) for ((w, h) in sizes) for (y in listOf(-23.5f, 0f, 23.5f)) {
+            val maker = FakeMusicMaker()
+            host(w, h, music = music(status), maker = maker) {
+                openSettings()
+                val label = "$status ${w}x$h"
+                assertTrue(text in texts(), "$label: ${texts()}")
+                assertNull(slider(), label)
+                assertGameUntouched(label) {
+                    press(1, buttons().getValue(button) + Offset(0f, y)); lift(1)
+                    assertEquals(1, maker.runs, "$label: 48 dp high, a tap at $y")
+                    assertTrue("Making the music: 0 of 17" in texts(), label)
+                    assertFalse(button in buttons(), label)
+                    maker.progress(5, 17)
+                    frames()
+                    assertTrue("Making the music: 5 of 17" in texts(), label)
+                    maker.finish(MadeMusic.Failed("The disk is full."))
+                    frames()
+                    assertTrue("The disk is full." in texts(), label)
+                    tap(button)
+                    assertEquals(2, maker.runs, label)
+                    maker.finish(RecordingOutput())
+                    frames()
+                    assertEquals("Music volume: 100%", texts().last(), label)
+                    assertNotNull(slider(), label)
+                    assertFalse(button in buttons(), label)
+                }
+            }
         }
     }
 
     @Test
-    fun theHintCanBeCopied() {
-        val clipboard = FakeClipboard()
-        host(640, 480, music = music(MusicStatus.Missing), musicHint = hint, touchControls = false, clipboard = clipboard) {
+    fun withoutAMakerSettingsOnlySayThatThereIsNoMusic() {
+        for ((status, text) in listOf(
+            MusicStatus.Missing to "Music is not prepared.",
+            MusicStatus.Unusable to "The prepared music is incomplete or from another version.",
+            MusicStatus.Unsupported to NO_MUSIC,
+        )) host(640, 360, music = music(status)) {
             openSettings()
-            val box = nodes().single { hint in text(it) }.boundsInRoot
-            assertGameUntouched("copy") {
-                mouse(PointerEventType.Press, box.topLeft + Offset(1f, 5f))
-                mouse(PointerEventType.Move, box.center)
-                mouse(PointerEventType.Move, box.bottomRight - Offset(1f, 5f))
-                mouse(PointerEventType.Release, box.bottomRight - Offset(1f, 5f))
-                val mac = System.getProperty("os.name").startsWith("Mac")
-                key(Key.C, ctrl = !mac, meta = mac)
-            }
-            assertEquals("Music is not prepared.\n$hint", clipboard.text)
+            assertEquals(text, texts().last())
+            assertFalse(buttons().keys.any { "music" in it }, "$status")
+        }
+    }
+
+    /** The button leaves with the focus on it, and the shell's keys must live on. */
+    @Test
+    fun theButtonByKeyboardKeepsTheKeys() {
+        val maker = FakeMusicMaker()
+        host(640, 360, music = music(MusicStatus.Missing), maker = maker, touchControls = false) {
+            openSettings()
+            tabTo { nodes().single { text(it) == MAKE && it.config.getOrNull(SemanticsProperties.Role) == Role.Button } }
+            key(Key.Spacebar)
+            assertEquals(1, maker.runs)
             key(Key.F2)
+            assertFalse(state.settingsOpen)
             key(Key.Q)
-            assertEquals('q'.code, s.machine.keyboard.read(), "the game's keys again")
+            assertEquals('q'.code, s.machine.keyboard.read(), "the game's again")
+        }
+    }
+
+    @Test
+    fun theWorkGoesOnWhileSettingsAreClosed() {
+        val maker = FakeMusicMaker()
+        host(640, 360, music = music(MusicStatus.Missing), maker = maker) {
+            openSettings()
+            tap(MAKE)
+            key(Key.F2)
+            assertFalse(s.paused)
+            maker.progress(9, 17)
+            key(Key.F2)
+            assertTrue("Making the music: 9 of 17" in texts(), "${texts()}")
+            key(Key.F2)
+            maker.finish(RecordingOutput())
+            key(Key.F2)
+            assertEquals("Music volume: 100%", texts().last())
+            assertEquals(1, maker.runs)
+        }
+    }
+
+    /** The player types an answer when the music arrives: the field keeps the focus. */
+    @Test
+    fun theMusicArrivesWithoutTakingTheFocus() {
+        val maker = FakeMusicMaker()
+        host(640, 360, music = music(MusicStatus.Missing), maker = maker) {
+            openSettings()
+            tap(MAKE)
+            key(Key.F2)
+            s.machine.context = InputContext.CopyProtection
+            frames()
+            tap(TYPE_ANSWER)
+            assertEquals(true, fieldFocused())
+            maker.finish(RecordingOutput())
+            frames()
+            assertEquals(MusicStatus.Ready, state.musicStatus)
+            assertEquals(true, fieldFocused())
         }
     }
 
     /** Every control and the end of the text can be brought into view, by finger and by wheel; the shell's buttons stay. */
     @Test
     fun settingsStillFitOnAPhoneInLandscape() {
-        for (status in listOf(MusicStatus.Ready, MusicStatus.Missing)) for (fontScale in listOf(1f, 2f)) for (touch in listOf(true, false)) {
+        for (status in listOf(MusicStatus.Ready, MusicStatus.Missing, MusicStatus.Unusable)) for (fontScale in listOf(1f, 2f)) for (touch in listOf(true, false)) {
             for (context in listOf(InputContext.StrategicMap, InputContext.ChariotRace)) for (help in listOf(false, true)) {
-                host(640, 320, fontScale, music(status), hint, touch) {
+                host(640, 320, fontScale, music(status), FakeMusicMaker(), touch) {
                     val label = "$status font $fontScale touch $touch $context help $help"
                     openSettings(context)
                     if (help) key(Key.F1)
@@ -649,7 +697,7 @@ class ShellWiringTest {
                         add("title" to { nodes().firstOrNull { text(it) == "Settings" && it.config.getOrNull(SemanticsProperties.Role) != Role.Button } })
                         add("switch" to { nodes().singleOrNull { it.config.getOrNull(SemanticsProperties.Role) == Role.Switch } })
                         if (context == InputContext.ChariotRace) add("debug" to { nodes().singleOrNull { text(it) == "Debug" } })
-                        if (status == MusicStatus.Ready) add("slider" to ::slider) else add("hint" to { nodes().singleOrNull { hint in text(it) } })
+                        if (status == MusicStatus.Ready) add("slider" to ::slider) else add("make" to { nodes().singleOrNull { MAKE in text(it) } })
                     }
                     for ((name, node) in controls) assertTrue(scrollTo(node), "$label: $name")
                     assertEquals(shell, listOf("Help", "Settings").map { buttons()[it] }, "$label: the shell's buttons stay")
@@ -703,6 +751,7 @@ class ShellWiringTest {
 
     private companion object {
         const val NO_MUSIC = "No music on this platform yet."
+        const val MAKE = "Make the music"
 
         /** From the end of the slider's semantic bounds, 10 dp wider than the slider, to the middle of its thumb. */
         const val SLIDER_END = 12f

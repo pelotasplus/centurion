@@ -32,7 +32,11 @@ loading. Web and Android still show a placeholder; iOS has no app yet.
 
 ## Music
 
-The songs are made once from your own game data, on your computer:
+The songs are made once from your own game data, on your computer: open Settings
+(F2) in the desktop app and press "Make the music". It takes a few seconds, and
+the music starts by itself.
+
+The same from the command line, for the next start of the game:
 
     ./gradlew :audioPrep:run --args="--data-dir '<game folder>' --out '<folder>'"
 
@@ -42,13 +46,11 @@ The songs are made once from your own game data, on your computer:
 - Windows: `%APPDATA%\Centurion\music` (in PowerShell `$env:APPDATA\Centurion\music`)
 - Linux: `$HOME/.local/share/centurion/music` (`$XDG_DATA_HOME/centurion/music` if that is set)
 
-Start the game again after that: it looks for the music only at its start.
-
 To keep the music elsewhere, give the game that folder with `--music-dir`.
 Without music the game is silent and otherwise the same.
 
 It takes 55 MB. The files contain the original music: they are for you only, and
-the tool refuses a folder inside a git checkout.
+both ways refuse a folder inside a git checkout.
 
 ## Fidelity
 

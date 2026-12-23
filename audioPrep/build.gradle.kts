@@ -4,7 +4,8 @@ plugins {
     application
 }
 
-// Turns the player's own song data into WAV files. A tool: the app must NOT depend on it.
+// Turns the player's own song data into WAV files: a tool, and the button in :desktopApp.
+// Only :desktopApp may depend on it: :sharedLogic and :sharedUI must NOT, and playback never synthesises.
 kotlin {
     jvmToolchain(17)
 }

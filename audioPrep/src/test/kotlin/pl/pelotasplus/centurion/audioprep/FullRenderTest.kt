@@ -5,6 +5,7 @@ import pl.pelotasplus.centurion.audio.SONGS
 import pl.pelotasplus.centurion.audio.TrackInfo
 import pl.pelotasplus.centurion.audio.Wav
 import java.io.File
+import java.io.IOException
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -63,6 +64,10 @@ class FullRenderTest {
             for (line in said) assertTrue(line.endsWith(" 0 clipped"), line)
             assertEquals(55_194_772, tracks.sumOf { File(out, it.file).length() })
             assertEquals(18, out.list()?.size)
+
+            val failed = run(arrayOf("--data-dir", data, "--out", out.path), File(root, "home"), { throw IOException("disk full") }, errors::add)
+            assertEquals(1, failed)
+            assertEquals(listOf("The music could not be written, run this again: java.io.IOException: disk full"), errors)
         }
     }
 }

@@ -127,18 +127,16 @@ class ShellStateTest {
 
     @Test
     fun eachMusicStatusHasItsText() {
-        fun line(status: MusicStatus, soundOn: Boolean = true, volume: Int = 70, hint: String? = "Run: it") =
-            musicLine(status, soundOn, volume, hint)
+        fun line(status: MusicStatus, soundOn: Boolean = true, volume: Int = 70) = musicLine(status, soundOn, volume)
         assertEquals("Music volume: 70%", line(MusicStatus.Ready))
         assertEquals("Music: off", line(MusicStatus.Ready, volume = 0))
         for (volume in listOf(70, 0)) {
             assertEquals("Music: off (Ctrl+S turns it on)", line(MusicStatus.Ready, soundOn = false, volume = volume))
         }
         for (soundOn in listOf(true, false)) {
-            assertEquals("Music is not prepared.\nRun: it", line(MusicStatus.Missing, soundOn))
-            assertEquals("The prepared music is incomplete or from another version.\nRun: it", line(MusicStatus.Unusable, soundOn))
+            assertEquals("Music is not prepared.", line(MusicStatus.Missing, soundOn))
+            assertEquals("The prepared music is incomplete or from another version.", line(MusicStatus.Unusable, soundOn))
             assertEquals("No music on this platform yet.", line(MusicStatus.Unsupported, soundOn))
         }
-        assertEquals("Music is not prepared.", line(MusicStatus.Missing, hint = null))
     }
 }

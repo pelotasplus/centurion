@@ -22,7 +22,7 @@ fun desktopSavesDir(
             ?: File(userHome, ".local/share/centurion/saves")
 }
 
-/** Where the game looks for the songs that `:audioPrep` made. */
+/** Where the game looks for its songs, and makes them. */
 fun desktopMusicDir(
     osName: String = System.getProperty("os.name").orEmpty(),
     env: Map<String, String> = System.getenv(),
@@ -32,12 +32,17 @@ fun desktopMusicDir(
 fun desktopSettingsFile(savesDir: File = desktopSavesDir()): File =
     savesDir.absoluteFile.normalize().resolveSibling("settings.txt")
 
-/** The player for the songs in [dir]: silent unless they are complete. Its owner closes it. */
-fun desktopMusic(dir: File): MusicPlayer {
+/** What [dir] has. The manifest comes with Ready only. */
+fun checkMusicFolder(dir: File): Pair<MusicStatus, MusicManifest?> {
     fun file(name: String) = File(dir, name).takeIf { it.isFile }
     val list = file(MusicManifest.FILE)?.let {
         try { it.readText() } catch (_: IOException) { "" } // there, but not usable
     }
-    val (status, manifest) = checkMusic(list) { file(it)?.length() }
+    return checkMusic(list) { file(it)?.length() }
+}
+
+/** The player for the songs in [dir]: silent unless they are complete. Its owner closes it. */
+fun desktopMusic(dir: File): MusicPlayer {
+    val (status, manifest) = checkMusicFolder(dir)
     return MusicPlayer(status, manifest, if (status == MusicStatus.Ready) JavaSoundOutput(dir) else null)
 }

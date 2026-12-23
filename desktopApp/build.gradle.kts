@@ -13,6 +13,7 @@ kotlin {
 
 dependencies {
     implementation(projects.sharedUI)
+    implementation(projects.audioPrep)
     implementation(compose.desktop.currentOs)
     implementation(libs.kotlinx.coroutinesSwing)
     testImplementation(libs.kotlin.test)
@@ -33,7 +34,14 @@ compose.desktop {
 // Resolve the default ./game-data against the repo root when launched via Gradle.
 tasks.withType<JavaExec>().configureEach { workingDir = rootProject.projectDir }
 
+// Full-data tests read this: it must be a task input or a cached no-data run is reused.
+val centurionDataDir = providers.environmentVariable("CENTURION_DATA_DIR").orElse("")
+
 tasks.withType<Test>().configureEach {
+    inputs.property("centurionDataDir", centurionDataDir)
+    centurionDataDir.get().takeIf { it.isNotBlank() }?.let {
+        inputs.files(it).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("centurionData")
+    }
     testLogging {
         events("passed", "skipped", "failed")
         showStandardStreams = true
