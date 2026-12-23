@@ -22,8 +22,11 @@ Options (`--args="..."`): `--data-dir DIR`, `--seed N` (BIOS ticks, pins the
 copy-protection question), `--no-mouse`, `--saves-dir DIR`, `--music-dir DIR`,
 `--settings-file FILE`. They hold for that run only and are never stored.
 
-The game remembers the chosen folder, the volume and the touch controls in
-`settings.txt` beside the folder of its saves, also of the one given with
+F1 lists the keys, F2 opens the settings, and F11 or Ctrl+Cmd+F (on a Mac) turns
+full screen on and off.
+
+The game remembers the chosen folder, the volume, the touch controls and full
+screen in `settings.txt` beside the folder of its saves, also of the one given with
 `--saves-dir`.
 
 On the desktop the whole game can be played: the map and its turns, negotiation,

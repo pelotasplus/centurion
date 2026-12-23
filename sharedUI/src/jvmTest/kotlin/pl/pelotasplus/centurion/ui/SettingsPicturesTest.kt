@@ -23,12 +23,17 @@ import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** Pictures of the Settings panel over the game, for the eye. */
+/** Pictures of the Settings and About panels over the game, for the eye. */
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
 class SettingsPicturesTest {
     private val noData = object : DataSource {
         override fun list() = emptyList<String>()
         override fun read(name: String): ByteArray? = null
+    }
+
+    /** The two licences of the repo stand for the app's own list. */
+    private val about by lazy {
+        AboutInfo("1.0.0", listOf("LICENSE", "THIRD_PARTY_NOTICES.md").map { it to File("..", it).readText() })
     }
 
     /** The music line without music: what the player has, and how the last run went. */
@@ -49,6 +54,9 @@ class SettingsPicturesTest {
         }
         for ((name, context) in listOf("race" to InputContext.ChariotRace, "arena" to InputContext.Arena)) {
             picture(ready, 640, 360, "ready", context, File(dir, "settings-$name-640x360-ready.png"))
+        }
+        for ((w, h) in listOf(960 to 720, 640 to 452, 640 to 360)) {
+            picture(ready, w, h, "about", InputContext.StrategicMap, File(dir, "about-${w}x$h.png"))
         }
     }
 
@@ -74,7 +82,7 @@ class SettingsPicturesTest {
         if (work is MusicWork.Running) maker.progress(work.done, work.of)
         if (work is MusicWork.Failed) maker.finish(MadeMusic.Failed(work.message))
         val scene = ImageComposeScene(w * 2, h * 2, Density(2f)) {
-            MaterialTheme { Shell(shell, s, PointerIcon.Default, onRestart = {}, onClose = null) }
+            MaterialTheme { Shell(shell, s, PointerIcon.Default, onRestart = {}, onClose = null, onToggleFullScreen = {}, about = about) }
         }
         try {
             fun frames(n: Int) = repeat(n) { now += 14; scene.render(now * 1_000_000) }
@@ -86,6 +94,7 @@ class SettingsPicturesTest {
             if (state == "ctrl-s") key(Key.S, ctrl = true)
             key(Key.F2)
             assertTrue(shell.settingsOpen)
+            if (state == "about") shell.openAbout()
             frames(40)
             file.writeBytes(assertNotNull(scene.render(now * 1_000_000).encodeToData(EncodedImageFormat.PNG)).bytes)
         } finally {

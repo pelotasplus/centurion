@@ -1,27 +1,28 @@
 package pl.pelotasplus.centurion.desktop
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
-import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.launch
+import org.jetbrains.skiko.GraphicsApi
 import pl.pelotasplus.centurion.audio.MusicStatus
 import pl.pelotasplus.centurion.state.SaveStorage
 import pl.pelotasplus.centurion.ui.CenturionApp
 import pl.pelotasplus.centurion.ui.FileSaveStorage
 import pl.pelotasplus.centurion.ui.FileSettingsStore
+import pl.pelotasplus.centurion.ui.LocalDrawsOnGpu
 import pl.pelotasplus.centurion.ui.SearchScreen
 import pl.pelotasplus.centurion.ui.SettingsStore
 import pl.pelotasplus.centurion.ui.SetupScreen
 import pl.pelotasplus.centurion.ui.desktopMusic
 import pl.pelotasplus.centurion.ui.desktopMusicDir
 import pl.pelotasplus.centurion.ui.platformSaveStorage
+import java.awt.Dimension
 import java.awt.Point
 import java.awt.Toolkit
 import java.awt.image.BufferedImage
@@ -44,12 +45,22 @@ fun main(args: Array<String>) {
         Toolkit.getDefaultToolkit().createCustomCursor(BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB), Point(0, 0), "blank"),
     )
     application {
-        Window(::exitApplication, rememberWindowState(size = DpSize(960.dp, 760.dp)), title = "Centurion") {
+        val fullScreen = remember { FullScreen(firstWindow(settings), settings) }
+        Window(
+            ::exitApplication,
+            fullScreen.window,
+            title = "Centurion",
+            onPreviewKeyEvent = { setup.data == null && fullScreen.onKey(it) },
+        ) {
+            LaunchedEffect(Unit) { window.minimumSize = Dimension(640, 480) }
+            LaunchedEffect(Unit) { fullScreen.keep() }
             LaunchedEffect(Unit) { setup.find() }
             val data = setup.data
             val reason = setup.reason
             if (data != null) {
-                Game(data, options, saves, musicDir, settings, blank, onClose = ::exitApplication)
+                CompositionLocalProvider(LocalDrawsOnGpu provides { window.renderApi !in NO_GPU }) {
+                    Game(data, options, saves, musicDir, settings, blank, fullScreen::toggle, onClose = ::exitApplication)
+                }
             } else if (reason != null) {
                 val scope = rememberCoroutineScope()
                 SetupScreen(
@@ -65,6 +76,8 @@ fun main(args: Array<String>) {
     }
 }
 
+private val NO_GPU = setOf(GraphicsApi.UNKNOWN, GraphicsApi.SOFTWARE_FAST, GraphicsApi.SOFTWARE_COMPAT)
+
 @Composable
 private fun Game(
     data: FoundData,
@@ -73,6 +86,7 @@ private fun Game(
     musicDir: File,
     settings: SettingsStore,
     pointer: PointerIcon,
+    onToggleFullScreen: () -> Unit,
     onClose: () -> Unit,
 ) {
     val path = data.folder.path
@@ -93,6 +107,7 @@ private fun Game(
         music = music,
         musicMaker = maker,
         settings = settings,
+        onToggleFullScreen = onToggleFullScreen,
     )
 }
 

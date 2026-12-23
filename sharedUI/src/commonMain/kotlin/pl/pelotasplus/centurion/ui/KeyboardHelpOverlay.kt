@@ -21,7 +21,11 @@ import pl.pelotasplus.centurion.input.InputContext
 fun contextLabel(context: InputContext): String =
     context.name.replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase().replaceFirstChar { it.uppercaseChar() }
 
-fun helpBindings(context: InputContext): List<Binding> = Bindings.shell + Bindings.everywhere + Bindings.forContext(context)
+/** [window]: it can fill the screen. */
+fun helpBindings(context: InputContext, window: Boolean = false): List<Binding> =
+    Bindings.shell + listOfNotNull(FULL_SCREEN.takeIf { window }) + Bindings.everywhere + Bindings.forContext(context)
+
+private val FULL_SCREEN = Binding("F11, Ctrl+Cmd+F", "full screen")
 
 /** F1 / Help button; the session is paused while it is open. */
 @Composable

@@ -1203,6 +1203,20 @@ This file is the source of truth for tests and debug behaviour.
 - Tests: `TrackMixerTest.Q_AUDIO_07_aNewSongCutsTheOldOneInFiveMilliseconds`, `TrackMixerTest.stopFadesOutToo`, `TrackMixerTest.aSecondChangeDuringTheFadeWins`
 - Status: decided
 
+## Picture (modern layer)
+
+### Q-VIDEO-01 The picture on a screen it does not fit by whole numbers
+- Subsystem: UI picture (modern layer), all screens
+- Proof: n/a (modern layer)
+- Observed: DOS shows 320x200 on a 4:3 screen, so a game pixel is higher than wide. At 960x720 each row should be 3.6 pixels high; with the nearest pixel alone some rows get 3 and others 4 (84% to 112% of the mean), and moving pictures flicker
+- Test vector: one white row on black at 960x720 → the same summed brightness for all 200 rows, ±2% (measured: 98.7% to 102.0%); 1600x1200 → only the two source colours
+- Differs from DOS: (1) Where the picture is not a whole multiple of 320x200 in both directions, it is drawn as if enlarged to the next whole multiple with sharp edges and then shrunk smoothly: edges between game pixels get a blended line at most one screen pixel wide. (2) Exact multiples stay sharp. The picture's place and size on the screen, the 320x200 picture itself and the pointer's mapping do not change
+- Decision: fixed
+- Rationale: even rows without flicker, for slightly softer edges
+- Owner discussion: 2026-12-23, smoothing approved, to be judged by before and after pictures
+- Tests: `GameCanvasTest.everyRowHasTheSameWeightAt960x720`, `GameCanvasTest.exactMultiplesStaySharp`, `GameCanvasTest.prescaleRoundsUpToWholeMultiples`, `GameCanvasTest.thePictureFillsItsPlaceToTheEdge`, `GameCanvasTest.everyFrameShowsItsPictureAndPalette`, `GameCanvasTest.theShaderDrawsWhatTheBitmapWouldGive`
+- Status: decided
+
 ## Pending
 
 None. A stub goes here until its entry is completed with the owner, before the subsystem is implemented.

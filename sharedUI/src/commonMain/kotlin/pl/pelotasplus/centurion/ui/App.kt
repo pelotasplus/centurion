@@ -33,10 +33,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -85,6 +87,7 @@ fun App() {
  * Q-EXIT-01: Restart boots a new [GameSession] with [newOptions]; [onClose] null hides Close.
  * [music] belongs to the app from here on, for all its games: it is closed when the app leaves the composition.
  * [musicMaker]: for the button in Settings that makes the music when it is missing. The work ends with the app.
+ * [onToggleFullScreen]: null where there is no window; then nothing offers it. [about]: null hides its button.
  */
 @Composable
 fun CenturionApp(
@@ -99,6 +102,8 @@ fun CenturionApp(
     music: MusicPlayer = remember { MusicPlayer.silent() },
     musicMaker: MusicMaker? = null,
     settings: SettingsStore = remember { MemorySettingsStore() },
+    onToggleFullScreen: (() -> Unit)? = null,
+    about: AboutInfo? = null,
 ) {
     val saveStorage = remember(saves) { saves ?: platformSaveStorage() }
     // Not the panel's: closing Settings must not stop the work.
@@ -131,7 +136,7 @@ fun CenturionApp(
                         }
                     }
                     session.fold(
-                        onSuccess = { Shell(state, it, canvasPointerIcon, onRestart = { generation++ }, onClose) },
+                        onSuccess = { Shell(state, it, canvasPointerIcon, onRestart = { generation++ }, onClose, onToggleFullScreen, about) },
                         onFailure = { ErrorText("Could not load game data: ${it.message}") },
                     )
                 }
@@ -154,6 +159,8 @@ internal fun Shell(
     pointerIcon: PointerIcon,
     onRestart: () -> Unit,
     onClose: (() -> Unit)?,
+    onToggleFullScreen: (() -> Unit)? = null,
+    about: AboutInfo? = null,
 ) {
     val machine = session.machine
     val focused = LocalWindowInfo.current.isWindowFocused
@@ -190,7 +197,9 @@ internal fun Shell(
         }
     }
     // A control in Settings may hold the focus when the panel closes or is laid out anew: the keys come back here.
-    LaunchedEffect(session, state.settingsOpen, state.touchControls) { focus.requestFocus() }
+    LaunchedEffect(session, state.settingsOpen, state.touchControls, state.aboutOpen) {
+        if (!state.aboutOpen) focus.requestFocus()
+    }
     // Entering a direct-drag context drops any pending map long-press so it cannot fire into LandBattle.
     LaunchedEffect(session, context) {
         if (touchUsesDirectDrag(context)) pointer.touch.clear()
@@ -208,23 +217,44 @@ internal fun Shell(
             KeyEventType.KeyUp -> false
             else -> return false
         }
-        if (textFocused && isTextEditKey(e.key, e.utf16CodePoint, e.isCtrlPressed, e.isAltPressed)) return false
         val firstPress = shellKeys.firstPress(e.key, pressed)
-        when (val r = HostKeys.map(e.key, e.utf16CodePoint, pressed, e.isShiftPressed, e.isCtrlPressed, e.isAltPressed)) {
+        if (pressed && shellKeys.isTaken(e.key)) return true
+        if (textFocused && isTextEditKey(e.key, e.utf16CodePoint, e.isCtrlPressed, e.isAltPressed)) return false
+        if (state.aboutOpen && e.key == Key.Escape) {
+            if (pressed) state.closeAbout()
+            return true
+        }
+        when (val r = HostKeys.map(e.key, e.utf16CodePoint, pressed, e.isShiftPressed, e.isCtrlPressed, e.isAltPressed, e.isMetaPressed)) {
             null -> return false
             is HostInput.Game -> {
                 session.hostKey(r.key)
                 // The game is paused and drops them: Tab, arrows and the rest work the panel.
                 if (state.settingsOpen) return false
             }
-            is HostInput.Shell -> if (firstPress) when (r.action) {
-                ShellAction.Help -> state.toggleHelp()
-                ShellAction.Settings -> state.toggleSettings()
-                ShellAction.Debug -> state.toggleDebug()
-                ShellAction.Pause -> session.togglePaused(GameSession.Pause.UserPaused)
+            is HostInput.Shell -> {
+                if (r.action == ShellAction.FullScreen) {
+                    if (onToggleFullScreen == null) return false // the browser's own F11
+                    shellKeys.take(e.key)
+                }
+                if (firstPress) when (r.action) {
+                    ShellAction.Help -> state.toggleHelp()
+                    ShellAction.Settings -> state.toggleSettings()
+                    ShellAction.Debug -> state.toggleDebug()
+                    ShellAction.Pause -> session.togglePaused(GameSession.Pause.UserPaused)
+                    ShellAction.FullScreen -> onToggleFullScreen?.invoke()
+                }
             }
         }
         return true
+    }
+
+    val settingsPanel: @Composable () -> Unit = {
+        if (state.settingsOpen && !state.aboutOpen) {
+            SettingsPanel(
+                state, ::makeMusic, offerDebug = debugInSettings(context), soundOn = soundOn,
+                onToggleFullScreen = onToggleFullScreen, onAbout = state::openAbout.takeIf { about != null },
+            )
+        }
     }
 
     val palette = remember(session, frame) { machine.display.dac.toPalette() }
@@ -253,19 +283,20 @@ internal fun Shell(
             panels = {
                 if (GameSession.Pause.UserPaused in session.pauses) Panel("Paused", "Press Pause to continue.")
                 // Above the help and the debug panel: by touch, only its button opens and closes Debug.
-                if (state.settingsOpen && debugInSettings(context)) SettingsPanel(state, ::makeMusic, offerDebug = true, soundOn = soundOn)
-                if (state.helpOpen) KeyboardHelpOverlay(context)
+                if (debugInSettings(context)) settingsPanel()
+                if (state.helpOpen) KeyboardHelpOverlay(context, helpBindings(context, window = onToggleFullScreen != null))
                 if (state.debugOpen) {
                     Panel(
                         "Debug",
                         "tick $frame\ncontext $context" + if (machine.debugModified) "\ndebug-modified" else "",
                     )
                 }
-                if (state.settingsOpen && !debugInSettings(context)) SettingsPanel(state, ::makeMusic, soundOn = soundOn)
+                if (!debugInSettings(context)) settingsPanel()
             },
             textEntry = { TextEntryOverlay(session, frame, textFocus, onFocused = { textFocused = it }) },
         )
         session.outcome?.let { GameOverOverlay(it, onRestart, onClose, Modifier.align(Alignment.Center)) }
+        if (about != null && state.aboutOpen) AboutPanel(about, state::closeAbout, Modifier.align(Alignment.Center))
     }
 }
 
@@ -418,6 +449,7 @@ internal fun Modifier.gamePointer(session: GameSession, pointer: CanvasPointer):
 @Composable
 internal fun SettingsPanel(
     state: ShellState, onMakeMusic: () -> Unit = state::makeMusic, offerDebug: Boolean = false, soundOn: Boolean = true,
+    onToggleFullScreen: (() -> Unit)? = null, onAbout: (() -> Unit)? = null,
 ) {
     val hasShipped = remember(state) { state.hasShippedSaves() }
     Surface(Modifier.widthIn(max = 320.dp), tonalElevation = 4.dp, shape = MaterialTheme.shapes.medium) {
@@ -440,6 +472,11 @@ internal fun SettingsPanel(
             }
             state.importStatus?.let { Text(it) }
             MusicSettings(state, onMakeMusic, soundOn)
+            // Last: on a phone the volume must show without scrolling.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                onToggleFullScreen?.let { Button(it) { Text("Full screen", maxLines = 1, softWrap = false) } }
+                onAbout?.let { Button(it) { Text("About", maxLines = 1, softWrap = false) } }
+            }
         }
     }
 }

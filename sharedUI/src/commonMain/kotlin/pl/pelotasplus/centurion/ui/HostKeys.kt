@@ -4,7 +4,7 @@ import androidx.compose.ui.input.key.Key
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.ScanCodes
 
-enum class ShellAction { Help, Settings, Debug, Pause }
+enum class ShellAction { Help, Settings, Debug, Pause, FullScreen }
 
 sealed interface HostInput {
     data class Game(val key: GameAction.Key) : HostInput
@@ -22,7 +22,7 @@ object HostKeys {
     /**
      * [codePoint] is the host character (0 if none); lock states are inferred from it
      * (an upper-case letter without Shift = CapsLock, a numpad digit = NumLock).
-     * Shell keys map on press only.
+     * Shell keys map on press only. Ctrl+Cmd+F: on a Mac F11 belongs to the system.
      */
     fun map(
         key: Key,
@@ -31,9 +31,11 @@ object HostKeys {
         shift: Boolean = false,
         ctrl: Boolean = false,
         alt: Boolean = false,
+        meta: Boolean = false,
     ): HostInput? {
         val key = platformKey(key)
         SHELL[key]?.let { return if (pressed) HostInput.Shell(it) else null }
+        if (pressed && ctrl && meta && key == Key.F) return HostInput.Shell(ShellAction.FullScreen)
         var flags = (if (shift) FLAG_SHIFT else 0) or (if (ctrl) FLAG_CTRL else 0) or (if (alt) FLAG_ALT else 0)
         val cp = codePoint.takeIf { it in 0x20..0x7E }
 
@@ -67,6 +69,7 @@ object HostKeys {
     private val SHELL = mapOf(
         Key.F1 to ShellAction.Help,
         Key.F2 to ShellAction.Settings,
+        Key.F11 to ShellAction.FullScreen,
         Key.F12 to ShellAction.Debug,
         Key.Break to ShellAction.Pause,
     )
@@ -134,10 +137,25 @@ internal expect fun platformKey(key: Key): Key
 /** Passes the first press of a held key; drops OS auto-repeat. */
 class KeyRepeatFilter {
     private val down = HashSet<Key>()
+    private val taken = HashSet<Key>()
 
-    fun firstPress(key: Key, pressed: Boolean): Boolean =
-        if (pressed) down.add(key) else { down.remove(key); false }
+    fun firstPress(key: Key, pressed: Boolean): Boolean {
+        // A new chord: the window's change may have swallowed the release of the last one.
+        if (pressed && (key == Key.MetaLeft || key == Key.MetaRight)) clear()
+        if (pressed) return down.add(key)
+        down.remove(key)
+        taken.remove(key)
+        return false
+    }
+
+    /** [key] was pressed in a chord of the shell's: its repeats are no key of the game's, also when the rest is let go first. */
+    fun take(key: Key) { taken += key }
+
+    fun isTaken(key: Key): Boolean = key in taken
 
     /** Releases may be missed while unfocused. */
-    fun clear() = down.clear()
+    fun clear() {
+        down.clear()
+        taken.clear()
+    }
 }

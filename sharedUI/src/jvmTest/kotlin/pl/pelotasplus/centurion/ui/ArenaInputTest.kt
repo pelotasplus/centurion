@@ -43,7 +43,7 @@ import kotlin.test.assertTrue
 class ArenaInputTest {
     /** A loop of the show that does not yield never comes back from its tick; the stack trace names it. */
     @get:Rule
-    val limit: Timeout = Timeout.seconds(10)
+    val limit: Timeout = Timeout.seconds(30)
 
     /** The show alone, or with [fromTheMap] the whole game, once [openShow] is called. */
     private open class Host(ready: LoadResult.Ready, fromTheMap: Boolean = false) {

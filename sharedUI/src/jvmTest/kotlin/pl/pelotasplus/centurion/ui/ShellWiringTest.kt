@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +43,10 @@ import kotlin.test.fail
 class ShellWiringTest {
     private class Host(
         val w: Int, val h: Int, fontScale: Float, music: MusicPlayer, maker: MusicMaker?, settings: SettingsStore,
+        window: Boolean, about: AboutInfo?,
     ) {
+        /** How often the window was asked to change. */
+        var toggled = 0
         var live = false
         val s = TestSessions.session(TestSessions::keypadDs, music).also {
             it.machine.context = InputContext.ChariotRace
@@ -57,7 +61,12 @@ class ShellWiringTest {
             maker = maker, scope = CoroutineScope(Dispatchers.Unconfined),
         )
         val scene = ImageComposeScene(w, h, Density(1f, fontScale)) {
-            MaterialTheme { Shell(state, s, PointerIcon.Default, onRestart = {}, onClose = null) }
+            MaterialTheme {
+                Shell(
+                    state, s, PointerIcon.Default, onRestart = {}, onClose = null,
+                    onToggleFullScreen = { toggled++; Unit }.takeIf { window }, about = about,
+                )
+            }
         }
         private var now = 0L
         val held get() = s.machine.ds.u8(0xA2)
@@ -116,6 +125,13 @@ class ShellWiringTest {
             }
         }
 
+        /** One event of a key, as held keys and chords need it. */
+        fun keyEvent(key: Key, down: Boolean, codePoint: Int = 0, ctrl: Boolean = false, meta: Boolean = false) {
+            val type = if (down) KeyEventType.KeyDown else KeyEventType.KeyUp
+            scene.sendKeyEvent(KeyEvent(key, type, codePoint, isCtrlPressed = ctrl, isMetaPressed = meta))
+            frames()
+        }
+
         /** The volume slider; null when there is none. */
         fun slider(): SemanticsNode? = nodes().singleOrNull { SemanticsProperties.ProgressBarRangeInfo in it.config }
 
@@ -152,9 +168,10 @@ class ShellWiringTest {
     private fun host(
         w: Int, h: Int, fontScale: Float = 1f, music: MusicPlayer = MusicPlayer.silent(), maker: MusicMaker? = null,
         touchControls: Boolean = true,
-        settings: SettingsStore = MemorySettingsStore(Settings(volume = music.volume, touchControls = touchControls)), test: Host.() -> Unit,
+        settings: SettingsStore = MemorySettingsStore(Settings(volume = music.volume, touchControls = touchControls)),
+        window: Boolean = false, about: AboutInfo? = null, test: Host.() -> Unit,
     ) {
-        val host = Host(w, h, fontScale, music, maker, settings)
+        val host = Host(w, h, fontScale, music, maker, settings, window, about)
         try {
             host.frames()
             assertFalse(host.s.paused, "the scene has the focus")
@@ -749,7 +766,175 @@ class ShellWiringTest {
         }
     }
 
+    @Test
+    fun settingsOffersFullScreenOnlyWhereThereIsAWindow() {
+        for ((w, h) in sizes) for (y in listOf(-23.5f, 0f, 23.5f)) host(w, h, window = true) {
+            openSettings()
+            press(1, buttons().getValue(FULL_SCREEN) + Offset(0f, y)); lift(1)
+            assertEquals(1, toggled, "${w}x$h: 48 dp high, a tap at $y")
+            assertTrue(state.settingsOpen)
+        }
+        host(640, 360) {
+            openSettings()
+            assertFalse(FULL_SCREEN in buttons())
+            key(Key.F2)
+            key(Key.F1)
+            assertFalse(texts().any { "F11" in it }, "no key for it either")
+        }
+    }
+
+    @Test
+    fun theFullScreenButtonWorksByKeyboard() = host(640, 360, touchControls = false, window = true) {
+        openSettings()
+        tabTo { nodes().singleOrNull { text(it) == FULL_SCREEN } }
+        key(Key.Spacebar)
+        assertEquals(1, toggled)
+        key(Key.F2)
+        assertFalse(state.settingsOpen)
+    }
+
+    @Test
+    fun helpNamesTheShellKeys() = host(960, 720, touchControls = false, window = true) {
+        key(Key.F1)
+        val texts = texts()
+        for (name in listOf("F1", "F2", "F11", "Ctrl+Cmd+F", "F12", "Pause")) {
+            assertTrue(texts.any { it.split(", ").contains(name) }, "$name: $texts")
+        }
+    }
+
+    /** In the game, over each panel and in the text field; held, it counts once, and nothing of it reaches the game. */
+    @Test
+    fun theFullScreenKeysWorkEverywhereOnce() {
+        for (place in listOf("game", "help", "settings", "about", "debug", "field")) host(640, 360, window = true, about = about) {
+            s.machine.context = if (place == "field") InputContext.CopyProtection else InputContext.StrategicMap
+            frames()
+            when (place) {
+                "help" -> key(Key.F1)
+                "settings" -> key(Key.F2)
+                "about" -> { key(Key.F2); state.openAbout(); frames() }
+                "debug" -> key(Key.F12)
+                "field" -> { tap(TYPE_ANSWER); assertEquals(true, fieldFocused()) }
+            }
+            repeat(3) { keyEvent(Key.F11, down = true) }
+            keyEvent(Key.F11, down = false)
+            assertEquals(1, toggled, "$place: F11")
+
+            val line = s.machine.lineInput
+            repeat(2) { round ->
+                keyEvent(Key.CtrlLeft, down = true, ctrl = true)
+                keyEvent(Key.MetaLeft, down = true, ctrl = true, meta = true)
+                repeat(3) { keyEvent(Key.F, down = true, codePoint = 6, ctrl = true, meta = true) }
+                // Cmd and Ctrl are up first, and F still repeats.
+                keyEvent(Key.MetaLeft, down = false, ctrl = true)
+                keyEvent(Key.F, down = true, codePoint = 6, ctrl = true)
+                keyEvent(Key.CtrlLeft, down = false)
+                keyEvent(Key.F, down = true, codePoint = 'f'.code)
+                keyEvent(Key.F, down = false, codePoint = 'f'.code)
+                assertEquals(2 + round, toggled, "$place: Ctrl+Cmd+F")
+            }
+            assertEquals(0, s.machine.keyboard.pending(), "$place: no key waits")
+            assertEquals(line, s.machine.lineInput, place)
+            if (place != "game" && place != "field") return@host
+            assertFalse(s.paused, place)
+            if (place == "field") return@host
+            keyEvent(Key.F, down = true, codePoint = 'f'.code)
+            assertEquals('f'.code, s.machine.keyboard.read(), "the next F is the game's")
+        }
+    }
+
+    /** The change of the window may swallow the release of F. */
+    @Test
+    fun aLostReleaseDoesNotSpoilTheNextChord() = host(640, 360, window = true) {
+        repeat(2) {
+            keyEvent(Key.MetaLeft, down = true, meta = true)
+            keyEvent(Key.F, down = true, codePoint = 6, ctrl = true, meta = true)
+            keyEvent(Key.MetaLeft, down = false)
+        }
+        assertEquals(2, toggled)
+    }
+
+    /** What the player holds stays held while the window changes, and comes up when it is let go. */
+    @Test
+    fun heldKeysOutliveTheFullScreenKey() = host(640, 360, touchControls = false, window = true) {
+        live = true
+        frames()
+        keyEvent(Key.DirectionLeft, down = true)
+        val left = held
+        assertNotEquals(0, left)
+        keyEvent(Key.F11, down = true)
+        scene.constraints = Constraints.fixed(1280, 720)
+        frames()
+        keyEvent(Key.F11, down = false)
+        assertEquals(left, held)
+        keyEvent(Key.DirectionLeft, down = false)
+        assertEquals(0, held)
+    }
+
+    @Test
+    fun aboutOpensFromSettingsAndEscapeLeadsBack() {
+        for (touch in listOf(true, false)) for ((w, h) in sizes) {
+            val player = music()
+            host(w, h, music = player, touchControls = touch, about = about) {
+                val label = "${w}x$h touch $touch"
+                openSettings()
+                assertGameUntouched(label) {
+                    tap(ABOUT)
+                    assertTrue(texts().any { it.startsWith("Centurion 1.2.3.") }, "$label: ${texts()}")
+                    assertEquals(setOf(GameSession.Pause.SettingsOpen), s.pauses, "$label: paused as by Settings, with its music")
+                    key(Key.Escape)
+                    assertFalse(state.aboutOpen, label)
+                    assertTrue(state.settingsOpen, label)
+                    assertTrue("Settings" in texts(), label)
+                    tap(ABOUT)
+                    tap("Close")
+                    assertFalse(state.aboutOpen, label)
+                    assertTrue(state.settingsOpen, label)
+                    tap(ABOUT)
+                }
+                key(Key.F2)
+                assertFalse(s.paused, "$label: F2 closes both")
+                assertFalse(texts().any { it.startsWith("Centurion") }, label)
+                key(Key.Q)
+                assertEquals('q'.code, s.machine.keyboard.read(), "$label: the game's again")
+                key(Key.F2)
+                assertFalse(state.aboutOpen, "$label: Settings open as Settings")
+            }
+        }
+        host(640, 360) {
+            openSettings()
+            assertFalse(ABOUT in buttons(), "nothing to show")
+        }
+    }
+
+    /** The new buttons come after the volume: it keeps its place on a phone. */
+    @Test
+    fun theNewButtonsLeaveTheVolumeInView() {
+        for (context in listOf(InputContext.ChariotRace, InputContext.Arena)) host(640, 360, music = music(), window = true, about = about) {
+            live = true
+            openSettings(context)
+            assertEquals(slider()!!.size.height.toFloat(), slider()!!.boundsInRoot.height, "$context")
+            for (name in listOf(FULL_SCREEN, ABOUT)) assertTrue(scrollTo { nodes().singleOrNull { text(it) == name } }, "$context: $name")
+        }
+    }
+
+    @Test
+    fun settingsSayThatFullScreenIsNotKept() {
+        val settings = object : SettingsStore {
+            override val current = Settings()
+            override var problem: String? = null
+            override fun update(change: (Settings) -> Settings) {}
+        }
+        host(640, 360, settings = settings) {
+            settings.problem = "Settings cannot be saved in /x" // by the window's own change
+            openSettings()
+            assertTrue("Settings cannot be saved in /x" in texts())
+        }
+    }
+
     private companion object {
+        const val FULL_SCREEN = "Full screen"
+        const val ABOUT = "About"
+        val about = AboutInfo("1.2.3", listOf("A library" to "Its licence."))
         const val NO_MUSIC = "No music on this platform yet."
         const val MAKE = "Make the music"
 
