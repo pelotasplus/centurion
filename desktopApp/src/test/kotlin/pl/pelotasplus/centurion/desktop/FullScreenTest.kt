@@ -16,6 +16,7 @@ import kotlinx.coroutines.yield
 import pl.pelotasplus.centurion.ui.FileSettingsStore
 import pl.pelotasplus.centurion.ui.MemorySettingsStore
 import pl.pelotasplus.centurion.ui.Settings
+import pl.pelotasplus.centurion.ui.SettingsStore
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -23,6 +24,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 @OptIn(InternalComposeUiApi::class)
 class FullScreenTest {
@@ -33,6 +37,9 @@ class FullScreenTest {
         root.deleteRecursively()
     }
 
+    private val clock = TestTimeSource()
+    private fun screen(settings: SettingsStore) = FullScreen(firstWindow(settings), settings, clock)
+
     private fun FullScreen.key(key: Key, down: Boolean, chord: Boolean = false): Boolean =
         onKey(KeyEvent(key, if (down) KeyEventType.KeyDown else KeyEventType.KeyUp, isCtrlPressed = chord, isMetaPressed = chord))
 
@@ -42,7 +49,7 @@ class FullScreenTest {
         val file = File(root, "settings.txt")
         val settings = FileSettingsStore(file)
         settings.update { it.copy(volume = 40, dataDir = "/games/centurion") }
-        val screen = FullScreen(firstWindow(settings), settings)
+        val screen = screen(settings)
         assertEquals(WindowPlacement.Floating, screen.window.placement)
         assertEquals(DpSize(960.dp, 760.dp), screen.window.size)
         val keeper = launch(start = CoroutineStart.UNDISPATCHED) { screen.keep() }
@@ -54,6 +61,7 @@ class FullScreenTest {
         settle()
         for (on in listOf(true, false)) {
             screen.toggle()
+            clock += 1.seconds
             settle()
             assertEquals(Settings(volume = 40, dataDir = "/games/centurion", fullScreen = on), stored(), "by the game")
         }
@@ -70,7 +78,7 @@ class FullScreenTest {
     @Test
     fun leavingGivesTheSmallWindowBack() = runBlocking {
         val settings = MemorySettingsStore(Settings(fullScreen = true))
-        val screen = FullScreen(firstWindow(settings), settings)
+        val screen = screen(settings)
         val keeper = launch(start = CoroutineStart.UNDISPATCHED) { screen.keep() }
         suspend fun reported(placement: WindowPlacement): WindowPlacement {
             screen.window.placement = placement
@@ -83,16 +91,34 @@ class FullScreenTest {
         screen.toggle()
         assertEquals(WindowPlacement.Floating, reported(WindowPlacement.Maximized))
         assertFalse(settings.current.fullScreen)
+        assertEquals(WindowPlacement.Maximized, reported(WindowPlacement.Maximized), "by the player, soon after")
         keeper.cancel()
+    }
+
+    /** The system is still changing the window then, and would end in the other state. */
+    @Test
+    fun aSecondToggleAtOnceIsIgnored() {
+        val screen = screen(MemorySettingsStore())
+        fun full() = screen.window.placement == WindowPlacement.Fullscreen
+        screen.toggle()
+        clock += 900.milliseconds
+        screen.toggle()
+        assertTrue(full())
+        clock += 100.milliseconds
+        screen.toggle()
+        assertFalse(full())
+        screen.toggle()
+        assertFalse(full())
     }
 
     /** On the setup screen, where there is no game to take the keys. */
     @Test
     fun theKeysCountOncePerPress() {
-        val settings = MemorySettingsStore()
-        val screen = FullScreen(firstWindow(settings), settings)
+        val screen = screen(MemorySettingsStore())
         fun full() = screen.window.placement == WindowPlacement.Fullscreen
         assertTrue(screen.key(Key.F11, down = true))
+        assertTrue(screen.key(Key.F11, down = true))
+        clock += 1.seconds
         assertTrue(screen.key(Key.F11, down = true))
         assertTrue(full(), "held")
         assertFalse(screen.key(Key.F11, down = false))

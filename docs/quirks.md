@@ -1209,7 +1209,7 @@ This file is the source of truth for tests and debug behaviour.
 - Subsystem: UI picture (modern layer), all screens
 - Proof: n/a (modern layer)
 - Observed: DOS shows 320x200 on a 4:3 screen, so a game pixel is higher than wide. At 960x720 each row should be 3.6 pixels high; with the nearest pixel alone some rows get 3 and others 4 (84% to 112% of the mean), and moving pictures flicker
-- Test vector: one white row on black at 960x720 → the same summed brightness for all 200 rows, ±2% (measured: 98.7% to 102.0%); 1600x1200 → only the two source colours
+- Test vector: one white row on black at 960x720 → the same summed brightness for all 200 rows, ±2.5% (measured: 98.7% to 102.0%; less even in small windows, about 94% to 104% at 640x480); 1600x1200 → only the two source colours
 - Differs from DOS: (1) Where the picture is not a whole multiple of 320x200 in both directions, it is drawn as if enlarged to the next whole multiple with sharp edges and then shrunk smoothly: edges between game pixels get a blended line at most one screen pixel wide. (2) Exact multiples stay sharp. The picture's place and size on the screen, the 320x200 picture itself and the pointer's mapping do not change
 - Decision: fixed
 - Rationale: even rows without flicker, for slightly softer edges

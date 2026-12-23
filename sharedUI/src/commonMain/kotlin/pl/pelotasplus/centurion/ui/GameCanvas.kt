@@ -67,7 +67,7 @@ internal class EnlargedImage {
 }
 
 /**
- * Draws [framebuffer] stretched to 4:3, letterboxed on black, all its rows and columns equally wide (Q-VIDEO-01).
+ * Draws [framebuffer] stretched to 4:3, letterboxed on black, its rows and columns as even as the size allows (Q-VIDEO-01).
  * Bump [frameVersion] when the framebuffer or palette changed in place.
  */
 @Composable

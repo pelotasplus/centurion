@@ -45,10 +45,10 @@ actual fun uploadFramebuffer(framebuffer: Framebuffer, palette: Palette): ImageB
 /**
  * The smooth sample of the bitmap in between, without the bitmap: its two neighbours in each direction are the same game
  * pixel, or two that are blended. The halves keep the divisions away from whole numbers.
+ * Null if it cannot be made here.
  */
-private val prescaled by lazy {
-    RuntimeEffect.makeForShader(
-        """
+private val prescaled: RuntimeEffect? by lazy {
+    val code = """
         uniform shader game;
         uniform float2 shrink; // pixels in between for one on the screen
         uniform float2 times;  // pixels in between for one of the game
@@ -58,14 +58,15 @@ private val prescaled by lazy {
             float2 second = floor((floor(between) + 1.5) / times);
             return game.eval(first + 0.5 + (second - first) * fract(between));
         }
-        """.trimIndent(),
-    )
+    """.trimIndent()
+    runCatching { RuntimeEffect.makeForShader(code) }.getOrNull()
 }
 
 internal actual fun DrawScope.drawByShader(image: ImageBitmap, between: IntSize, dst: IntRect): Boolean {
+    val effect = prescaled ?: return false
     val source = Image.makeFromBitmap(image.asSkiaBitmap())
     val pixels = source.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, FilterMipmap(FilterMode.LINEAR, MipmapMode.NONE), null)
-    val builder = RuntimeShaderBuilder(prescaled)
+    val builder = RuntimeShaderBuilder(effect)
     builder.child("game", pixels)
     builder.uniform("shrink", between.width.toFloat() / dst.width, between.height.toFloat() / dst.height)
     builder.uniform("times", (between.width / image.width).toFloat(), (between.height / image.height).toFloat())

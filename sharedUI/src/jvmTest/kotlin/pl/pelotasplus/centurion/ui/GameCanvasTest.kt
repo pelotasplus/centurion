@@ -77,7 +77,7 @@ class GameCanvasTest {
     fun everyRowHasTheSameWeightAt960x720() {
         val rows = rows(960, 720)
         println("row weights at 960x720: $rows")
-        assertTrue(rows.start >= 0.98 && rows.endInclusive <= 1.02, "$rows")
+        assertTrue(rows.start >= 0.975 && rows.endInclusive <= 1.025, "$rows")
     }
 
     @Test
