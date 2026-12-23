@@ -19,6 +19,21 @@ copy-protection question), `--no-mouse`. The game boots through the
 copy-protection question and attract to the strategic map (map loop and Game Control Menu; turn
 actions are not implemented yet).
 
+## Music
+
+The songs are made once from your own game data, on your computer:
+
+    ./gradlew :audioPrep:run --args="--data-dir game-data --out '<folder>'"
+
+`<folder>` is the game's music folder, beside its saves:
+
+- macOS: `$HOME/Library/Application Support/Centurion/music`
+- Windows: `%APPDATA%\Centurion\music`
+- Linux: `$HOME/.local/share/centurion/music` (`$XDG_DATA_HOME/centurion/music` if that is set)
+
+It takes 55 MB. The files contain the original music: they are for you only, and
+the tool refuses a folder inside a git checkout.
+
 ## Fidelity
 
 Original bugs/quirks and how the port handles them: [docs/quirks.md](docs/quirks.md).

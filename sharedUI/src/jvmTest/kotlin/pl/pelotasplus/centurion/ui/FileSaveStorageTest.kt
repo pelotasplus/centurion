@@ -83,6 +83,23 @@ class FileSaveStorageTest {
     }
 
     @Test
+    fun musicSitsBesideTheSaves() {
+        assertEquals(
+            File("/Users/alice", "Library/Application Support/Centurion/music"),
+            desktopMusicDir(osName = "Mac OS X", env = emptyMap(), userHome = "/Users/alice"),
+        )
+        assertEquals(
+            File("/roaming", "Centurion/music"),
+            desktopMusicDir(osName = "Windows 11", env = mapOf("APPDATA" to "/roaming"), userHome = "/Users/alice"),
+        )
+        assertEquals(
+            File("/home/alice", ".local/share/centurion/music"),
+            desktopMusicDir(osName = "Linux", env = emptyMap(), userHome = "/home/alice"),
+        )
+        assertEquals(desktopSavesDir().parentFile, desktopMusicDir().parentFile)
+    }
+
+    @Test
     fun fileStorageRoundTripAndCanonicalFilter() = withTempDir { root ->
         val nested = File(root, "nested/sub/saves")
         val storage = FileSaveStorage(nested)
