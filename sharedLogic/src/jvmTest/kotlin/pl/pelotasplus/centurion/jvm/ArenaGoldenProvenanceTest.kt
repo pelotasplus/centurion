@@ -100,6 +100,50 @@ class ArenaGoldenProvenanceTest {
         assertFalse("Q-ARENA" in section(text, Regex("(?m)^## Pending$"), 2), "arena quirks under Pending")
     }
 
+    /** Every name on a `Tests:` line of the register is a test. Only `Q-ARENA-10`, which has no failure path, names none. */
+    @Test
+    fun registerNamesTestsThatExist() {
+        val sources = testSources()
+        val text = File(goldenDir.parentFile, "docs/quirks.md").readText()
+        for (id in decisions.keys) {
+            val line = section(text, Regex("(?m)^#{2,4} $id .*$"), 4).lines().single { it.startsWith("- Tests: ") }
+            val names = Regex("`([^`]*)`").findAll(line).map { it.groupValues[1] }.toList()
+            if (names.isNotEmpty()) assertEquals("- Tests: " + names.joinToString { "`$it`" }, line, "$id: only names in backticks")
+            assertEquals(id == "Q-ARENA-10", names.isEmpty(), "$id names no test: $line")
+            assertEquals(emptyList(), names.filterNot { isTest(it, sources) }, "$id: no such test")
+        }
+    }
+
+    /** The check above can fail: on the method, the class, the form, and a function that is no test. */
+    @Test
+    fun aWrongTestNameIsFound() {
+        val sources = testSources()
+        val self = "ArenaGoldenProvenanceTest"
+        assertTrue(isTest("$self.aWrongTestNameIsFound", sources))
+        assertTrue(isTest("ArenaInputTest.aTapOnShortAttacks", sources), "a test of :sharedUI")
+        for (wrong in listOf("$self.aWrongTestName", "$self.testSources", "ArenaShowTest.aWrongTestNameIsFound", "NoSuchTest.aWrongTestNameIsFound", self, "")) {
+            assertFalse(isTest(wrong, sources), wrong)
+        }
+    }
+
+    /** Test class -> its file's text, over all modules. The two that the register names must be there. */
+    private fun testSources(): Map<String, String> {
+        val root = goldenDir.parentFile
+        val byModule = listOf("sharedLogic", "sharedUI").associateWith { module ->
+            File(root, "$module/src").listFiles { dir -> dir.isDirectory && dir.name.endsWith("Test") }.orEmpty()
+                .flatMap { dir -> dir.walkTopDown().filter { it.name.endsWith("Test.kt") } }
+        }
+        for ((module, files) in byModule) assertTrue(files.isNotEmpty(), "no test sources of $module under $root")
+        return byModule.values.flatten().associate { it.name.removeSuffix(".kt") to it.readText() }
+    }
+
+    /** [name] is `Class.method`, and `Class.kt` has that method with `@Test` above or before it. */
+    private fun isTest(name: String, sources: Map<String, String>): Boolean {
+        val (type, method) = Regex("(\\w+)\\.(\\w+)").matchEntire(name)?.destructured ?: return false
+        val source = sources[type] ?: return false
+        return Regex("(?m)^\\s*@Test\\s+(@.*\\s+)*fun $method\\(").containsMatchIn(source)
+    }
+
     private companion object {
         const val RGB = 2
         const val RGBA = 6

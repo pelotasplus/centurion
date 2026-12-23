@@ -57,6 +57,9 @@ tasks.withType<Test>().configureEach {
     }
     inputs.dir(goldenDir).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("golden")
     inputs.file(rootProject.file("docs/quirks.md")).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("quirks")
+    // The register names tests of :sharedUI too; ArenaGoldenProvenanceTest looks them up.
+    inputs.files(fileTree(rootProject.file("sharedUI/src")) { include("*Test/**/*.kt") })
+        .withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("sharedUITestSources")
     systemProperty("centurion.golden.dir", goldenDir.absolutePath)
     testLogging {
         events("passed", "skipped", "failed")

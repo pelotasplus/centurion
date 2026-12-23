@@ -989,7 +989,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: original gameplay, proven live and kept in saves
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: `ArenaBuyTest.Q_ARENA_01_escapeLeavesTheManTaken`, `ArenaInputTest.Q_ARENA_01_cancelLeavesTheTrainingMenuFree`
+- Tests: `ArenaBuyTest.Q_ARENA_01_escapeLeavesTheManTaken`, `ArenaInputTest.Q_ARENA_01_cancelLeavesTheTrainingMenuFree`, `ArenaEndToEndTest.escapedMenStaySavedAndTheCardsStillWork`
 - Status: decided
 
 ### Q-ARENA-02 Cats are not saved and have no visible generation
@@ -1000,7 +1000,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: original behaviour; saves stay byte-compatible
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: `ShowEndTest.Q_ARENA_02_catsDieWithoutANewBody`
+- Tests: `ShowEndTest.Q_ARENA_02_catsDieWithoutANewBody`, `ArenaEndToEndTest.lostToACat`
 - Status: decided
 
 ### Q-ARENA-03 A click beside the cards hangs the game
@@ -1022,7 +1022,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: fixed
 - Rationale: the test of `DS:00B2` shows that a click was meant to work, and touch has no keys. The port polls each tick, after it has waited for the menu click to be let go
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: `ArenaShowTest.Q_ARENA_04_theTitleLasts432TicksOrUntilAClick`, `ArenaShowTest.Q_ARENA_04_theMenuClickIsNotATitleClick`
+- Tests: `ArenaShowTest.Q_ARENA_04_theTitleLasts432TicksOrUntilAClick`, `ArenaShowTest.Q_ARENA_04_theMenuClickIsNotATitleClick`, `ArenaEndToEndTest.showWonByTouchAndBack`
 - Status: decided
 
 ### Q-ARENA-05 Fewer than six free men: a card without a man
@@ -1033,7 +1033,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: deterministic-default
 - Rationale: a stack byte cannot be reproduced; the slot holds the man whose card is drawn. One man may then fight himself, without a crash, and is free again after the show (`B353`, `B361`)
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: `ArenaBuyTest.Q_ARENA_05_fewerThanSixFreeMen`, `ArenaBuyTest.Q_ARENA_05_aManMayFaceHimself`
+- Tests: `ArenaBuyTest.Q_ARENA_05_fewerThanSixFreeMen`, `ArenaBuyTest.Q_ARENA_05_aManMayFaceHimself`, `ArenaEndToEndTest.escapedMenStaySavedAndTheCardsStillWork`
 - Status: decided
 
 ### Q-ARENA-06 A guard still held votes at once
@@ -1044,9 +1044,9 @@ This file is the source of truth for tests and debug behaviour.
 - Differs from DOS: as at the end of the race (`Q-RACE-06`), when the bout or the vote ends (`GameMachine.live` goes off) the mouse buttons are let go, and queued button and key presses and the typed-ahead keys are dropped, so none of them closes the box that follows. A press meant for the box but queued for that very tick is dropped too. Queued releases stay, and a direction first pressed after that tick reaches `DS:00A2`; the rule below covers it at the vote. As the vote begins, the box just closed, the same happens once more (`GameMachine.endHolds`), and in both cases `GameSession` then lets go of everything held: directions and mouse buttons are released once, and a key is silent until it is let go, its repeats included. The start of the bout ends no hold: a direction held since the box steers
 - Decision: fixed
 - Rationale: a vote must be meant. What is held when the box closes is dead until it is let go. `DS:00A2` cannot tell a press from a key repeat or from a shared bit coming back, so the host, which knows what is down, ends the holds. For bits still set in `DS:00A2` then, let go means clear for two ticks running, because a release that shares bits with another held key clears it for one tick
-- Limits: the host's releases are applied from the tick after the box has closed, one a tick. A new press of a bit that was held then does not count if it comes before that bit has been clear for two ticks (about 30 ms)
+- Limits: the host's releases are applied from the tick after the box has closed, one a tick. A new press of a bit that was held then does not count if it comes before that bit has been clear for two ticks (about 30 ms). A tap queued in the same host frame as the event that closes the thumbs box does not vote (accepted 2026-12-23)
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: `ArenaShowTest.Q_ARENA_06_aHeldGuardDoesNotVote`, `ArenaShowTest.Q_ARENA_06_aSharedBitComingBackDoesNotVote`, `ArenaInputTest.Q_ARENA_06_aSharedBitComingBackAsTheBoxClosesDoesNotVote`, `ArenaInputTest.Q_ARENA_06_aKeyRepeatAfterTheVoteBeganDoesNotVote`, `ArenaInputTest.Q_ARENA_06_aPressAfterTheBoxHasClosedVotes`, `LiveInputTest.endHoldsDropsWhatLiveOffDrops`, `ArenaShowTest.aPressQueuedAsTheBoutEndsIsDropped`, `ArenaInputTest.theMachinesOwnLiveTakesTheKeysFromTheBoutToTheVote`, `ArenaInputTest.Q_ARENA_06_aGuardButtonHeldOverTheEndDoesNotVote`
+- Tests: `ArenaShowTest.Q_ARENA_06_aHeldGuardDoesNotVote`, `ArenaShowTest.Q_ARENA_06_aSharedBitComingBackDoesNotVote`, `ArenaInputTest.Q_ARENA_06_aSharedBitComingBackAsTheBoxClosesDoesNotVote`, `ArenaInputTest.Q_ARENA_06_aKeyRepeatAfterTheVoteBeganDoesNotVote`, `ArenaInputTest.Q_ARENA_06_aPressAfterTheBoxHasClosedVotes`, `LiveInputTest.endHoldsDropsWhatLiveOffDrops`, `ArenaShowTest.aPressQueuedAsTheBoutEndsIsDropped`, `ArenaInputTest.theMachinesOwnLiveTakesTheKeysFromTheBoutToTheVote`, `ArenaInputTest.Q_ARENA_06_aGuardButtonHeldOverTheEndDoesNotVote`, `ArenaEndToEndTest.thumbsDownKillsTheMan`
 - Status: decided
 
 ### Q-ARENA-07 A press between two orders is lost
@@ -1081,7 +1081,7 @@ This file is the source of truth for tests and debug behaviour.
 - Decision: faithful
 - Rationale: original gameplay, deterministic
 - Owner discussion: 2026-12-22, Recommend value confirmed by the owner
-- Tests: `ArenaBuyTest.Q_ARENA_09_escapeDoesNothingOnTheCards`, `ArenaBuyTest.Q_ARENA_09_aRightClickTakesACard`, `ArenaSimTest.Q_ARENA_09_anIdlePlayerIsLeftAlone`, `ArenaShowTest.backingOutKeepsTheTurn`
+- Tests: `ArenaBuyTest.Q_ARENA_09_escapeDoesNothingOnTheCards`, `ArenaBuyTest.Q_ARENA_09_aRightClickTakesACard`, `ArenaSimTest.Q_ARENA_09_anIdlePlayerIsLeftAlone`, `ArenaShowTest.backingOutKeepsTheTurn`, `ArenaEndToEndTest.buyingTheAmphitheatre`, `ArenaEndToEndTest.refundWhenTheSecondIsTooDear`, `ArenaEndToEndTest.onlyOneShowPerTurn`
 - Status: decided
 
 ### Q-ARENA-10 Load failures and the non-VGA bar colour
