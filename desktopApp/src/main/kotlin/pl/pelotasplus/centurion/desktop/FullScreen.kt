@@ -36,26 +36,29 @@ internal class FullScreen(
 ) {
     private val keys = KeyRepeatFilter()
 
-    private var toggled: TimeMark? = null
+    /** The last change, also one by the system. */
+    private var changed: TimeMark? = null
 
     /** [toggle] left the full screen; the window has not been put right since. */
     private var leaving = false
 
     /** Not again within a second: the system takes about half of one, and would end in the other state. */
     fun toggle() {
-        if (justToggled()) return
-        toggled = clock.markNow()
+        if (justChanged()) return
+        changed = clock.markNow()
         leaving = window.placement == WindowPlacement.Fullscreen
         window.placement = if (leaving) WindowPlacement.Floating else WindowPlacement.Fullscreen
     }
 
-    private fun justToggled() = toggled.let { it != null && it.elapsedNow() < 1.seconds }
+    private fun justChanged() = changed.let { it != null && it.elapsedNow() < 1.seconds }
 
     /** Stores every change, also one by the system or the window's own button. */
     suspend fun keep() = snapshotFlow { window.placement }.collect { placement ->
         settings.update { it.copy(fullScreen = placement == WindowPlacement.Fullscreen) }
+        val byToggle = leaving && justChanged()
+        changed = clock.markNow()
         // Compose on a Mac may leave the window maximized, as large as the screen was; asked at once, the system ignores it.
-        if (placement == WindowPlacement.Maximized && leaving && justToggled()) {
+        if (placement == WindowPlacement.Maximized && byToggle) {
             leaving = false
             delay(400.milliseconds)
             if (window.placement == WindowPlacement.Maximized) window.placement = WindowPlacement.Floating

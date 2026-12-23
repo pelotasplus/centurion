@@ -60,8 +60,8 @@ class FullScreenTest {
         }
         settle()
         for (on in listOf(true, false)) {
-            screen.toggle()
             clock += 1.seconds
+            screen.toggle()
             settle()
             assertEquals(Settings(volume = 40, dataDir = "/games/centurion", fullScreen = on), stored(), "by the game")
         }
@@ -70,6 +70,12 @@ class FullScreenTest {
             settle()
             assertEquals(on, stored().fullScreen, "by the system")
         }
+        screen.toggle()
+        assertEquals(WindowPlacement.Fullscreen, screen.window.placement, "the system is still at it")
+        clock += 1.seconds
+        screen.toggle()
+        assertEquals(WindowPlacement.Floating, screen.window.placement)
+        screen.window.placement = WindowPlacement.Fullscreen
         keeper.cancel()
         assertEquals(WindowPlacement.Fullscreen, firstWindow(FileSettingsStore(file)).placement)
     }
@@ -88,9 +94,12 @@ class FullScreenTest {
         }
         assertEquals(WindowPlacement.Maximized, reported(WindowPlacement.Maximized), "by the player")
         reported(WindowPlacement.Fullscreen)
+        clock += 1.seconds
         screen.toggle()
         assertEquals(WindowPlacement.Floating, reported(WindowPlacement.Maximized))
         assertFalse(settings.current.fullScreen)
+        Snapshot.sendApplyNotifications()
+        delay(50)
         assertEquals(WindowPlacement.Maximized, reported(WindowPlacement.Maximized), "by the player, soon after")
         keeper.cancel()
     }
