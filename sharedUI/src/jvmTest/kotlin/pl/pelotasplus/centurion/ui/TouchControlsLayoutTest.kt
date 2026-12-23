@@ -832,7 +832,7 @@ class TouchControlsLayoutTest {
                 }
             }
 
-            val state = ShellState(noData, "test-data", MemorySettingsStore(Settings(touchControls = true))) { LoadResult.Ready(emptyMap()) }
+            val state = ShellState(noData, "test-data", LoadResult.Ready(emptyMap()), MemorySettingsStore(Settings(touchControls = true)))
             val posted = mutableListOf<GameAction>()
             val settingsCtx = "$context+Settings ${widthDp}x${heightDp}dp"
             withChromeScene(

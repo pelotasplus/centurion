@@ -56,7 +56,7 @@ class SettingsPicturesTest {
 
         val music = MusicPlayer(if (state == "missing") MusicStatus.Missing else MusicStatus.Ready, null, null)
         val settings = MemorySettingsStore(Settings(volume = 70, touchControls = h < 500))
-        val shell = ShellState(noData, "./game-data", settings, music = music, musicHint = hint) { LoadResult.Ready(emptyMap()) }
+        val shell = ShellState(noData, "./game-data", ready, settings, music = music, musicHint = hint)
         val scene = ImageComposeScene(w * 2, h * 2, Density(2f)) {
             MaterialTheme { Shell(shell, s, PointerIcon.Default, onRestart = {}, onClose = null) }
         }

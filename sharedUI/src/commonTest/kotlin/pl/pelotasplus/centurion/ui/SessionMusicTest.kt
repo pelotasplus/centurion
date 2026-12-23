@@ -130,7 +130,7 @@ class SessionMusicTest {
     fun fromSettingsToDebugTheMusicStopsOnce() {
         val s = session()
         output.take()
-        val state = ShellState(NO_DATA, "x") { LoadResult.Ready(emptyMap()) }
+        val state = ShellState(NO_DATA, "x", LoadResult.Ready(emptyMap()))
         state.toggleSettings()
         s.syncOverlays(state)
         assertEquals(emptyList(), output.take())

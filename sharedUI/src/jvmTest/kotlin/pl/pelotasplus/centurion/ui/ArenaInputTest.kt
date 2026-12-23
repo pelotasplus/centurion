@@ -748,7 +748,7 @@ class ArenaInputTest {
             override fun list() = emptyList<String>()
             override fun read(name: String): ByteArray? = null
         }
-        val state = ShellState(noData, "game data", MemorySettingsStore(Settings(touchControls = true))) { LoadResult.Ready(emptyMap()) }
+        val state = ShellState(noData, "game data", LoadResult.Ready(emptyMap()), MemorySettingsStore(Settings(touchControls = true)))
         val scene = ImageComposeScene(1280, 720, Density(2f)) {
             MaterialTheme { Shell(state, s, PointerIcon.Default, onRestart = {}, onClose = null) }
         }

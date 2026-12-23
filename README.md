@@ -7,8 +7,12 @@ Web (Wasm), Android and iOS are declared and follow later.
 ## Game data
 
 No original game data is included. Supply your own copy (GOG or an original
-release) and place the files in `game-data/` at the repo root. That directory
-is gitignored and must never be committed.
+release). The desktop app asks for its folder at the first start and remembers
+it; the files stay where they are and are only read.
+
+From this repo `game-data/` at its root works too, without asking. That
+directory is gitignored and must never be committed. `--data-dir DIR` uses
+another folder for one run.
 
 ## Build
 
@@ -18,8 +22,9 @@ Options (`--args="..."`): `--data-dir DIR`, `--seed N` (BIOS ticks, pins the
 copy-protection question), `--no-mouse`, `--saves-dir DIR`, `--music-dir DIR`,
 `--settings-file FILE`. They hold for that run only and are never stored.
 
-The game remembers the volume and the touch controls in `settings.txt` beside
-the folder of its saves, also of the one given with `--saves-dir`.
+The game remembers the chosen folder, the volume and the touch controls in
+`settings.txt` beside the folder of its saves, also of the one given with
+`--saves-dir`.
 
 On the desktop the whole game can be played: the map and its turns, negotiation,
 land battles, sea duels, the chariot race, the gladiator show, saving and
@@ -29,7 +34,7 @@ loading. Web and Android still show a placeholder; iOS has no app yet.
 
 The songs are made once from your own game data, on your computer:
 
-    ./gradlew :audioPrep:run --args="--data-dir game-data --out '<folder>'"
+    ./gradlew :audioPrep:run --args="--data-dir '<game folder>' --out '<folder>'"
 
 `<folder>` is the game's music folder, beside its saves:
 

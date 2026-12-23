@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.Density
 import pl.pelotasplus.centurion.audio.MusicPlayer
 import pl.pelotasplus.centurion.audio.MusicStatus
 import pl.pelotasplus.centurion.data.DataSource
+import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.state.MemorySaveStorage
 import pl.pelotasplus.centurion.util.findCaseInsensitive
@@ -32,6 +33,7 @@ import kotlin.test.assertEquals
 class AppMusicTest {
     private val output = RecordingOutput()
     private val music = output.player()
+    private val noFiles = LoadResult.Invalid(listOf("CENT.DAT"), emptyList(), "")
 
     private class Window : WindowInfo {
         override var isWindowFocused by mutableStateOf(false)
@@ -45,7 +47,7 @@ class AppMusicTest {
     @Test
     fun theAppClosesItsPlayerWhenItLeaves() {
         val scene = ImageComposeScene(320, 200, Density(1f)) {
-            CenturionApp(source(null), "none", saves = MemorySaveStorage(), music = music)
+            CenturionApp(source(null), "none", noFiles, saves = MemorySaveStorage(), music = music)
         }
         repeat(3) { scene.render(it * 14_000_000L) }
         assertEquals(emptyList(), output.take())
@@ -57,7 +59,7 @@ class AppMusicTest {
     fun theRememberedVolumeReachesThePlayer() {
         val scene = ImageComposeScene(320, 200, Density(1f)) {
             CenturionApp(
-                source(null), "none", saves = MemorySaveStorage(), music = music, settings = MemorySettingsStore(Settings(volume = 30)),
+                source(null), "none", noFiles, saves = MemorySaveStorage(), music = music, settings = MemorySettingsStore(Settings(volume = 30)),
             )
         }
         assertEquals(30, music.volume)
@@ -66,12 +68,12 @@ class AppMusicTest {
 
     @Test
     fun aGameInAWindowBehindOthersStartsPaused() {
-        readyOrSkip() ?: return
+        val ready = readyOrSkip() ?: return
         val window = Window()
         val data = source(File(System.getenv("CENTURION_DATA_DIR")))
         val scene = ImageComposeScene(320, 200, Density(1f)) {
             CompositionLocalProvider(LocalWindowInfo provides window) {
-                CenturionApp(data, "data", saves = MemorySaveStorage(), music = music)
+                CenturionApp(data, "data", ready, saves = MemorySaveStorage(), music = music)
             }
         }
         try {
@@ -92,11 +94,11 @@ class AppMusicTest {
     @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
     @Test
     fun theHintReachesSettings() {
-        readyOrSkip() ?: return
+        val ready = readyOrSkip() ?: return
         val data = source(File(System.getenv("CENTURION_DATA_DIR")))
         val scene = ImageComposeScene(640, 480, Density(1f)) {
             CenturionApp(
-                data, "data", saves = MemorySaveStorage(), music = MusicPlayer(MusicStatus.Missing, null, null), musicHint = "Do this.",
+                data, "data", ready, saves = MemorySaveStorage(), music = MusicPlayer(MusicStatus.Missing, null, null), musicHint = "Do this.",
             )
         }
         try {

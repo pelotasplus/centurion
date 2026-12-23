@@ -14,7 +14,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ShellStateTest {
@@ -23,29 +22,11 @@ class ShellStateTest {
         override fun list(): List<String> = emptyList()
     }
 
-    @Test
-    fun emptySourceIsInvalidAndListsEveryRequiredFile() {
-        val state = ShellState(empty, "./game-data")
-        val invalid = assertIs<LoadResult.Invalid>(state.load)
-        assertEquals(19, invalid.missing.size)
-        assertTrue("OVL0.OVL" in invalid.missing && "CENT.DAT" in invalid.missing)
-        assertTrue(invalid.message.contains("Missing:"))
-        assertEquals("./game-data", state.dataLocationLabel)
-    }
-
-    @Test
-    fun loaderRunsOnceAndItsResultIsKept() {
-        var calls = 0
-        val ready = LoadResult.Ready(emptyMap())
-        val state = ShellState(empty, "x") { calls++; ready }
-        assertSame(ready, state.load)
-        assertSame(ready, state.load)
-        assertEquals(1, calls)
-    }
+    private val ready = LoadResult.Ready(emptyMap())
 
     @Test
     fun overlaysToggleIndependently() {
-        val state = ShellState(empty, "x") { LoadResult.Ready(emptyMap()) }
+        val state = ShellState(empty, "x", ready)
         assertFalse(state.helpOpen || state.debugOpen || state.settingsOpen)
         state.toggleHelp()
         assertTrue(state.helpOpen)
@@ -61,7 +42,7 @@ class ShellStateTest {
 
     @Test
     fun eachPanelAndALostFocusPauseAGameThatStarts() {
-        val state = ShellState(empty, "x") { LoadResult.Ready(emptyMap()) }
+        val state = ShellState(empty, "x", ready)
         assertEquals(emptySet(), state.pauses(focused = true))
         assertEquals(setOf(GameSession.Pause.FocusLost), state.pauses(focused = false))
         for ((toggle, pause) in listOf(
@@ -94,9 +75,9 @@ class ShellStateTest {
         }
         val saves = MemorySaveStorage()
 
-        assertFalse(ShellState(empty, "x") { LoadResult.Ready(emptyMap()) }.hasShippedSaves())
+        assertFalse(ShellState(empty, "x", ready).hasShippedSaves())
 
-        val state = ShellState(source, "./game-data", saves = saves) { LoadResult.Ready(emptyMap()) }
+        val state = ShellState(source, "./game-data", ready, saves = saves)
         assertTrue(state.hasShippedSaves())
         assertNull(state.importStatus)
 
@@ -122,7 +103,7 @@ class ShellStateTest {
                 return listOf("0.CSV")
             }
         }
-        val state = ShellState(counting, "./game-data") { LoadResult.Ready(emptyMap()) }
+        val state = ShellState(counting, "./game-data", ready)
         assertEquals(0, listCalls)
         assertTrue(state.hasShippedSaves())
         assertTrue(state.hasShippedSaves())
@@ -134,7 +115,7 @@ class ShellStateTest {
     fun volumeReachesThePlayer() {
         val music = MusicPlayer(MusicStatus.Ready, null, null)
         val settings = MemorySettingsStore(Settings(volume = 40))
-        val state = ShellState(empty, "x", settings, music = music) { LoadResult.Ready(emptyMap()) }
+        val state = ShellState(empty, "x", ready, settings, music = music)
         assertEquals(listOf(40, 40), listOf(music.volume, state.musicVolume), "the remembered one at first")
         for ((asked, heard) in listOf(70 to 70, 130 to 100, -5 to 0)) {
             state.changeMusicVolume(asked)

@@ -57,7 +57,7 @@ class ShellWiringTest {
             override fun list() = emptyList<String>()
             override fun read(name: String): ByteArray? = null
         }
-        val state = ShellState(noData, "test-data", settings, music = music, musicHint = musicHint) { LoadResult.Ready(emptyMap()) }
+        val state = ShellState(noData, "test-data", LoadResult.Ready(emptyMap()), settings, music = music, musicHint = musicHint)
         val scene = ImageComposeScene(w, h, Density(1f, fontScale)) {
             CompositionLocalProvider(LocalClipboard provides clipboard) {
                 MaterialTheme { Shell(state, s, PointerIcon.Default, onRestart = {}, onClose = null) }

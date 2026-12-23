@@ -80,6 +80,7 @@ fun App() {
 }
 
 /**
+ * [load]: what the check of [dataSource] gave; if it is not usable, a [SetupScreen] without a button says why.
  * [canvasPointerIcon]: shown over the canvas (desktop passes a blank one). [settings]: read at the start, kept up to date.
  * Q-EXIT-01: Restart boots a new [GameSession] with [newOptions]; [onClose] null hides Close.
  * [music] belongs to the app from here on, for all its games: it is closed when the app leaves the composition.
@@ -89,6 +90,7 @@ fun App() {
 fun CenturionApp(
     dataSource: DataSource,
     dataLocationLabel: String,
+    load: LoadResult,
     options: BootOptions = BootOptions(biosTicks = 0),
     canvasPointerIcon: PointerIcon = PointerIcon.Default,
     newOptions: () -> BootOptions = { options },
@@ -99,16 +101,16 @@ fun CenturionApp(
     settings: SettingsStore = remember { MemorySettingsStore() },
 ) {
     val saveStorage = remember(saves) { saves ?: platformSaveStorage() }
-    val state = remember(dataSource, dataLocationLabel, saveStorage, music, musicHint, settings) {
-        ShellState(dataSource, dataLocationLabel, settings, saves = saveStorage, music = music, musicHint = musicHint)
+    val state = remember(dataSource, dataLocationLabel, load, saveStorage, music, musicHint, settings) {
+        ShellState(dataSource, dataLocationLabel, load, settings, saves = saveStorage, music = music, musicHint = musicHint)
     }
     DisposableEffect(music) { onDispose { music.close() } }
     val focused = LocalWindowInfo.current.isWindowFocused
     var generation by remember { mutableStateOf(0) }
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
-            when (val load = state.load) {
-                is LoadResult.Invalid -> SetupScreen(load, dataLocationLabel)
+            when (load) {
+                is LoadResult.Invalid -> SetupScreen(SetupReason.Unusable(dataLocationLabel, load.missing, load.wrong))
                 is LoadResult.Ready -> {
                     val session = remember(load, options, generation, saveStorage, music) {
                         try {

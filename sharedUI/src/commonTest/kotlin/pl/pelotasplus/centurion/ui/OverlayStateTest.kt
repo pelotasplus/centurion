@@ -33,7 +33,7 @@ class OverlayStateTest {
         override fun list(): List<String> = emptyList()
     }
 
-    private fun shell(touch: Boolean = false) = ShellState(noData, "x", MemorySettingsStore(Settings(touchControls = touch))) { LoadResult.Ready(emptyMap()) }
+    private fun shell(touch: Boolean = false) = ShellState(noData, "x", LoadResult.Ready(emptyMap()), MemorySettingsStore(Settings(touchControls = touch)))
 
     private fun session() = TestSessions.session()
 

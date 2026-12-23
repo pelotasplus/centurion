@@ -74,6 +74,7 @@ class GameDataLoaderTest {
     fun emptySourceIsInvalidNotCrash() {
         val result = assertIs<LoadResult.Invalid>(GameDataLoader.validate(MemorySource(emptyMap())))
         assertEquals(19, result.missing.size)
+        assertEquals(GameDataManifest.required.map { it.name }.sorted(), result.missing)
         assertEquals(emptyList(), result.wrong)
     }
 }

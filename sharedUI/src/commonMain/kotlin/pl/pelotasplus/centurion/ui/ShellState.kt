@@ -6,7 +6,6 @@ import androidx.compose.runtime.setValue
 import pl.pelotasplus.centurion.audio.MusicPlayer
 import pl.pelotasplus.centurion.audio.MusicStatus
 import pl.pelotasplus.centurion.data.DataSource
-import pl.pelotasplus.centurion.data.GameDataLoader
 import pl.pelotasplus.centurion.data.GameDataManifest
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.state.MemorySaveStorage
@@ -15,21 +14,20 @@ import pl.pelotasplus.centurion.state.importShippedSaves
 import pl.pelotasplus.centurion.util.findCaseInsensitive
 
 /**
- * Shell UI state; validates [dataSource] once on construction. [settings]: read here, told of every change.
+ * Shell UI state. [load]: what the check of [dataSource] gave. [settings]: read here, told of every change.
  * [musicHint]: how to get the music, shown when [music] has none to play.
  */
 class ShellState(
     private val dataSource: DataSource,
     val dataLocationLabel: String,
+    val load: LoadResult,
     private val settings: SettingsStore = MemorySettingsStore(),
     val saves: SaveStorage = MemorySaveStorage(),
     private val music: MusicPlayer = MusicPlayer.silent(),
     val musicHint: String? = null,
-    loader: (DataSource) -> LoadResult = { GameDataLoader.validate(it) },
 ) {
     init { music.volume = settings.current.volume }
 
-    val load: LoadResult = loader(dataSource)
     private val shippedSavesPresent: Boolean by lazy {
         val names = dataSource.list()
         GameDataManifest.optionalSaves.any { findCaseInsensitive(names, it) != null }
