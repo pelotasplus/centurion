@@ -324,7 +324,7 @@ class ArenaEndToEndTest {
 
         /** [input] votes; the crowd is [before] after the bout, and moves by [change]. */
         fun vote(before: Int, change: Int, input: () -> Unit) {
-            step("the crowd before the vote", TUNED) { assertEquals(before, ds.u16(ARENA_CROWD), "crowd") }
+            step("the crowd before the vote", "If ArenaReplayTest fails too, the bout is wrong. $TUNED") { assertEquals(before, ds.u16(ARENA_CROWD), "crowd") }
             step("the vote") {
                 input()
                 assertTrue(!m.live, "the vote was not taken")

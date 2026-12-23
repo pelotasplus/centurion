@@ -1,5 +1,6 @@
 package pl.pelotasplus.centurion.jvm
 
+import pl.pelotasplus.centurion.arena.ARENA_CROWD
 import pl.pelotasplus.centurion.arena.ARENA_O
 import pl.pelotasplus.centurion.arena.ARENA_P
 import pl.pelotasplus.centurion.arena.ArenaRenderer
@@ -9,6 +10,7 @@ import pl.pelotasplus.centurion.arena.fighterX
 import pl.pelotasplus.centurion.arena.fighterY
 import pl.pelotasplus.centurion.arena.loadFighters
 import pl.pelotasplus.centurion.arena.loadShow
+import pl.pelotasplus.centurion.arena.setFighterHp
 import pl.pelotasplus.centurion.arena.setFighterState
 import pl.pelotasplus.centurion.arena.setFighterX
 import pl.pelotasplus.centurion.arena.setFighterY
@@ -21,6 +23,7 @@ import pl.pelotasplus.centurion.state.cstr
 import pl.pelotasplus.centurion.strategic.FILL_COLOUR
 import pl.pelotasplus.centurion.strategic.MenuDesc
 import pl.pelotasplus.centurion.strategic.ROMAN_BUF
+import pl.pelotasplus.centurion.strategic.TEXT_COLOUR
 import pl.pelotasplus.centurion.strategic.drawMenu
 import pl.pelotasplus.centurion.strategic.messageBox
 import pl.pelotasplus.centurion.strategic.strategic
@@ -177,6 +180,10 @@ class ArenaGoldenTest {
     fun drawingWritesOnlyColoursAndTheRomanBuffer() {
         val s = scene("slice16/panels/bout") ?: return
         val fighters = loadFighters(s.m)
+        // Values that a write of the usual colour, or of a clamped bar, would change; each is drawn as it is.
+        s.ds.w16(TEXT_COLOUR, 7)
+        for (f in listOf(ARENA_P, ARENA_O)) s.ds.setFighterHp(f, -1)
+        s.ds.w16(ARENA_CROWD, 31)
         val scratch = setOf(FILL_COLOUR, FILL_COLOUR + 1)
         val roman = (ROMAN_BUF..0xC07E).toSet()
         fun writes(name: String, allowed: Set<Int>, draw: ArenaRenderer.() -> Unit) {

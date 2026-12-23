@@ -31,6 +31,7 @@ import pl.pelotasplus.centurion.strategic.GAMES_HELD
 import pl.pelotasplus.centurion.strategic.MenuDesc
 import pl.pelotasplus.centurion.strategic.SHOW_DEMAND
 import pl.pelotasplus.centurion.strategic.SHOW_ODDS
+import org.junit.Rule
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -41,6 +42,9 @@ import kotlin.test.assertTrue
 
 /** `ov3:B38B..B679`: the live [buyGladiators], driven by input only, against the recordings and the listing. */
 class ArenaBuyTest {
+    @get:Rule
+    val limit = HangLimit()
+
     /** The buying on one DS dump, up to its first box. */
     private class Buying(val scene: LiveScene, val a: ShowAssets) {
         val m: GameMachine = scene.m
@@ -211,6 +215,24 @@ class ArenaBuyTest {
         b.assertTaken(4)
     }
 
+    /** `017f:359B` returns at once while a third button is down: only the yield of the card loop lets the tick end. */
+    @Test
+    fun aHeldMiddleButtonNeitherHangsNorTakesACard() {
+        val b = buying() ?: return
+        b.scene.closeBox()
+        val (x, y) = cardCentre(3)
+        b.m.post(GameAction.PointerMove(x, y))
+        limit.stage = "the cards, middle button held"
+        b.scene.act(GameAction.PointerButton(3, true))
+        b.scene.tickTo(b.scene.ticks + 20)
+        assertEquals(4, b.ds.u16(MouseDriver.BUTTONS))
+        b.assertNoneTaken()
+        b.scene.act(GameAction.PointerButton(3, false))
+        b.assertNoneTaken()
+        b.scene.pickCard(3)
+        b.assertTaken(3)
+    }
+
     /**
      * `ov3:B51C..B566`: six rects, both edges in; the gaps take nothing. The pointer stops at y 185 (`DS:00C2`), so the
      * lower edge of the bottom row is out of its reach.
@@ -272,7 +294,7 @@ class ArenaBuyTest {
         assertEquals(20, b.treasury)
     }
 
-    /** `ov3:B391` 20 for two, `B449` 10 for the second, `B632` the price: all unsigned. */
+    /** `ov3:B393` 20 for two, `B44B` 10 for the second, `B632` the price: all unsigned. */
     @Test
     fun moneyLimits() {
         for (money in listOf(0, 19)) {

@@ -193,6 +193,18 @@ class ShellWiringTest {
     }
 
     @Test
+    fun aPauseByThePlayerShowsItsPanel() {
+        for ((w, h) in sizes) host(w, h) {
+            s.togglePaused(GameSession.Pause.UserPaused)
+            frames()
+            assertEquals(listOf("Paused", "Press Pause to continue."), texts(), "${w}x$h")
+            s.togglePaused(GameSession.Pause.UserPaused)
+            frames()
+            assertEquals(emptyList(), texts(), "${w}x$h: on again")
+        }
+    }
+
+    @Test
     fun touchButtonsFollowTheSetting() {
         for ((w, h) in sizes) host(w, h) {
             live = true

@@ -5,6 +5,7 @@ import pl.pelotasplus.centurion.arena.ShowEnd
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.PcTimer
 import pl.pelotasplus.centurion.state.DsImage
+import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.Rng
 import java.io.File
 import kotlin.math.abs
@@ -166,7 +167,7 @@ class ArenaReplayTest {
             val b = runBout(re, spec)
             val ds = b.sim.ds
             val end = ShowEnd(b.sim)
-            assertEquals(spec.prestige.first, ds.u16(PRESTIGE), "${spec.dir}: prestige before")
+            assertEquals(spec.prestige.first, GameState(ds).prestige, "${spec.dir}: prestige before")
             assertEquals(spec.down != null, end.settle(), "${spec.dir}: a vote follows")
             if (spec.down != null) {
                 end.walk()
@@ -183,7 +184,7 @@ class ArenaReplayTest {
             val ranges = CHUNKS + (GameMachine.CURRENT_SONG_DS to 1)
             val recorded = Record("after", -1, -1, ranges.mapValues { (at, n) -> after.copyOfRange(at, at + n) })
             assertEquals(emptyList(), ds.diff(recorded), "${spec.dir}: after.bin")
-            assertEquals(spec.prestige.second, ds.u16(PRESTIGE), "${spec.dir}: prestige")
+            assertEquals(spec.prestige.second, GameState(ds).prestige, "${spec.dir}: prestige")
         }
         assertEquals(17 to 11, SPECS.size to votes)
         println("${SPECS.size}/17 endings, $votes votes, 0 differences")
@@ -191,7 +192,6 @@ class ArenaReplayTest {
 
     private companion object {
         val TEXT = Regex("\"(\\w+)\": \"([^\"]*)\"")
-        const val PRESTIGE = 0x594A
         val NUMBER = Regex("\"(\\w+)\": (\\d+)(?=[,}])")
 
         /** `DS:0042` and mark 1, `DS:004A` (host bytes). */

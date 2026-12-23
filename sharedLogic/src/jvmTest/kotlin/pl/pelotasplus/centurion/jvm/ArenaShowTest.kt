@@ -46,9 +46,6 @@ import pl.pelotasplus.centurion.strategic.TEXT_COLOUR
 import pl.pelotasplus.centurion.strategic.messageBox
 import pl.pelotasplus.centurion.text.FontLoader
 import org.junit.Rule
-import org.junit.rules.TestRule
-import org.junit.runners.model.Statement
-import kotlin.concurrent.thread
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.test.Test
@@ -60,27 +57,10 @@ import kotlin.test.assertTrue
 
 /** `ov3:B0E0..C148`, the live gladiator show: its order, waits, songs, orders, vote and clean-up. */
 class ArenaShowTest {
-    /** Where [limit] says a test hangs: the last stage it asked for. */
-    @Volatile
-    private var stage = "start"
-
     /** A loop of the show that does not yield never comes back from its tick, so every test has a limit of its own. */
     @get:Rule
-    val limit = TestRule { test, description ->
-        object : Statement() {
-            override fun evaluate() {
-                var failure: Throwable? = null
-                val runner = thread(isDaemon = true) {
-                    try { test.evaluate() } catch (e: Throwable) { failure = e }
-                }
-                runner.join(LIMIT_MS)
-                if (runner.isAlive) {
-                    throw AssertionError("${description.methodName} hangs at $stage").apply { stackTrace = runner.stackTrace }
-                }
-                failure?.let { throw it }
-            }
-        }
-    }
+    val limit = HangLimit()
+    private var stage by limit::stage
 
     private val ready by lazy(::readyOrSkip)
 
@@ -103,6 +83,12 @@ class ArenaShowTest {
     private fun LiveScene.until(what: String, limit: Int = 6000, end: LiveScene.() -> Boolean) {
         val from = ticks
         while (!end()) { assertTrue(ticks < from + limit, "no $what"); tickTo(ticks + 1) }
+    }
+
+    /** To the box after the walk: "Thumbs Up or Down?", or the last one when no vote follows. [each]: before every tick. */
+    private fun LiveScene.untilVoteBox(each: LiveScene.() -> Unit = {}) {
+        until("vote box") { each(); depth == DEPTH + 2 }
+        stage = "vote box or vote"
     }
 
     /** To the empty box over the versus screen, by a key at the title. */
@@ -146,7 +132,7 @@ class ArenaShowTest {
         toBout(player, opponent, LEFT)
         fight(SHORT)
         hold(SHORT, false)
-        until("vote") { depth == DEPTH + 2 }
+        untilVoteBox()
     }
 
     private fun LiveScene.toVote(player: Pair<Int, Int> = 0 to 1, opponent: Pair<Int, Int> = 4 to 0) = apply {
@@ -256,7 +242,7 @@ class ArenaShowTest {
         assertTrue(bout.dropLast(1).all { it in setOf("play(4)", "play(5)", "play(6)") }, "$bout")
         assertEquals(0xFF, s.song)
         s.hold(SHORT, false)
-        s.until("vote") { depth == DEPTH + 2 }
+        s.untilVoteBox()
         s.closeBox()
         s.clickAt(100, 50)
         s.closeBox()
@@ -434,6 +420,7 @@ class ArenaShowTest {
             } while (!end.walkEnd())
             assertTrue(passes > 5)
             assertEquals(DEPTH + 2, s.depth, "the box, on the tick the walk ends")
+            stage = "vote box or vote"
             assertTrue(0xFF in listOf(ARENA_P, ARENA_O).map(s.ds::fighterState), "as recorded at the vote")
             s.hold(SHORT, false)
             val thumbs = s.m.with { a -> ArenaRenderer.drawThumbs(gfx, a); ArenaRenderer.drawCrowd(gfx); box(THUMBS_TEXT) }
@@ -477,7 +464,7 @@ class ArenaShowTest {
             val loser = if (c.winner == ARENA_P) ARENA_O else ARENA_P
             assertTrue(s.ds.fighterHp(c.winner) > 0 && s.ds.fighterHp(loser) <= 0)
             if (c.attack != null) s.hold(SHORT, false)
-            s.until("box") { depth == DEPTH + 2 }
+            s.untilVoteBox()
             assertEquals(0xFF, s.ds.fighterState(loser))
             s.closeBox()
             if (vote != null) {
@@ -505,7 +492,7 @@ class ArenaShowTest {
 
     /** `BF91`: each step of the walk is 4 ticks as well, to the tick the box is up. */
     private fun LiveScene.assertPass(from: Int) {
-        until("vote") { depth == DEPTH + 2 }
+        untilVoteBox()
         assertEquals(0, (ticks - from) % 4)
     }
 
@@ -595,7 +582,7 @@ class ArenaShowTest {
         assertTrue(s.m.inputIdle)
         assertEquals(SHORT, s.ds.u8(HELD), "8 never came")
         s.hold(SHORT, false)
-        s.until("vote") { assertFalse(m.live); depth == DEPTH + 2 }
+        s.untilVoteBox { assertFalse(m.live) }
         s.tickTo(s.ticks + 100)
         assertFalse(s.m.live)
         s.m.assertBox(s.ds.cstr(THUMBS_TEXT))
@@ -620,7 +607,7 @@ class ArenaShowTest {
             }
             assertEquals(744, length, label)
             if (!fromTheBout) s.hold(SHORT, false)
-            s.until("vote") { depth == DEPTH + 2 }
+            s.untilVoteBox()
             if (!fromTheBout) s.hold(DOWN, true)
             s.tickTo(s.ticks + 20)
             assertEquals(DOWN, s.ds.u8(HELD))
@@ -710,7 +697,7 @@ class ArenaShowTest {
             s.hold(LEFT, true) // 3603 would have dropped it in the box (Q-INPUT-02)
             s.fight(SHORT)
             s.hold(SHORT, false)
-            s.until("vote") { depth == DEPTH + 2 }
+            s.untilVoteBox()
             s.m.assertBox(s.ds.cstr(THUMBS_TEXT))
             s.act(space)
             s.assertVoting("$bits")
@@ -790,9 +777,6 @@ class ArenaShowTest {
     }
 
     private companion object {
-        /** The slowest test takes 0.3 s. */
-        const val LIMIT_MS = 10_000L
-
         /** Pointer depth in every `entry.bin`: Italia and its menu have pushed it. */
         const val DEPTH = 2
 

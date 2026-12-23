@@ -22,6 +22,10 @@ import pl.pelotasplus.centurion.machine.PcTimer
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.Rng
 import pl.pelotasplus.centurion.strategic.strategic
+import org.junit.rules.TestRule
+import org.junit.runner.Description
+import org.junit.runners.model.Statement
+import kotlin.concurrent.thread
 import kotlin.math.abs
 import kotlin.test.assertTrue
 
@@ -187,4 +191,30 @@ internal fun ShowEnd.walk(draw: () -> Unit = {}): Int {
         if (walkEnd()) return pass
     }
     throw AssertionError("the walk does not end")
+}
+
+/** Fails a test that runs longer than 10 s, saying at which [stage] and with the stack of the loop it hangs in. */
+class HangLimit : TestRule {
+    /** The last stage the test asked for. */
+    @Volatile
+    var stage = "start"
+
+    override fun apply(test: Statement, description: Description) = object : Statement() {
+        override fun evaluate() {
+            var failure: Throwable? = null
+            val runner = thread(isDaemon = true) {
+                try { test.evaluate() } catch (e: Throwable) { failure = e }
+            }
+            runner.join(LIMIT_MS)
+            if (runner.isAlive) {
+                throw AssertionError("${description.methodName} hangs at $stage").apply { stackTrace = runner.stackTrace }
+            }
+            failure?.let { throw it }
+        }
+    }
+
+    private companion object {
+        /** The slowest test of the live show takes 0.3 s. */
+        const val LIMIT_MS = 10_000L
+    }
 }

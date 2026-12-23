@@ -168,7 +168,7 @@ internal fun sideColumns(context: InputContext, actionStarted: Boolean, width: D
     val (left, right) = columnActions(context) ?: return null
     val bar = (width - height * 4 / 3) / 2
     if (!context.rules.sideColumns || bar < MIN_COLUMN_BAR) return null
-    // In rows the arena's Cancel would cover the training menu, where a tap on it loses the man (Q-ARENA-01).
+    // The arena's Cancel stands in its column before the bout too, so it does not move when the bout starts.
     if (!actionStarted && context != InputContext.Arena) return null
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.labelLarge

@@ -56,7 +56,7 @@ internal const val GLADIATORS = 0x7E3E
 internal const val GLADIATOR_SIZE = 10
 internal const val MEN = 10
 
-/** Name (u16 pointer), generation, bouts won and lost (u8; `ov3:B749`, `B78C`, `BE71`). */
+/** Name (u16 pointer), generation, bouts won and lost (u8; `ov3:B72B`, `B749`, `B78C`, `BE71`). */
 internal const val MAN_NAME = 0
 internal const val MAN_GENERATION = 2
 internal const val MAN_WON = 3
