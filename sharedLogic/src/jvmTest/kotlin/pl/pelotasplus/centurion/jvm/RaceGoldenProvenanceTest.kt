@@ -237,8 +237,8 @@ class RaceGoldenProvenanceTest {
             )
         }
 
-        for (stillPending in listOf("Q-AUDIO-01", "Q-AUDIO-02", "Q-AUDIO-03")) {
-            assertTrue(pendingPart.contains("#### $stillPending"), "$stillPending must remain under ## Pending")
+        for (audioId in listOf("Q-AUDIO-01", "Q-AUDIO-02", "Q-AUDIO-03")) {
+            assertFalse(pendingPart.contains(audioId), "$audioId must not remain under ## Pending")
         }
     }
 }

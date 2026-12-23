@@ -11,6 +11,7 @@ This file is the source of truth for tests and debug behaviour.
   - `faithful`: original behaviour.
   - `fixed`: corrected; `Rationale` says why and what changed.
   - `deterministic-default`: the original depends on host timing, uninitialised state, or a crash; the port picks one fixed value.
+  - `not applicable`: the port does not have the part of the original the quirk is in.
 - Tests are named after the ID (class or method name contains it, e.g. `q_boot_07_elapsedHighWordChange`).
 - Addresses: `ov1:XXXX` = overlay-1 code at `017f:B0E0 + OVL0 file offset`; `chani Lnnnn` = `centurion.chani` line; `captures/...` = private RE repo.
 - Entry fields: `ID`, `Subsystem`, `Title`, `Proof`, `Observed`, `Test vector`, `Decision`, `Rationale`, `Owner discussion`, `Tests`, `Status` (`decided` | `pending (Plan N)`).
@@ -1108,20 +1109,41 @@ This file is the source of truth for tests and debug behaviour.
 - Tests: none (no failure path modelled)
 - Status: decided
 
+## Audio (Plan 5)
+
+### Q-AUDIO-01 AdLib notes 96..127 read past the pitch table
+- Subsystem: audio / AdLib driver (`ADLIB.LZW`)
+- Proof: the pitch table (`+014`) has 96 notes; note + transpose is masked to 0..127 and never range-checked, so 96..127 read whatever bytes follow (`+0D4` on, the reset list). The words of 125 and 126 contain the key bit, so "note off" leaves the note on
+- Observed: a few very low (20 and 44 Hz) or odd notes, as on a real AdLib card in 1990. Six songs do it: CN1 (index 126, ticks 3484, 3495, 3653, 3664), CN8A (126, ticks 340, 383), CN4C (125 and 123, 8 times each), CN9B, CN9C and CN9D (96: silent)
+- Test vector: synthetic table word at index 126 = `2B34`: note on writes `A0` = `34`, `B0` = `2B`; note off writes `B0` = `2B`, bit `20` still set
+- Decision: faithful
+- Rationale: the music as the original's AdLib driver plays it
+- Owner discussion: 2026-12-23, Recommend value adopted
+- Tests: `AdLibDriverTest.Q_AUDIO_01_aNoteOutOfRangeReadsTheBytesBehindTheTable`, `SongStreamTest.streamsMatchTheModel`, `SongStreamTest.syntheticSongsMatchTheModel`
+- Status: decided
+
+### Q-AUDIO-02 Tandy latch bug
+- Subsystem: audio / Tandy driver (`TANDY.LZW`)
+- Proof: the tone latch of voice 3 (`+1F3`) is `00` instead of `E0`, so its tone bytes change whichever register was latched last. Only bass drum note 36 triggers it: its vibrato writes them every tick
+- Observed: nothing: no shipped song plays note 36, and Tandy sound is not rendered
+- Test vector: `music.py coverage`: "drums 36 and 42: 0"
+- Decision: not applicable
+- Rationale: the port has no Tandy driver
+- Owner discussion: 2026-12-23, Recommend value adopted
+- Tests: none (no such driver in the port)
+- Status: decided
+
+### Q-AUDIO-03 Roland `Dn` short read, MPU `0x331` write, speaker and Tandy table over-reads
+- Subsystem: audio / Roland, speaker and Tandy drivers
+- Proof: Roland `Dn` reads one byte too few, and the driver writes MPU port `0x331`. The speaker (note 96) and Tandy (CN4B program 49) read past their tables
+- Observed: nothing: Roland, speaker and Tandy sound are not rendered
+- Test vector: none: no such driver in the port
+- Decision: not applicable
+- Rationale: the port has only the AdLib driver
+- Owner discussion: 2026-12-23, Recommend value adopted
+- Tests: none (no such driver in the port)
+- Status: decided
+
 ## Pending
 
-Stubs from design candidates. No decision yet; complete the entry with the owner before the subsystem is implemented.
-
-### Plan 5 (audio)
-
-#### Q-AUDIO-01 Driver out-of-bounds reads (speaker note 96, AdLib notes 97..127, Tandy CN4B program 49)
-- Subsystem: audio
-- Status: pending (Plan 5)
-
-#### Q-AUDIO-02 Tandy latch bug
-- Subsystem: audio
-- Status: pending (Plan 5)
-
-#### Q-AUDIO-03 Roland `Dn` over-read and MPU `0x331` write
-- Subsystem: audio
-- Status: pending (Plan 5)
+None. A stub goes here until its entry is completed with the owner, before the subsystem is implemented.
