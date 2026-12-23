@@ -97,6 +97,9 @@ internal fun columnActions(context: InputContext): Pair<List<String>, List<Strin
     else -> null
 }
 
+/** The race and the arena keep Debug in the Settings panel: their bars are at the bottom of the picture. */
+internal fun debugInSettings(context: InputContext): Boolean = context.rules.sideColumns
+
 /** Semantic [GameAction] emitted by a LandBattle touch button, or null for non-battle buttons. */
 internal fun landBattleTouchAction(action: String): GameAction? = when (action) {
     COMMAND -> GameAction.Char(' '.code)
@@ -151,7 +154,7 @@ private val TOUCH_BUTTON_PADDING = PaddingValues(horizontal = 14.dp, vertical = 
 private val COLUMN_TEXT_MARGIN = 4.dp
 private val COLUMN_BUTTON_PADDING = PaddingValues(horizontal = COLUMN_TEXT_MARGIN, vertical = BUTTON_PADDING_Y)
 private val COLUMN_MARGIN = 4.dp
-private val COLUMN_GAP = 8.dp
+internal val COLUMN_GAP = 8.dp
 private val COLUMN_BUTTON_HEIGHT = 48.dp
 private val MIN_COLUMN_BAR = 76.dp
 
@@ -159,12 +162,13 @@ private val MIN_COLUMN_BAR = 76.dp
 internal class SideColumns(val left: List<String>, val right: List<String>, val bar: Dp, val fontSize: TextUnit)
 
 /**
- * The side columns in a window of [width] x [height] with [room] above the Help row, or null where the buttons stay in
- * rows: too narrow a bar for the labels, or too little room for every button of the longer column. Before the action
- * they hold what [overlayActions] shows, each button where it will stay.
+ * The side columns in a window of [width] x [height] with [room] for them, or null where they do not fit: too narrow a
+ * bar for the labels, or too little room for every button of the longer column. [below]: the shell's buttons that stand
+ * in the right bar under the column, and count as its own. Before the action the columns hold what [overlayActions]
+ * shows, each button where it will stay.
  */
 @Composable
-internal fun sideColumns(context: InputContext, actionStarted: Boolean, width: Dp, height: Dp, room: Dp): SideColumns? {
+internal fun sideColumns(context: InputContext, actionStarted: Boolean, width: Dp, height: Dp, room: Dp, below: List<String> = emptyList()): SideColumns? {
     val (left, right) = columnActions(context) ?: return null
     val bar = (width - height * 4 / 3) / 2
     if (!context.rules.sideColumns || bar < MIN_COLUMN_BAR) return null
@@ -174,12 +178,13 @@ internal fun sideColumns(context: InputContext, actionStarted: Boolean, width: D
     val style = MaterialTheme.typography.labelLarge
     val density = LocalDensity.current
     // Remembered: the game's every frame comes through here.
-    val fontSize = remember(context, bar, room, density, style, measurer) {
+    val fontSize = remember(context, bar, room, below, density, style, measurer) {
         with(density) {
             val textRoom = (bar - COLUMN_MARGIN * 2).roundToPx() - COLUMN_TEXT_MARGIN.roundToPx() * 2
-            val count = maxOf(left.size, right.size)
+            // The left column ends level with the right one, so what is below counts for both.
+            val count = maxOf(left.size, right.size) + below.size
             listOf(14.sp, 13.sp, 12.sp).firstOrNull { size ->
-                val labels = (left + right).map { measurer.measure(it, style.copy(fontSize = size), softWrap = false, maxLines = 1).size }
+                val labels = (left + right + below).map { measurer.measure(it, style.copy(fontSize = size), softWrap = false, maxLines = 1).size }
                 val button = maxOf(COLUMN_BUTTON_HEIGHT.roundToPx(), labels.maxOf { it.height } + BUTTON_PADDING_Y.roundToPx() * 2)
                 labels.all { it.width <= textRoom } && button * count + COLUMN_GAP.roundToPx() * (count - 1) <= room.roundToPx()
             }
@@ -207,6 +212,22 @@ internal fun TouchColumn(
         val style = MaterialTheme.typography.labelLarge.copy(fontSize = columns.fontSize)
         val button = Modifier.fillMaxWidth().heightIn(min = COLUMN_BUTTON_HEIGHT)
         actions.forEach { TouchButton(it, context, post, onTypeAnswer, touchPress, button, COLUMN_BUTTON_PADDING, style) }
+    }
+}
+
+/** The shell's [buttons], each a label and its click, in the right bar under the right [TouchColumn], from its gap to the window's edge. */
+@Composable
+internal fun ShellColumn(buttons: List<Pair<String, () -> Unit>>, columns: SideColumns) {
+    Column(
+        Modifier.width(columns.bar).pointerInput(Unit) {}.padding(horizontal = COLUMN_MARGIN, vertical = COLUMN_GAP),
+        verticalArrangement = Arrangement.spacedBy(COLUMN_GAP),
+    ) {
+        val style = MaterialTheme.typography.labelLarge.copy(fontSize = columns.fontSize)
+        for ((label, onClick) in buttons) {
+            Button(onClick, Modifier.fillMaxWidth().heightIn(min = COLUMN_BUTTON_HEIGHT), contentPadding = COLUMN_BUTTON_PADDING) {
+                Text(label, maxLines = 1, softWrap = false, style = style)
+            }
+        }
     }
 }
 

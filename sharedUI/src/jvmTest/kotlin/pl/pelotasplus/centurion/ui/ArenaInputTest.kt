@@ -1,8 +1,20 @@
 package pl.pelotasplus.centurion.ui
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
+import org.jetbrains.skia.EncodedImageFormat
 import pl.pelotasplus.centurion.boot.BootOutcome
+import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
@@ -527,10 +539,12 @@ class ArenaInputTest {
     fun aTapInAGapReachesNothing() {
         for ((w, h) in phoneSizes + (600 to 400)) ui(w, h) {
             toThumbs()
-            val rects = (fighting.keys + CANCEL).map(buttonRects()::getValue)
-            val columns = rects[0].left == rects[1].left
+            val all = buttonRects()
+            val columns = all.getValue(ADVANCE).left == all.getValue(BACK).left
+            val rects = (fighting.keys + CANCEL + if (columns) setOf("Help", "Settings") else emptySet()).map(all::getValue)
             val gaps = if (columns) {
-                rects.groupBy { it.left }.values.flatMap { c -> c.sortedBy { it.top }.zipWithNext { a, b -> Offset(a.center.x, (a.bottom + b.top) / 2) } }
+                rects.groupBy { it.left }.values.flatMap { c -> c.sortedBy { it.top }.zipWithNext { a, b -> Offset(a.center.x, (a.bottom + b.top) / 2) } } +
+                    all.getValue("Settings").let { Offset(it.center.x, it.bottom + 4) }
             } else {
                 val rows = rects.groupBy { it.center.y }.toSortedMap().values.toList()
                 rows.flatMap { row -> row.sortedBy { it.left }.zipWithNext { a, b -> Offset((a.right + b.left) / 2, a.center.y) } } +
@@ -588,10 +602,14 @@ class ArenaInputTest {
         for ((w, h) in phoneSizes) for (slot in 0..5) ui(w, h) {
             fun cancel() = buttonRects().getValue(CANCEL)
             val place = cancel()
+            fun shell() = listOf("Help", "Settings").map(buttonRects()::getValue)
+            val shellPlaces = shell()
             fun assertOnlyCancel(label: String) {
                 assertEquals(setOf(CANCEL), touchButtons(), "${w}x$h: $label")
                 assertEquals(place, cancel(), "${w}x$h: $label")
-                assertFalse(cancel().overlaps(CanvasMapping.destRect(w.toFloat(), h.toFloat())), "${w}x$h: $label: over the picture")
+                assertEquals(shellPlaces, shell(), "${w}x$h: $label: Help and Settings")
+                val picture = CanvasMapping.destRect(w.toFloat(), h.toFloat())
+                for ((name, rect) in buttonRects()) assertFalse(rect.overlaps(picture), "${w}x$h: $label: $name over the picture")
             }
             fun assertTrainingFree(label: String) {
                 assertOnlyCancel(label)
@@ -627,6 +645,7 @@ class ArenaInputTest {
             assertTrue(s.live)
             assertEquals(fighting.keys + CANCEL, touchButtons(), "${w}x$h: bout")
             if (w > h) assertEquals(place, cancel(), "${w}x$h: Cancel does not move")
+            assertEquals(shellPlaces, shell(), "${w}x$h: nor do Help and Settings")
         }
     }
 
@@ -687,7 +706,7 @@ class ArenaInputTest {
     fun arenaControlsPictures() {
         val dir = System.getenv("CENTURION_EVIDENCE_DIR")?.takeIf { it.isNotBlank() }?.let(::File) ?: return
         dir.mkdirs()
-        for ((w, h) in listOf(360 to 640, 640 to 360)) {
+        for ((w, h) in phoneSizes) {
             fun picture(name: String, to: Ui.() -> Unit) = ui(w, h, density = 2f) { to(); save(File(dir, "task-9b-$name-${w}x$h-after.png")) }
             picture("cards") {
                 ticks(2)
@@ -708,12 +727,47 @@ class ArenaInputTest {
                 assertVoting("vote")
             }
         }
+        ui(640, 360) {
+            toBout()
+            ticks(60)
+            shellPicture(s, "Settings", File(dir, "arena-settings-640x360-after.png"))
+        }
         for ((w, h, fontScale) in listOf(Triple(568, 320, 1f), Triple(640, 360, 1.3f))) ui(w, h, density = 2f, fontScale) {
             ticks(2)
             type('x')
             type('x')
             pick(0)
             save(File(dir, "task-9b-training-${w}x$h${if (fontScale == 1f) "" else "-font$fontScale"}-after.png"))
+        }
+    }
+
+    /** The whole shell over [s] at 640x360, after a tap on [button]. */
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun shellPicture(s: GameSession, button: String, file: File) {
+        val noData = object : DataSource {
+            override fun list() = emptyList<String>()
+            override fun read(name: String): ByteArray? = null
+        }
+        val state = ShellState(noData, "game data", touchControls = true) { LoadResult.Ready(emptyMap()) }
+        val scene = ImageComposeScene(1280, 720, Density(2f)) {
+            MaterialTheme { Shell(state, s, PointerIcon.Default, onRestart = {}, onClose = null) }
+        }
+        try {
+            var now = 0L
+            fun frames(n: Int) = repeat(n) { now += 14; scene.render(now * 1_000_000) }
+            frames(4)
+            fun all(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::all)
+            val at = scene.semanticsOwners.flatMap { all(it.rootSemanticsNode) }
+                .first { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == button } == true }.boundsInRoot.center
+            for (type in listOf(PointerEventType.Press, PointerEventType.Release)) {
+                scene.sendPointerEvent(type, at, timeMillis = now, type = PointerType.Touch)
+                frames(4)
+            }
+            assertTrue(state.settingsOpen)
+            frames(40) // the ripple
+            file.writeBytes(assertNotNull(scene.render(now * 1_000_000).encodeToData(EncodedImageFormat.PNG)).bytes)
+        } finally {
+            scene.close()
         }
     }
 

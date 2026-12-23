@@ -40,6 +40,13 @@ class ShellState(
     fun toggleHelp() { helpOpen = !helpOpen }
     fun toggleDebug() { debugOpen = !debugOpen }
     fun toggleSettings() { settingsOpen = !settingsOpen }
+
+    /** The Settings panel's Debug button, in the contexts whose Help row has none; it closes the debug panel too. */
+    fun debugFromSettings() {
+        settingsOpen = false
+        toggleDebug()
+    }
+
     fun toggleTouchControls() { touchControls = !touchControls }
 
     fun hasShippedSaves(): Boolean = shippedSavesPresent

@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -215,13 +216,15 @@ internal fun Shell(
             panels = {
                 if (GameSession.Pause.UserPaused in session.pauses) Panel("Paused", "Press Pause to continue.")
                 if (state.helpOpen) KeyboardHelpOverlay(context)
+                // Above the debug panel, which only its button closes by touch.
+                if (state.settingsOpen && debugInSettings(context)) SettingsPanel(state, offerDebug = true)
                 if (state.debugOpen) {
                     Panel(
                         "Debug",
                         "tick $frame\ncontext $context" + if (machine.debugModified) "\ndebug-modified" else "",
                     )
                 }
-                if (state.settingsOpen) SettingsPanel(state)
+                if (state.settingsOpen && !debugInSettings(context)) SettingsPanel(state)
             },
             textEntry = { TextEntryOverlay(session, frame, textFocus, onFocused = { textFocused = it }) },
         )
@@ -244,11 +247,14 @@ internal fun BoxScope.ShellChrome(
     panels: @Composable () -> Unit = {},
     textEntry: @Composable () -> Unit = {},
 ) {
+    val shellButtons = buildList {
+        add("Help" to onToggleHelp)
+        if (!debugInSettings(context)) add("Debug" to onToggleDebug)
+        add("Settings" to onToggleSettings)
+    }
     val shellBar: @Composable () -> Unit = {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onToggleHelp) { Text("Help", maxLines = 1, softWrap = false) }
-            Button(onToggleDebug) { Text("Debug", maxLines = 1, softWrap = false) }
-            Button(onToggleSettings) { Text("Settings", maxLines = 1, softWrap = false) }
+            for ((label, onClick) in shellButtons) Button(onClick) { Text(label, maxLines = 1, softWrap = false) }
         }
     }
     if (!showTextEntry && !touchControls) {
@@ -261,21 +267,26 @@ internal fun BoxScope.ShellChrome(
             shellBar()
         }
     } else {
-        // Help/Debug/Settings stay at BottomEnd. Touch controls (+ text entry) sit directly above that row, centred (the
+        // The shell's buttons stay at BottomEnd, in a row, or in the right bar where it has room for them too. Touch controls (+ text entry) sit directly above them, centred (the
         // arena's on the left until the bout) or in the bars beside the picture, while open panels sit at BottomEnd above
-        // the same row and draw on top of the touch controls.
+        // the same buttons and draw on top of the touch controls.
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val windowWidth = maxWidth
             val windowHeight = maxHeight
-            Column(
-                Modifier.align(Alignment.BottomEnd).fillMaxWidth().padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                // Its maxHeight is what the Help row leaves.
+            val withShell = if (touchControls) {
+                sideColumns(
+                    context, actionStarted, windowWidth, windowHeight, room = windowHeight - COLUMN_GAP * 2, below = shellButtons.map { it.first },
+                )
+            } else {
+                null
+            }
+            Column(Modifier.align(Alignment.BottomEnd).fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.End) {
+                // Its maxHeight is what the shell's buttons leave.
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-                    val columns = if (touchControls) sideColumns(context, actionStarted, windowWidth, windowHeight, maxHeight) else null
-                    if (columns != null) {
+                    val columns = withShell
+                        ?: if (touchControls) sideColumns(context, actionStarted, windowWidth, windowHeight, maxHeight) else null
+                    // New buttons when the shell's come or go below: these move, and a held one must let go.
+                    if (columns != null) key(withShell != null) {
                         TouchColumn(
                             columns.left, columns, context, post, onTypeAnswer, touchPress, Modifier.align(Alignment.BottomStart),
                         )
@@ -303,7 +314,7 @@ internal fun BoxScope.ShellChrome(
                         panels()
                     }
                 }
-                Box(Modifier.padding(horizontal = 8.dp)) { shellBar() }
+                if (withShell != null) ShellColumn(shellButtons, withShell) else Box(Modifier.padding(8.dp)) { shellBar() }
             }
         }
     }
@@ -361,7 +372,7 @@ internal fun Modifier.gamePointer(session: GameSession, pointer: CanvasPointer):
     }
 
 @Composable
-internal fun SettingsPanel(state: ShellState) {
+internal fun SettingsPanel(state: ShellState, offerDebug: Boolean = false) {
     val hasShipped = remember(state) { state.hasShippedSaves() }
     Surface(Modifier.widthIn(max = 320.dp), tonalElevation = 4.dp, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -370,6 +381,9 @@ internal fun SettingsPanel(state: ShellState) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Switch(state.touchControls, { state.toggleTouchControls() })
                 Text("Touch controls")
+            }
+            if (offerDebug) {
+                Button(state::debugFromSettings) { Text(if (state.debugOpen) "Close debug" else "Debug") }
             }
             if (hasShipped) {
                 Button({ state.importShipped() }) { Text("Import shipped saves") }

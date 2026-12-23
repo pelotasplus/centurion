@@ -54,7 +54,9 @@ class TouchControlsLayoutTest {
     /** Where the buttons of the race and the arena stand beside the picture. */
     private val columnSizes = listOf(640 to 360, 800 to 360)
 
-    private val shellLabels = listOf("Help", "Debug", "Settings")
+    /** The shell's own buttons; in the race and the arena Debug is in the Settings panel. */
+    private fun shellLabels(context: InputContext) =
+        if (context in columnContexts) listOf("Help", "Settings") else listOf("Help", "Debug", "Settings")
 
     private fun collectNodes(root: SemanticsNode, out: MutableList<SemanticsNode> = mutableListOf()): List<SemanticsNode> {
         out += root
@@ -277,7 +279,7 @@ class TouchControlsLayoutTest {
                 val widthPx = widthDp * density
                 val heightPx = heightDp * density
 
-                val shellBounds = shellLabels.map { label ->
+                val shellBounds = shellLabels(context).map { label ->
                     val node = assertNotNull(findByText(scene, label), "$ctx: missing shell button '$label'")
                     val rect = node.boundsInRoot
                     assertInsideViewport(label, rect, widthPx, heightPx, ctx)
@@ -384,7 +386,7 @@ class TouchControlsLayoutTest {
             val ctx = "$context x$density ${w}x$h"
             val widthPx = w * density
             val picture = CanvasMapping.destRect(widthPx, h * density)
-            val shell = unionRect(shellLabels.map { rectOf(scene, it, ctx) })
+            val shell = unionRect(shellLabels(context).map { rectOf(scene, it, ctx) })
             assertShellRowBottomRight(shell, widthPx, h * density, density, ctx)
             val columns = listOf(left, right).map { column -> column.map { rectOf(scene, it, ctx) } }
             for ((labels, rects) in listOf(left, right).zip(columns)) for ((label, rect) in labels.zip(rects)) {
@@ -400,6 +402,7 @@ class TouchControlsLayoutTest {
             val (l, r) = columns
             assertEquals(l[0].left, widthPx - r[0].right, 1f, "$ctx: the same distance from the edge")
             assertEquals(l.last().bottom, r.last().bottom, "$ctx: bottom-aligned")
+            assertShellInTheBar(scene, w * density, h * density, density, ctx, context)
         }
     }
 
@@ -459,6 +462,60 @@ class TouchControlsLayoutTest {
         }
     }
 
+    /** Six buttons of 48 dp (56 at the font scale of 2) in the right bar; one dp less and the Help row is back under the columns. */
+    @Test
+    fun shellButtonsStandInTheBarWhereAllSixFit() {
+        for (context in columnContexts) for ((fontScale, limit) in listOf(1f to 344, 1.5f to 344, 2f to 392)) for (density in listOf(1f, 2f, 2.625f)) {
+            withActionScene(900, limit, density, fontScale, context) { scene ->
+                val ctx = "$context x$density font x$fontScale 900x$limit"
+                assertColumns(scene, ctx, context)
+                assertWholeButtons(scene, 900 * density, limit * density, density, ctx, context)
+                assertShellInTheBar(scene, 900 * density, limit * density, density, ctx, context)
+            }
+            withActionScene(900, limit - 1, density, fontScale, context) { scene ->
+                val ctx = "$context x$density font x$fontScale 900x${limit - 1}"
+                assertColumns(scene, ctx, context)
+                assertWholeButtons(scene, 900 * density, (limit - 1) * density, density, ctx, context)
+                assertEquals(rectOf(scene, "Help", ctx).top, rectOf(scene, "Settings", ctx).top, "$ctx: Help and Settings in a row")
+            }
+        }
+    }
+
+    /** At the font scale of 1.5 Settings is too wide for the bar of 80 dp, but the race's own labels are not. */
+    @Test
+    fun aSettingsLabelTooWideForTheBarKeepsTheHelpRow() = withActionScene(640, 360, fontScale = 1.5f) { scene ->
+        assertColumns(scene, "font x1.5")
+        assertEquals(rectOf(scene, "Help", "font x1.5").top, rectOf(scene, "Settings", "font x1.5").top)
+    }
+
+    /** Help over Settings under the right column, whole, beside the picture. */
+    private fun assertShellInTheBar(scene: ImageComposeScene, widthPx: Float, heightPx: Float, density: Float, ctx: String, context: InputContext) {
+        val picture = CanvasMapping.destRect(widthPx, heightPx)
+        val last = rectOf(scene, columnsOf(context).second.last(), ctx)
+        val shell = shellLabels(context).map { label ->
+            val rect = rectOf(scene, label, ctx)
+            assertInsideViewport(label, rect, widthPx, heightPx, ctx)
+            assertSingleLineFits(scene, label, rect, ctx)
+            assertTrue(rect.left >= picture.right, "$ctx: '$label' $rect in the right bar, picture $picture")
+            assertTrue(rect.width >= 48 * density && rect.height >= 48 * density, "$ctx: '$label' $rect < 48 dp")
+            assertEquals(last.left to last.right, rect.left to rect.right, "$ctx: '$label' in line with the column")
+            rect
+        }
+        (listOf(last) + shell).zipWithNext { a, b -> assertEquals(8 * density, b.top - a.bottom, 1f, "$ctx: the gap between $a and $b") }
+        assertEquals(heightPx - 8 * density, shell.last().bottom, 1f, "$ctx: at the bottom")
+    }
+
+    /** Debug is a button of the row everywhere but in the race and the arena, whatever the layout. */
+    @Test
+    fun onlyTheRaceAndTheArenaHideDebug() {
+        for (context in InputContext.entries) for ((w, h) in phoneSizes + (640 to 300)) for (touch in listOf(true, false)) for (started in listOf(true, false)) {
+            withChromeScene(w, h, context = context, touchControls = touch, actionStarted = { started }) { scene, _ ->
+                val shown = listOf("Help", "Debug", "Settings").filter { findButtonByText(scene, it) != null }
+                assertEquals(shellLabels(context), shown, "$context ${w}x$h touch $touch started $started")
+            }
+        }
+    }
+
     @Test
     fun lowWindowsKeepTheRows() {
         for ((w, h) in listOf(640 to 270, 640 to 240, 500 to 200)) for (fontScale in listOf(1f, 2f)) for (density in listOf(1f, 2f)) {
@@ -472,7 +529,7 @@ class TouchControlsLayoutTest {
 
     /** Every button whole, in the window, above the Help row and clear of the others. */
     private fun assertWholeButtons(scene: ImageComposeScene, widthPx: Float, heightPx: Float, density: Float, ctx: String, context: InputContext = InputContext.ChariotRace) {
-        val shell = unionRect(shellLabels.map { rectOf(scene, it, ctx) })
+        val shell = unionRect(shellLabels(context).map { rectOf(scene, it, ctx) })
         val rects = columnsOf(context).toList().flatten().associateWith { rectOf(scene, it, ctx) }
         for ((label, rect) in rects) {
             assertInsideViewport(label, rect, widthPx, heightPx, ctx)
@@ -561,7 +618,7 @@ class TouchControlsLayoutTest {
                     val widthPx = widthDp.toFloat()
                     val heightPx = heightDp.toFloat()
                     val shellRowRect = unionRect(
-                        shellLabels.map { label ->
+                        shellLabels(inputContext).map { label ->
                             val rect = assertNotNull(
                                 findByText(scene, label),
                                 "$ctx: missing shell button '$label'",
@@ -657,7 +714,7 @@ class TouchControlsLayoutTest {
                     assertEquals(null, findByText(scene, label), "$ctx: must not show touch button '$label'")
                 }
                 val shellRect = unionRect(
-                    shellLabels.map { label ->
+                    shellLabels(InputContext.SeaDuel).map { label ->
                         assertNotNull(findButtonByText(scene, label), "$ctx: missing shell button '$label'").boundsInRoot
                     },
                 )
@@ -711,7 +768,7 @@ class TouchControlsLayoutTest {
                     panels = panelContent,
                 ) { scene, _ ->
                     val shellRect = unionRect(
-                        shellLabels.map { label ->
+                        shellLabels(context).map { label ->
                             assertNotNull(findButtonByText(scene, label), "$ctx: missing shell button '$label'").boundsInRoot
                         },
                     )
@@ -788,7 +845,7 @@ class TouchControlsLayoutTest {
                 panels = { SettingsPanel(state) },
             ) { scene, img ->
                 val shellRect = unionRect(
-                    shellLabels.map { label ->
+                    shellLabels(context).map { label ->
                         assertNotNull(findButtonByText(scene, label), "$settingsCtx: missing shell button '$label'").boundsInRoot
                     },
                 )

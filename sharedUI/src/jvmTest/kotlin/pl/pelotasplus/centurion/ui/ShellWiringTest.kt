@@ -5,6 +5,9 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerId
@@ -21,6 +24,7 @@ import pl.pelotasplus.centurion.input.InputContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /** [Shell] itself, so what it hands to [ShellChrome]: its buttons over an idle game without data. */
@@ -174,11 +178,13 @@ class ShellWiringTest {
     @Test
     fun shellButtonsOpenTheirPanels() {
         for ((w, h) in sizes) host(w, h) {
+            s.machine.context = InputContext.StrategicMap
+            frames()
             fun open() = listOf(state.helpOpen, state.debugOpen, state.settingsOpen)
             assertEquals(emptyList(), texts(), "no panel")
             for ((i, panel) in listOf(
-                "Help" to listOf("Keys: Chariot race") + helpBindings(InputContext.ChariotRace).flatMap { listOf(it.keys, it.action) },
-                "Debug" to listOf("Debug", "tick N\ncontext ChariotRace"),
+                "Help" to listOf("Keys: Strategic map") + helpBindings(InputContext.StrategicMap).flatMap { listOf(it.keys, it.action) },
+                "Debug" to listOf("Debug", "tick N\ncontext StrategicMap"),
                 "Settings" to listOf("Settings", "Game data: test-data", "Touch controls"),
             ).withIndex()) {
                 val (button, content) = panel
@@ -190,6 +196,56 @@ class ShellWiringTest {
                 assertEquals(emptyList(), texts(), "${w}x$h: $button closed")
             }
         }
+    }
+
+    /** In the race and the arena: in and out by touch, before the action and in it, in every layout. */
+    @Test
+    fun debugOpensThroughSettings() {
+        for (context in listOf(InputContext.ChariotRace, InputContext.Arena)) for ((w, h) in sizes + (640 to 300)) for (on in listOf(false, true)) host(w, h) {
+            val label = "$context ${w}x$h live $on"
+            s.machine.context = context
+            live = on
+            frames()
+            assertFalse("Debug" in buttons(), "$label: no Debug in the row")
+            if (on) {
+                press(1, touchButtons().first { it != CANCEL })
+                assertNotEquals(0, held, label)
+            }
+            tap("Settings")
+            assertEquals(listOf("Settings", "Game data: test-data", "Touch controls"), texts(), label)
+            assertEquals(setOf(GameSession.Pause.SettingsOpen), s.pauses, label)
+            tap("Debug")
+            assertEquals(listOf("Debug", "tick N\ncontext $context"), texts().map { it.replace(Regex("^tick \\d+"), "tick N") }, label)
+            assertEquals(setOf(GameSession.Pause.DebugOpen), s.pauses, label)
+            tap("Settings")
+            tap("Close debug")
+            assertEquals(emptyList(), texts(), "$label: closed")
+            assertFalse(s.paused, label)
+            assertEquals(0, held, "$label: let go with the finger still down")
+        }
+    }
+
+    @Test
+    fun f12OpensDebugInTheRaceAndTheArena() {
+        for (context in listOf(InputContext.ChariotRace, InputContext.Arena)) host(640, 360) {
+            s.machine.context = context
+            frames()
+            for (open in listOf(true, false)) {
+                for (type in listOf(KeyEventType.KeyDown, KeyEventType.KeyUp)) scene.sendKeyEvent(KeyEvent(Key.F12, type))
+                frames()
+                assertEquals(open, state.debugOpen, "$context")
+            }
+        }
+    }
+
+    /** Elsewhere the Settings panel is as it was. */
+    @Test
+    fun settingsOfferNoDebugElsewhere() = host(640, 360) {
+        s.machine.context = InputContext.StrategicMap
+        frames()
+        val before = buttons().keys
+        tap("Settings")
+        assertEquals(before, buttons().keys)
     }
 
     @Test
