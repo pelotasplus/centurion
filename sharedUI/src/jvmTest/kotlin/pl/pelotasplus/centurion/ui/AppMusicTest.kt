@@ -76,7 +76,7 @@ class AppMusicTest {
     }
 
     @Test
-    fun aGameInAWindowBehindOthersStartsPaused() {
+    fun aGameInAWindowBehindOthersRuns() {
         val ready = readyOrSkip() ?: return
         val window = Window()
         val data = source(File(System.getenv("CENTURION_DATA_DIR")))
@@ -86,15 +86,13 @@ class AppMusicTest {
             }
         }
         try {
-            // The shell reports the same a moment later; SessionMusicTest covers the start itself.
-            assertEquals(listOf("stop", "paused true"), output.take())
             var now = 0L
             fun frames() = repeat(5) { now += 14; scene.render(now * 1_000_000) }
-            frames()
-            assertEquals(emptyList(), output.take().filter { it.startsWith("paused") })
-            window.isWindowFocused = true
-            frames()
-            assertEquals(listOf("paused false"), output.take().filter { it.startsWith("paused") })
+            for (focused in listOf(false, true, false)) {
+                window.isWindowFocused = focused
+                frames()
+                assertEquals(emptyList(), output.take().filter { it.startsWith("paused") }, "focused: $focused")
+            }
         } finally {
             scene.close()
         }

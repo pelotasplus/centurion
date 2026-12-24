@@ -105,7 +105,6 @@ fun CenturionApp(
         ShellState(dataSource, dataLocationLabel, load, settings, saves = saveStorage, music = music, maker = musicMaker, scope = scope)
     }
     DisposableEffect(music) { onDispose { music.close() } }
-    val focused = LocalWindowInfo.current.isWindowFocused
     var generation by remember { mutableStateOf(0) }
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
@@ -121,7 +120,7 @@ fun CenturionApp(
                                     saves = saveStorage,
                                     music = music,
                                     // The effects in Shell report these only after the game has started.
-                                    startPaused = state.pauses(focused),
+                                    startPaused = state.pauses(),
                                 ),
                             )
                         } catch (e: ArchiveFormatException) {
@@ -160,10 +159,6 @@ internal fun Shell(
     val debugMenu = remember(session) { DebugMenu(machine) }
     val inspector = remember(session) { InspectorState() }
     val shellKeys = remember(session) { KeyRepeatFilter() }
-    LaunchedEffect(session, focused) {
-        session.setPaused(GameSession.Pause.FocusLost, !focused)
-        if (!focused) shellKeys.clear()
-    }
     LaunchedEffect(session, state.helpOpen, state.debugOpen, state.settingsOpen) {
         // However it was closed, and before the game runs on.
         if (!state.debugOpen) {
@@ -189,6 +184,12 @@ internal fun Shell(
         focus.requestFocus()
     }
     val pointer = remember(session) { CanvasPointer() }
+    LaunchedEffect(session, focused) {
+        if (focused) return@LaunchedEffect
+        session.focusLost()
+        shellKeys.clear()
+        pointer.clear()
+    }
     // Paused sessions release held buttons; releases missed meanwhile must not swallow the next press.
     // Pausing disables the field, which drops focus entirely: hand it back to the shell so Pause/F-keys still work.
     LaunchedEffect(session, session.paused) {

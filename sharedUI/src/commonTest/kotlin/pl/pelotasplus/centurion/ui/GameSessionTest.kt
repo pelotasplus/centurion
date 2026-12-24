@@ -54,18 +54,16 @@ class GameSessionTest {
     }
 
     @Test
-    fun focusLossReleasesHeldKeys() {
+    fun focusLossReleasesHeldKeysAndTheGameGoesOn() {
         val s = session()
         s.hostKey(up)
         s.onFrame(0); s.onFrame(14)
         assertEquals(1, s.machine.ticks)
         assertEquals(8, s.machine.ds.u8(0xA2))
-        s.setPaused(GameSession.Pause.FocusLost, true)
-        s.onFrame(100)
-        assertEquals(1, s.machine.ticks)
-        s.setPaused(GameSession.Pause.FocusLost, false)
-        s.onFrame(114); s.onFrame(128)
-        assertEquals(2, s.machine.ticks)
+        s.focusLost()
+        assertFalse(s.paused)
+        s.onFrame(28)
+        assertEquals(2, s.machine.ticks, "the game goes on")
         assertEquals(0, s.machine.ds.u8(0xA2))
     }
 
@@ -74,9 +72,9 @@ class GameSessionTest {
         val s = session()
         s.onFrame(0); s.onFrame(14)
         assertEquals(1, s.machine.ticks)
-        // Minimized: no frames while paused.
-        s.setPaused(GameSession.Pause.FocusLost, true)
-        s.setPaused(GameSession.Pause.FocusLost, false)
+        // No frames while paused.
+        s.setPaused(GameSession.Pause.UserPaused, true)
+        s.setPaused(GameSession.Pause.UserPaused, false)
         s.onFrame(10_000)
         assertEquals(1, s.machine.ticks)
         s.onFrame(10_014)
@@ -96,14 +94,14 @@ class GameSessionTest {
     fun pauseHoldsUntilEveryReasonClears() {
         val s = session()
         s.setPaused(GameSession.Pause.HelpOpen, true)
-        s.setPaused(GameSession.Pause.FocusLost, true)
+        s.setPaused(GameSession.Pause.DebugOpen, true)
         s.setPaused(GameSession.Pause.HelpOpen, false)
         assertTrue(s.paused)
         s.onFrame(0); s.onFrame(100)
         s.hostKey(a)
         assertEquals(0, s.machine.ticks)
         s.togglePaused(GameSession.Pause.UserPaused)
-        s.setPaused(GameSession.Pause.FocusLost, false)
+        s.setPaused(GameSession.Pause.DebugOpen, false)
         assertEquals(setOf(GameSession.Pause.UserPaused), s.pauses)
         s.togglePaused(GameSession.Pause.UserPaused)
         assertFalse(s.paused)
@@ -140,8 +138,8 @@ class GameSessionTest {
         s.hostKey(GameAction.Key(0x4B, 0, pressed = true))
         s.onFrame(0); s.onFrame(14); s.onFrame(28)
         assertEquals(0x0A, s.machine.ds.u8(0xA2))
-        s.setPaused(GameSession.Pause.FocusLost, true)
-        s.setPaused(GameSession.Pause.FocusLost, false)
+        s.setPaused(GameSession.Pause.UserPaused, true)
+        s.setPaused(GameSession.Pause.UserPaused, false)
         s.onFrame(100); s.onFrame(114)
         assertEquals(0x02, s.machine.ds.u8(0xA2))
         s.onFrame(128)
@@ -252,8 +250,7 @@ class GameSessionTest {
         s.onFrame(0); s.onFrame(14)
         assertEquals(1, s.machine.mouse.buttons)
         assertEquals(0x0D, s.machine.keyboard.read())
-        s.setPaused(GameSession.Pause.FocusLost, true)
-        s.setPaused(GameSession.Pause.FocusLost, false)
+        s.focusLost()
         s.onFrame(28); s.onFrame(42)
         assertEquals(0, s.machine.mouse.buttons)
     }
@@ -344,7 +341,7 @@ class GameSessionTest {
         s.hostKey(a)
         s.hostPointer(GameAction.PointerButton(1, true))
         s.post(GameAction.Key(0x1C, 0x0D, pressed = true))
-        s.setPaused(GameSession.Pause.FocusLost, true)
+        s.setPaused(GameSession.Pause.UserPaused, true)
         assertTrue(s.machine.inputIdle)
     }
 

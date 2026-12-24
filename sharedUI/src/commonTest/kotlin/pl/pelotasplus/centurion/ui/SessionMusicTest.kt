@@ -81,9 +81,9 @@ class SessionMusicTest {
             s.setPaused(reason, false)
             assertEquals(listOf("paused false"), output.take(), "$reason")
         }
-        s.setPaused(GameSession.Pause.FocusLost, true)
+        s.setPaused(GameSession.Pause.UserPaused, true)
         s.setPaused(GameSession.Pause.HelpOpen, true)
-        s.setPaused(GameSession.Pause.FocusLost, false)
+        s.setPaused(GameSession.Pause.UserPaused, false)
         assertEquals(listOf("paused true"), output.take(), "one reason is left")
         s.setPaused(GameSession.Pause.HelpOpen, false)
         assertEquals(listOf("paused false"), output.take())
@@ -199,19 +199,19 @@ class SessionMusicTest {
         assertFalse(music.muted)
     }
 
-    /** A game that starts behind another window, or under an open panel: its first song waits. */
+    /** A game that starts under an open panel: its first song waits. */
     @Test
     fun aSessionThatStartsPausedPlaysNothingUntilItResumes() {
         session()
         output.take()
-        val s = session(startPaused = setOf(GameSession.Pause.FocusLost))
+        val s = session(startPaused = setOf(GameSession.Pause.UserPaused))
         assertTrue(s.paused)
         assertEquals(listOf("stop", "paused true", "start 1"), output.take())
-        s.setPaused(GameSession.Pause.FocusLost, true) // the shell reports it as well
+        s.setPaused(GameSession.Pause.UserPaused, true) // the shell reports it as well
         s.onFrame(0); s.onFrame(1000)
         assertEquals(0, s.machine.ticks)
         assertEquals(emptyList(), output.take())
-        s.setPaused(GameSession.Pause.FocusLost, false)
+        s.setPaused(GameSession.Pause.UserPaused, false)
         assertEquals(listOf("paused false"), output.take())
         s.onFrame(2000); s.onFrame(2014)
         assertEquals(1, s.machine.ticks)
@@ -246,7 +246,7 @@ class SessionMusicTest {
             script = { m -> m.playSong(1); forever() },
         )
         s.onFrame(0); s.onFrame(100)
-        s.setPaused(GameSession.Pause.FocusLost, true)
+        s.setPaused(GameSession.Pause.UserPaused, true)
         assertEquals(1, s.machine.ds.u8(GameMachine.CURRENT_SONG_DS), "the game plays on as ever")
         assertEquals(emptyList(), output.take())
     }

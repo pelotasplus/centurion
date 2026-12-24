@@ -150,9 +150,8 @@ fun musicLine(
     else -> "No music on this platform yet."
 }
 
-/** Why a game that starts now is paused; [focused]: its window has the focus. */
-internal fun ShellState.pauses(focused: Boolean): Set<GameSession.Pause> = buildSet {
-    if (!focused) add(GameSession.Pause.FocusLost)
+/** Why a game that starts now is paused. */
+internal fun ShellState.pauses(): Set<GameSession.Pause> = buildSet {
     if (helpOpen) add(GameSession.Pause.HelpOpen)
     if (debugOpen) add(GameSession.Pause.DebugOpen)
     if (settingsOpen) add(GameSession.Pause.SettingsOpen)

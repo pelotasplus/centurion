@@ -81,9 +81,9 @@ class SongTourSessionTest {
         for (down in listOf(false, true)) s.post(GameAction.Direction(8, down))
         until("the wreck", 7 * 600) { !s.relativePointer }
         s.post(GameAction.Direction(8, false))
-        s.setPaused(GameSession.Pause.FocusLost, true)
+        s.setPaused(GameSession.Pause.UserPaused, true)
         ticks(50)
-        s.setPaused(GameSession.Pause.FocusLost, false)
+        s.setPaused(GameSession.Pause.UserPaused, false)
         ticks(10)
         s.post(GameAction.Cancel) // the medics
         ticks(20)

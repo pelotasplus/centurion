@@ -667,7 +667,11 @@ class RaceInputTest {
 
     @Test
     fun Q_RACE_06_pauseAndFocusLossLetGo() {
-        for (reason in listOf(GameSession.Pause.UserPaused, GameSession.Pause.FocusLost)) host {
+        val ways = mapOf<String, (GameSession) -> Unit>(
+            "pause" to { it.setPaused(GameSession.Pause.UserPaused, true); it.setPaused(GameSession.Pause.UserPaused, false) },
+            "focus" to { it.focusLost() },
+        )
+        for ((way, letGo) in ways) host {
             toTrack()
             mouse(100)
             mouse(100, down = 1, type = PointerEventType.Press)
@@ -675,19 +679,17 @@ class RaceInputTest {
             finger(1, button(WHIP))
             ticks(4)
             assertEquals(10, held)
-            s.setPaused(reason, true)
+            letGo(s)
             pointer.clear() // as Shell does
-            s.setPaused(reason, false)
             ticks(4)
             frame()
-            assertNothingHeld("$reason")
+            assertNothingHeld(way)
 
             mouse(100)
             mouse(80) // not applied yet
-            s.setPaused(reason, true)
-            s.setPaused(reason, false)
+            letGo(s)
             frame()
-            assertEquals(0, direction, "$reason: the move is dropped")
+            assertEquals(0, direction, "$way: the move is dropped")
         }
     }
 

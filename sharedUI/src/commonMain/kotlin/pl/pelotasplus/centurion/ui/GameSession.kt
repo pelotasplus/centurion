@@ -45,7 +45,7 @@ class GameSession(
     private val music: MusicPlayer = MusicPlayer.silent(),
     startPaused: Set<Pause> = emptySet(),
 ) {
-    enum class Pause { FocusLost, HelpOpen, DebugOpen, SettingsOpen, UserPaused }
+    enum class Pause { HelpOpen, DebugOpen, SettingsOpen, UserPaused }
 
     /** The script's result; declared before [machine], whose start may finish the script at once. */
     var outcome by mutableStateOf<BootOutcome?>(null)
@@ -163,9 +163,14 @@ class GameSession(
         if (on) {
             releaseHeld()
             machine.clearPendingPointerDelta()
-            // Without the focus the releases go elsewhere.
-            if (reason == Pause.FocusLost) spentKeys.clear()
         }
+    }
+
+    /** The game runs on behind other windows, but the releases go to them: lets go of what is held. */
+    fun focusLost() {
+        releaseHeld()
+        machine.clearPendingPointerDelta()
+        spentKeys.clear()
     }
 
     /** Settings alone does not silence it: the volume is set there. */

@@ -41,22 +41,20 @@ class ShellStateTest {
     }
 
     @Test
-    fun eachPanelAndALostFocusPauseAGameThatStarts() {
+    fun eachPanelPausesAGameThatStarts() {
         val state = ShellState(empty, "x", ready)
-        assertEquals(emptySet(), state.pauses(focused = true))
-        assertEquals(setOf(GameSession.Pause.FocusLost), state.pauses(focused = false))
+        assertEquals(emptySet(), state.pauses())
         for ((toggle, pause) in listOf(
             state::toggleHelp to GameSession.Pause.HelpOpen,
             state::toggleDebug to GameSession.Pause.DebugOpen,
             state::toggleSettings to GameSession.Pause.SettingsOpen,
         )) {
             toggle()
-            assertEquals(setOf(pause), state.pauses(focused = true))
-            assertEquals(setOf(pause, GameSession.Pause.FocusLost), state.pauses(focused = false))
+            assertEquals(setOf(pause), state.pauses())
             toggle()
         }
         state.toggleTouchControls()
-        assertEquals(emptySet(), state.pauses(focused = true))
+        assertEquals(emptySet(), state.pauses())
     }
 
     @Test

@@ -200,12 +200,12 @@ class OverlayStateTest {
         state.toggleHelp()
         s.syncOverlays(state)
         assertTrue(textEntryEnabled(s))
-        for (reason in listOf(GameSession.Pause.UserPaused, GameSession.Pause.FocusLost)) {
-            s.setPaused(reason, true)
-            assertFalse(textEntryEnabled(s), "$reason")
-            s.setPaused(reason, false)
-            assertTrue(textEntryEnabled(s))
-        }
+        s.setPaused(GameSession.Pause.UserPaused, true)
+        assertFalse(textEntryEnabled(s))
+        s.setPaused(GameSession.Pause.UserPaused, false)
+        assertTrue(textEntryEnabled(s))
+        s.focusLost()
+        assertTrue(textEntryEnabled(s), "the game goes on")
     }
 
     @Test
@@ -859,8 +859,7 @@ class OverlayStateTest {
         hostKey(Key.W, 'w'.code, pressed = true)
         tickOnce()
         assertEquals(8, session.machine.ds.u8(0xA2))
-        session.setPaused(GameSession.Pause.FocusLost, true)
-        session.setPaused(GameSession.Pause.FocusLost, false)
+        session.focusLost()
         nowMs += 14L
         session.onFrame(nowMs)
         tickOnce()
@@ -1056,9 +1055,7 @@ class OverlayStateTest {
         hostKey(Key.W, 'w'.code, pressed = true)
         tickOnce()
         assertEquals(8, session.machine.ds.u8(0xA2))
-        session.setPaused(GameSession.Pause.FocusLost, true)
-        hostKey(Key.W, 'w'.code, pressed = true) // dropped while paused
-        session.setPaused(GameSession.Pause.FocusLost, false)
+        session.focusLost()
         nowMs += 14L
         session.onFrame(nowMs)
         tickOnce()
@@ -1389,7 +1386,7 @@ class OverlayStateTest {
     fun Q_RACE_06_focusLossPauseAndRelativeExitReleaseHeldAndClearDelta() {
         val ways = mapOf<String, RaceSession.() -> Unit>(
             "pause" to { s.setPaused(GameSession.Pause.UserPaused, true); s.setPaused(GameSession.Pause.UserPaused, false); ticks(1) },
-            "focus" to { s.setPaused(GameSession.Pause.FocusLost, true); s.setPaused(GameSession.Pause.FocusLost, false); ticks(1) },
+            "focus" to { s.focusLost(); ticks(1) },
             "track over" to { relative = false },
             "race left" to { s.machine.context = InputContext.StrategicMap },
         )
@@ -1744,8 +1741,7 @@ class OverlayStateTest {
             attack(true)
             r.ticks(1)
             assertEquals(6, r.held)
-            r.s.setPaused(GameSession.Pause.FocusLost, true)
-            r.s.setPaused(GameSession.Pause.FocusLost, false)
+            r.s.focusLost()
             r.ticks(3)
             assertEquals(0, r.held, "by key: $byKey")
             assertTrue(r.s.actionStarted, "the bout goes on")
