@@ -1,5 +1,7 @@
 package pl.pelotasplus.centurion.strategic
 
+import pl.pelotasplus.centurion.debug.DebugPoint
+import pl.pelotasplus.centurion.debug.at
 import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.state.DsImage
@@ -29,7 +31,7 @@ suspend fun GameScheduler.strategicLoop(m: GameMachine, hooks: StrategicHooks): 
     val ds = m.ds
     val state = GameState(ds)
     while (true) {
-        val event = waitInput(m)
+        val event = m.at(DebugPoint.Map) { waitInput(m) }
         val quit = if (event == MapEvent.Key) key(m, hooks) else click(m, hooks, state, event)
         var fallen = false
         if (!state.anyProvinceOwned()) {

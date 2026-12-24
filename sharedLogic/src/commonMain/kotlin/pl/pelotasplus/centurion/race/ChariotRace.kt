@@ -1,5 +1,7 @@
 package pl.pelotasplus.centurion.race
 
+import pl.pelotasplus.centurion.debug.DebugPoint
+import pl.pelotasplus.centurion.debug.at
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.input.SoftwareCursor
 import pl.pelotasplus.centurion.machine.GameMachine
@@ -83,15 +85,15 @@ private suspend fun GameScheduler.raceFrame(m: GameMachine, sim: RaceSim, assets
     val frame = sim.stepFrame()
     if (frame.medicsSeq == null) {
         RaceRenderer.drawTrackFrame(m.gfx, assets, track, frame)
+        m.at(DebugPoint.Race) { waitFrame(m) }
     } else {
         // Everyone is out: this is the last frame, so the pointer stays free from here on.
         m.relativePointer = false
         RaceRenderer.drawTrackBack(m.gfx, assets, frame)
         runMedics(m, sim, assets, frame.medicsSeq)
         RaceRenderer.presentTrack(m.gfx, track)
+        waitFrame(m) // from the mark of the medics' last frame
     }
-    // After the medics this runs from their last frame's mark.
-    waitFrame(m)
     RaceRenderer.drawPanel(m.gfx, assets, drawAll = false)
     sim.updatePanelStackWord()
 }

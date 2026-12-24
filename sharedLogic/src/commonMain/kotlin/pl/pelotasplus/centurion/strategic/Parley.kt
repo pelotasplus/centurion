@@ -1,5 +1,7 @@
 package pl.pelotasplus.centurion.strategic
 
+import pl.pelotasplus.centurion.debug.DebugPoint
+import pl.pelotasplus.centurion.debug.at
 import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.nextTick
@@ -65,7 +67,7 @@ class Parley(val m: GameMachine, val p: Int, val legion: Int, val hooks: Strateg
             waiting = NegoWait.Menu
             var i: Int
             do {
-                i = runMenu(m, d, 0)
+                i = m.at(DebugPoint.Talk(p, legion, state)) { runMenu(m, d, 0) }
             } while (i == MENU_ESC)
             waiting = null
             val code = menu.codes[i]

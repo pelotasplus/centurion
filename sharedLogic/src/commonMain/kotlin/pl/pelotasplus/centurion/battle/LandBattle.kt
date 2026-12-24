@@ -1,5 +1,7 @@
 package pl.pelotasplus.centurion.battle
 
+import pl.pelotasplus.centurion.debug.DebugPoint
+import pl.pelotasplus.centurion.debug.at
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.machine.nextTick
@@ -100,7 +102,7 @@ suspend fun GameScheduler.landBattle(m: GameMachine, province: Int, legion: Int,
             drawField(m.gfx, assets)
             drawMen(m.gfx, assets)
             m.gfx.presentBack()
-            waitSinceMark0(m, BATTLE_STEP_TICKS)
+            m.at(DebugPoint.Battle(legion)) { waitSinceMark0(m, BATTLE_STEP_TICKS) }
             checkAndRunCommandBar(m, sim, assets)
             sim.finishTickIdleAndAggressive()
         }

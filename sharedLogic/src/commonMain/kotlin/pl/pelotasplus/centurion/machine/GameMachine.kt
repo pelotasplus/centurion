@@ -2,6 +2,7 @@ package pl.pelotasplus.centurion.machine
 
 import pl.pelotasplus.centurion.audio.MusicSink
 import pl.pelotasplus.centurion.boot.BootAssets
+import pl.pelotasplus.centurion.debug.DebugPoint
 import pl.pelotasplus.centurion.input.ActionInjector
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
@@ -103,6 +104,10 @@ class GameMachine(
 
     /** True once a debug edit ran or a debug-tagged save was loaded; cleared by New Game. */
     var debugModified: Boolean = false
+
+    /** Where the script waits, if the debug menu may change the game there; else null. */
+    var debugPoint: DebugPoint? = null
+        internal set
 
     /** Active `readLine`'s `maxChars`: 20 copy protection, 48 save description, 0 when inactive. */
     var lineMaxChars: Int = 0

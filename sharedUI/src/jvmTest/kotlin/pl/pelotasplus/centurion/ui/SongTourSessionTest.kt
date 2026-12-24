@@ -2,8 +2,10 @@ package pl.pelotasplus.centurion.ui
 
 import pl.pelotasplus.centurion.audio.MusicPlayer
 import pl.pelotasplus.centurion.data.LoadResult
+import pl.pelotasplus.centurion.debug.DebugPoint
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
+import pl.pelotasplus.centurion.render.toArgb
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -12,10 +14,15 @@ import kotlin.test.assertTrue
 /** The whole game in a [GameSession], as the app runs it, with and without music files. */
 class SongTourSessionTest {
 
-    private class Point(val name: String, val ticks: Long, val rng: Pair<Int, Int>, val ds: ByteArray)
+    private class Point(
+        val name: String, val ticks: Long, val rng: Pair<Int, Int>, val ds: ByteArray, val screen: IntArray, val debug: DebugPoint?,
+    )
 
-    /** Boot, map, Italia, a chariot race to the player's wreck, and a show into its bout; a [Point] after each step. */
-    private fun tour(ready: LoadResult.Ready, music: MusicPlayer): List<Point> {
+    /**
+     * Boot, map, Italia, a chariot race to the player's wreck, and a show into its bout; a [Point] after each step, then
+     * [stop], which gets the time of the last frame.
+     */
+    private fun tour(ready: LoadResult.Ready, music: MusicPlayer, stop: (GameSession, Long) -> Unit = { _, _ -> }): List<Point> {
         val s = mapSession(ready, music)
         val m = s.machine
         val points = mutableListOf<Point>()
@@ -37,7 +44,11 @@ class SongTourSessionTest {
             ticks(20)
             assertEquals(it == 1, m.soundOn)
         }
-        fun point(name: String) { points += Point(name, m.ticks, m.rng.state(), m.ds.bytes.copyOf()) }
+        fun point(name: String) {
+            val screen = m.display.screen.toArgb(m.display.dac.toPalette())
+            points += Point(name, m.ticks, m.rng.state(), m.ds.bytes.copyOf(), screen, m.debugPoint)
+            stop(s, now)
+        }
 
         s.onFrame(now)
         point("start")
@@ -57,6 +68,8 @@ class SongTourSessionTest {
         ticks(100)
         ctrlS()
         point("race")
+        // A pause lets go of the whip, so the player does it in every tour.
+        for (down in listOf(false, true)) s.post(GameAction.Direction(8, down))
         until("the wreck", 7 * 600) { !s.relativePointer }
         s.post(GameAction.Direction(8, false))
         s.setPaused(GameSession.Pause.FocusLost, true)
@@ -80,6 +93,8 @@ class SongTourSessionTest {
         assertTrue(m.live, "the bout")
         ticks(300)
         point("bout")
+        ticks(100)
+        point("later in the bout")
         return points
     }
 
@@ -98,11 +113,34 @@ class SongTourSessionTest {
         assertEquals(silent.size, silent.map { it.ticks }.toSet().size)
         assertTrue(silent.map { it.rng }.toSet().size > 4, "${silent.map { it.rng }}")
 
-        assertEquals(silent.map { it.name }, playing.map { it.name })
-        for ((a, b) in silent zip playing) {
+        assertSameGame(silent, playing)
+    }
+
+    @Test
+    fun openingTheDebugMenuDoesNotChangeTheGame() {
+        val ready = readyOrSkip() ?: return
+        val plain = tour(ready, MusicPlayer.silent())
+        val opened = tour(ready, MusicPlayer.silent()) { s, now ->
+            val ticks = s.machine.ticks
+            s.setPaused(GameSession.Pause.DebugOpen, true)
+            for (later in listOf(0, 500, 1000)) s.onFrame(now + later)
+            s.setPaused(GameSession.Pause.DebugOpen, false)
+            s.onFrame(now) // the first frame after a pause only sets the time
+            assertEquals(ticks, s.machine.ticks)
+        }
+        assertSameGame(plain, opened)
+        val debug = plain.filter { it.debug != null }.associate { it.name to it.debug }
+        assertEquals(mapOf("race" to DebugPoint.Race, "bout" to DebugPoint.Bout, "later in the bout" to DebugPoint.Bout), debug)
+    }
+
+    private fun assertSameGame(expected: List<Point>, actual: List<Point>) {
+        assertEquals(expected.map { it.name }, actual.map { it.name })
+        for ((a, b) in expected zip actual) {
             assertEquals(a.ticks, b.ticks, "ticks, ${a.name}")
             assertEquals(a.rng, b.rng, "random numbers, ${a.name}")
             assertContentEquals(a.ds, b.ds, "DS, ${a.name}")
+            assertContentEquals(a.screen, b.screen, "screen, ${a.name}")
+            assertEquals(a.debug, b.debug, "debug point, ${a.name}")
         }
     }
 }

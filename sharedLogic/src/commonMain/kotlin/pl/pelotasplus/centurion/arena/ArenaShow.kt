@@ -1,5 +1,7 @@
 package pl.pelotasplus.centurion.arena
 
+import pl.pelotasplus.centurion.debug.DebugPoint
+import pl.pelotasplus.centurion.debug.at
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.input.SoftwareCursor
@@ -129,7 +131,7 @@ private suspend fun GameScheduler.fight(m: GameMachine, sim: ArenaSim, assets: S
         sim.endPass()
         drawHpBars(m)
         ArenaRenderer.drawCrowd(gfx)
-        waitPass(m) { taps.tick(m.ds.u8(HELD)) }
+        m.at(DebugPoint.Bout) { waitPass(m) { taps.tick(m.ds.u8(HELD)) } }
         val goesOn = sim.cool()
         ArenaRenderer.drawCrowd(gfx)
     } while (goesOn)

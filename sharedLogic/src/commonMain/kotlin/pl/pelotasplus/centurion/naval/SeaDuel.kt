@@ -1,5 +1,7 @@
 package pl.pelotasplus.centurion.naval
 
+import pl.pelotasplus.centurion.debug.DebugPoint
+import pl.pelotasplus.centurion.debug.at
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.input.MouseDriver
 import pl.pelotasplus.centurion.input.SoftwareCursor
@@ -118,7 +120,7 @@ suspend fun GameScheduler.seaDuel(m: GameMachine, player: Int, ai: Int): Int {
             when (val decision = sim.classifyPassEnd(pass.keyResult, pass.edge, bits)) {
                 is PassDecision.Continue -> {
                     edge = decision.edge
-                    nextTick()
+                    m.at(DebugPoint.Sea(player)) { nextTick() }
                 }
                 is PassDecision.Board -> {
                     edge = decision.edge
