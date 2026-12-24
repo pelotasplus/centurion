@@ -108,7 +108,7 @@ internal val BATTLE_HELPERS: List<Helper> = listOf(
             }
         },
         // After Retreat they still count as retreating, see Q-LAND-08.
-        note = "Then give them an order.",
+        note = "Runaways you bring back need an order.",
     ) {
         for (i in runaways().filter(::onItsCells)) {
             ds.setUnitState(i, STATE_ORDERS)
