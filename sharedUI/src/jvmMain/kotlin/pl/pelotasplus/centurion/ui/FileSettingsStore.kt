@@ -1,5 +1,8 @@
 package pl.pelotasplus.centurion.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -23,7 +26,7 @@ class FileSettingsStore internal constructor(
 
     override var current = Settings()
         private set
-    override var problem: String? = null
+    override var problem by mutableStateOf<String?>(null)
         private set
 
     init {

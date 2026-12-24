@@ -3,6 +3,9 @@ package pl.pelotasplus.centurion.ui
 import androidx.compose.ui.input.key.Key
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.ScanCodes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 enum class ShellAction { Help, Settings, Debug, Pause, FullScreen }
 
@@ -135,21 +138,33 @@ object HostKeys {
 internal expect fun platformKey(key: Key): Key
 
 /** Passes the first press of a held key; drops OS auto-repeat. */
-class KeyRepeatFilter {
+class KeyRepeatFilter(private val clock: TimeSource = TimeSource.Monotonic) {
     private val down = HashSet<Key>()
-    private val taken = HashSet<Key>()
+
+    /** With the time of the last press or repeat. */
+    private val taken = HashMap<Key, TimeMark>()
 
     fun firstPress(key: Key, pressed: Boolean): Boolean {
         // A new chord: the window's change may have swallowed the release of the last one.
         if (pressed && (key == Key.MetaLeft || key == Key.MetaRight)) clear()
-        if (pressed) return down.add(key)
+        if (pressed) {
+            taken[key]?.let {
+                if (it.elapsedNow() < 1.seconds) {
+                    taken[key] = clock.markNow()
+                } else { // no repeat for so long: the release was lost, and this is a new press
+                    taken.remove(key)
+                    down.remove(key)
+                }
+            }
+            return down.add(key)
+        }
         down.remove(key)
         taken.remove(key)
         return false
     }
 
     /** [key] was pressed in a chord of the shell's: its repeats are no key of the game's, also when the rest is let go first. */
-    fun take(key: Key) { taken += key }
+    fun take(key: Key) { taken[key] = clock.markNow() }
 
     fun isTaken(key: Key): Boolean = key in taken
 

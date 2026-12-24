@@ -1,6 +1,9 @@
 package pl.pelotasplus.centurion.ui
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
@@ -29,6 +32,7 @@ import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.GameMachine
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -517,7 +521,7 @@ class ShellWiringTest {
     fun settingsSayWhenTheyCannotBeSaved() {
         val settings = object : SettingsStore {
             override var current = Settings()
-            override var problem: String? = null
+            override var problem by mutableStateOf<String?>(null)
             override fun update(change: (Settings) -> Settings) {
                 current = change(current)
                 problem = "Settings cannot be saved in /x"
@@ -906,6 +910,21 @@ class ShellWiringTest {
         }
     }
 
+    /** About covers them: they would open out of sight, and stay when it closes. */
+    @Test
+    fun aboutLeavesHelpAndDebugClosed() = host(640, 360, about = about) {
+        openSettings()
+        tap(ABOUT)
+        for (key in listOf(Key.F1, Key.F12)) {
+            key(key)
+            assertEquals(setOf(GameSession.Pause.SettingsOpen), s.pauses)
+        }
+        assertEquals(0, s.machine.keyboard.pending())
+        key(Key.Escape)
+        key(Key.F1)
+        assertTrue(state.helpOpen, "after About as before")
+    }
+
     /** The new buttons come after the volume: it keeps its place on a phone. */
     @Test
     fun theNewButtonsLeaveTheVolumeInView() {
@@ -919,15 +938,18 @@ class ShellWiringTest {
 
     @Test
     fun settingsSayThatFullScreenIsNotKept() {
-        val settings = object : SettingsStore {
-            override val current = Settings()
-            override var problem: String? = null
-            override fun update(change: (Settings) -> Settings) {}
-        }
-        host(640, 360, settings = settings) {
-            settings.problem = "Settings cannot be saved in /x" // by the window's own change
-            openSettings()
-            assertTrue("Settings cannot be saved in /x" in texts())
+        val notAFolder = File.createTempFile("centurion-settings-test", null)
+        try {
+            val settings = FileSettingsStore(File(notAFolder, "settings.txt"), say = {})
+            host(640, 360, settings = settings) {
+                openSettings()
+                assertFalse("Settings cannot be saved in $notAFolder" in texts())
+                settings.update { it.copy(fullScreen = true) } // by the window, while the panel is open
+                frames()
+                assertTrue("Settings cannot be saved in $notAFolder" in texts(), "${texts()}")
+            }
+        } finally {
+            notAFolder.delete()
         }
     }
 

@@ -71,6 +71,7 @@ internal class FullScreen(
         val first = keys.firstPress(e.key, pressed)
         val input = HostKeys.map(e.key, 0, pressed, ctrl = e.isCtrlPressed, meta = e.isMetaPressed)
         if (input != HostInput.Shell(ShellAction.FullScreen)) return false
+        keys.take(e.key)
         if (first) toggle()
         return true
     }

@@ -61,7 +61,7 @@ sealed interface ParsedSettings {
 interface SettingsStore {
     val current: Settings
 
-    /** Why changes are lost after this run, in one line for the player; null if they are kept. */
+    /** Why changes are lost after this run, in one line for the player; null if they are kept. Compose state where it changes: the open screen shows it. */
     val problem: String?
     val writable: Boolean get() = problem == null
 

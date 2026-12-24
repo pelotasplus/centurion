@@ -49,8 +49,7 @@ class ShellState(
     var touchControls by mutableStateOf(settings.current.touchControls)
         private set
     /** [SettingsStore.problem] */
-    var settingsProblem by mutableStateOf(settings.problem)
-        private set
+    val settingsProblem: String? get() = settings.problem
     var importStatus by mutableStateOf<String?>(null)
         private set
 
@@ -77,7 +76,6 @@ class ShellState(
     fun toggleSettings() {
         settingsOpen = !settingsOpen
         aboutOpen = false
-        settingsProblem = settings.problem // the window writes there too
     }
 
     fun openAbout() { aboutOpen = settingsOpen }
@@ -91,14 +89,14 @@ class ShellState(
 
     fun toggleTouchControls() {
         touchControls = !touchControls
-        remember { it.copy(touchControls = touchControls) }
+        settings.update { it.copy(touchControls = touchControls) }
     }
 
     /** Only on the game's thread, as [MusicPlayer] asks. */
     fun changeMusicVolume(volume: Int) {
         music.volume = volume
         musicVolume = music.volume
-        remember { it.copy(volume = musicVolume) }
+        settings.update { it.copy(volume = musicVolume) }
     }
 
     /** Only on the game's thread, as [MusicPlayer] asks; [scope] must run there too. */
@@ -119,11 +117,6 @@ class ShellState(
                 musicWork = failed
             }
         }
-    }
-
-    private fun remember(change: (Settings) -> Settings) {
-        settings.update(change)
-        settingsProblem = settings.problem
     }
 
     fun hasShippedSaves(): Boolean = shippedSavesPresent

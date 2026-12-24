@@ -236,6 +236,8 @@ internal fun Shell(
                     if (onToggleFullScreen == null) return false // the browser's own F11
                     shellKeys.take(e.key)
                 }
+                // Out of sight behind About.
+                if (state.aboutOpen && (r.action == ShellAction.Help || r.action == ShellAction.Debug)) return true
                 if (firstPress) when (r.action) {
                     ShellAction.Help -> state.toggleHelp()
                     ShellAction.Settings -> state.toggleSettings()

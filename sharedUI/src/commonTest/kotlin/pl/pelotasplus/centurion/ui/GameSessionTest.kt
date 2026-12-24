@@ -14,6 +14,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 
 class GameSessionTest {
     private fun session() = TestSessions.session(TestSessions::keypadDs)
@@ -193,6 +195,27 @@ class GameSessionTest {
         assertTrue(f.firstPress(Key.F1, true))
         f.clear()
         assertTrue(f.firstPress(Key.F2, true))
+    }
+
+    /** Held, a taken key repeats; if its release was lost, the next press comes later and counts. */
+    @Test
+    fun aTakenKeyIsForgottenAfterASecondWithoutARepeat() {
+        val clock = TestTimeSource()
+        val f = KeyRepeatFilter(clock)
+        assertTrue(f.firstPress(Key.F, true))
+        f.take(Key.F)
+        repeat(5) {
+            clock += 900.milliseconds
+            assertFalse(f.firstPress(Key.F, true))
+            assertTrue(f.isTaken(Key.F))
+        }
+        clock += 1000.milliseconds
+        assertTrue(f.firstPress(Key.F, true))
+        assertFalse(f.isTaken(Key.F))
+
+        // Other keys have no such limit.
+        clock += 5000.milliseconds
+        assertFalse(f.firstPress(Key.F, true))
     }
 
     @Test
