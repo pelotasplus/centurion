@@ -770,39 +770,19 @@ class ShellWiringTest {
     }
 
     @Test
-    fun settingsOffersFullScreenOnlyWhereThereIsAWindow() {
-        for ((w, h) in sizes) for (y in listOf(-23.5f, 0f, 23.5f)) host(w, h, window = true) {
-            openSettings()
-            press(1, buttons().getValue(FULL_SCREEN) + Offset(0f, y)); lift(1)
-            assertEquals(1, toggled, "${w}x$h: 48 dp high, a tap at $y")
-            assertTrue(state.settingsOpen)
-        }
-        host(640, 360) {
-            openSettings()
-            assertFalse(FULL_SCREEN in buttons())
-            key(Key.F2)
-            key(Key.F1)
-            assertFalse(texts().any { "F11" in it }, "no key for it either")
-        }
-    }
-
-    @Test
-    fun theFullScreenButtonWorksByKeyboard() = host(640, 360, touchControls = false, window = true) {
-        openSettings()
-        tabTo { nodes().singleOrNull { text(it) == FULL_SCREEN } }
-        key(Key.Spacebar)
-        assertEquals(1, toggled)
-        key(Key.F2)
-        assertFalse(state.settingsOpen)
-    }
-
-    @Test
     fun helpNamesTheShellKeys() = host(960, 720, touchControls = false, window = true) {
         key(Key.F1)
         val texts = texts()
         for (name in listOf("F1", "F2", "F11", "Ctrl+Cmd+F", "F12", "Pause")) {
             assertTrue(texts.any { it.split(", ").contains(name) }, "$name: $texts")
         }
+    }
+
+    @Test
+    fun withoutAWindowHelpNamesNoFullScreenKey() = host(640, 360) {
+        key(Key.F1)
+        assertTrue(texts().any { "F12" in it }, "${texts()}")
+        assertFalse(texts().any { "F11" in it }, "${texts()}")
     }
 
     /** In the game, over each panel and in the text field; held, it counts once, and nothing of it reaches the game. */
@@ -928,14 +908,14 @@ class ShellWiringTest {
         assertTrue(state.helpOpen, "after About as before")
     }
 
-    /** The new buttons come after the volume: it keeps its place on a phone. */
+    /** About comes after the volume: it keeps its place on a phone. */
     @Test
-    fun theNewButtonsLeaveTheVolumeInView() {
+    fun theVolumeIsInViewOnAPhone() {
         for (context in listOf(InputContext.ChariotRace, InputContext.Arena)) host(640, 360, music = music(), window = true, about = about) {
             live = true
             openSettings(context)
             assertEquals(slider()!!.size.height.toFloat(), slider()!!.boundsInRoot.height, "$context")
-            for (name in listOf(FULL_SCREEN, ABOUT)) assertTrue(scrollTo { nodes().singleOrNull { text(it) == name } }, "$context: $name")
+            assertTrue(scrollTo { nodes().singleOrNull { text(it) == ABOUT } }, "$context")
         }
     }
 
@@ -957,7 +937,6 @@ class ShellWiringTest {
     }
 
     private companion object {
-        const val FULL_SCREEN = "Full screen"
         const val ABOUT = "About"
         val about = AboutInfo("1.2.3", listOf("A library" to "Its licence."))
         const val NO_MUSIC = "No music on this platform yet."

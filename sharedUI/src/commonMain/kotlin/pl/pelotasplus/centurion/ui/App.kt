@@ -259,7 +259,7 @@ internal fun Shell(
         if (state.settingsOpen && !state.aboutOpen) {
             SettingsPanel(
                 state, ::makeMusic, offerDebug = debugInSettings(context), soundOn = soundOn,
-                onToggleFullScreen = onToggleFullScreen, onAbout = state::openAbout.takeIf { about != null },
+                onAbout = state::openAbout.takeIf { about != null },
             )
         }
     }
