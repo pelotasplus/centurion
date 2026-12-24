@@ -59,7 +59,7 @@ internal val MAP_HELPERS: List<Helper> = listOf(
         value = { "$prestige" },
         why = { if (prestige >= MOST_PRESTIGE) "$MOST_PRESTIGE is the most." else null },
         note = {
-            if (foreign().isEmpty()) "You hold every province: once your prestige passes $MOST_PRESTIGE you win the game." else null
+            if (foreign().isEmpty()) "You hold every province: the next End Turn can win the game." else null
         },
     ) { prestige = minOf(prestige + 10, MOST_PRESTIGE) },
     rome(

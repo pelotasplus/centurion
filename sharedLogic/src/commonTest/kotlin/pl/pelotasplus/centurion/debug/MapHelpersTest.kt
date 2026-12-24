@@ -132,7 +132,7 @@ class MapHelpersTest {
     fun theLastProvinceIsAnnouncedUnderPrestige() = world {
         assertNull(note("prestige"))
         for (p in 0 until 27) s.setProvinceStatus(p, 1)
-        assertEquals("You hold every province: once your prestige passes 255 you win the game.", note("prestige"))
+        assertEquals("You hold every province: the next End Turn can win the game.", note("prestige"))
     }
 
     @Test

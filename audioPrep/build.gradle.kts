@@ -28,6 +28,7 @@ val centurionDataDir = providers.environmentVariable("CENTURION_DATA_DIR").orEls
 val centurionReDir = providers.environmentVariable("CENTURION_RE_DIR").orElse("")
 
 tasks.withType<Test>().configureEach {
+    systemProperty("apple.awt.UIElement", "true") // no Dock icon: a Quit there ends the run, and Gradle calls it a success
     inputs.property("centurionDataDir", centurionDataDir)
     centurionDataDir.get().takeIf { it.isNotBlank() }?.let {
         inputs.files(it).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("centurionData")

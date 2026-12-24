@@ -95,6 +95,7 @@ tasks.withType<JavaExec>().configureEach { workingDir = rootProject.projectDir }
 val centurionDataDir = providers.environmentVariable("CENTURION_DATA_DIR").orElse("")
 
 tasks.withType<Test>().configureEach {
+    systemProperty("apple.awt.UIElement", "true") // no Dock icon: a Quit there ends the run, and Gradle calls it a success
     inputs.property("centurionDataDir", centurionDataDir)
     // OptionsTest looks at who uses :audioPrep.
     for (module in listOf("sharedLogic", "sharedUI")) {

@@ -26,10 +26,8 @@ class Helper(
 
 /** Changes the game of [machine], only at a [DebugPoint]. Every change marks the game and is logged. */
 class DebugMenu(private val machine: GameMachine) {
-    /** A changed word at the even address [at]: a byte alone may be equal by chance when the game has written the word. */
-    private class Changed(val at: Int, val old: Int, val new: Int)
-
-    private class Edit(val what: String, val value: (DsImage) -> String, val words: List<Changed>)
+    /** [before]: the game as it was. It stands still until [closed]. */
+    private class Edit(val what: String, val value: (DsImage) -> String, val before: ByteArray)
 
     private val ds get() = machine.ds
     private val lines = mutableListOf<String>()
@@ -47,11 +45,11 @@ class DebugMenu(private val machine: GameMachine) {
             return lines.toList()
         }
 
-    /** On the map, while the words the last edit changed are as it left them. */
+    /** On the map, until the panel closes: from then on the game may have built on the edit. */
     val canUndo: Boolean
         get() {
             forgetOldGame()
-            return machine.debugPoint == DebugPoint.Map && last?.words?.all { ds.u16(it.at) == it.new } == true
+            return machine.debugPoint == DebugPoint.Map && last != null
         }
 
     /** Those of the current point. */
@@ -73,27 +71,27 @@ class DebugMenu(private val machine: GameMachine) {
     internal fun edit(what: String, value: (DsImage) -> String, change: (DsImage) -> Unit) {
         forgetOldGame()
         val point = machine.debugPoint ?: return
-        val before = DsImage(ds.bytes.copyOf())
+        val before = ds.bytes.copyOf()
         val old = value(ds)
         change(ds)
-        val words = (0 until DsImage.SIZE step 2).filter { before.u16(it) != ds.u16(it) }.map { Changed(it, before.u16(it), ds.u16(it)) }
-        if (words.isEmpty()) return
+        if (before.contentEquals(ds.bytes)) return
         changed("$what: $old → ${value(ds)}")
-        last = if (point == DebugPoint.Map) Edit(what, value, words) else null
+        last = if (point == DebugPoint.Map) Edit(what, value, before) else null
     }
 
     fun undo() {
         if (!canUndo) return
         val edit = last ?: return
         val old = edit.value(ds)
-        for (w in edit.words) ds.w16(w.at, w.old)
+        edit.before.copyInto(ds.bytes)
         changed("Undo ${edit.what}: $old → ${edit.value(ds)}")
         last = null
     }
 
-    /** To be called when the panel closes, however it does: draws the map again if it has changed. */
+    /** To be called when the panel closes, however it does: draws the map again if it has changed. The undo is gone. */
     fun closed() {
         forgetOldGame()
+        last = null
         if (!redrawDue || machine.debugPoint != DebugPoint.Map) return
         redrawDue = false
         machine.postFirst(GameAction.Char('M'.code))

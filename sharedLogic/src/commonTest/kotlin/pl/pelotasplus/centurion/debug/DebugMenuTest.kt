@@ -126,37 +126,17 @@ class DebugMenuTest {
         assertEquals("M", keys())
     }
 
+    /** The game goes on then: a legion may stand in a province made Roman, and would be stuck there. */
     @Test
-    fun undoIsGoneOnceTheGameChangedThem() = with(Game()) {
+    fun undoIsGoneOnceThePanelCloses() = with(Game()) {
         give()
-        GameState(m.ds).treasury = 200
+        menu.closed()
         assertFalse(menu.canUndo)
         menu.undo()
-        assertEquals(200, money)
-        assertEquals(1, menu.log.size)
-    }
-
-    /** Money +100 changes the low byte of 120 only, and 476 has that same low byte as 220. */
-    @Test
-    fun undoComparesWholeWords() = with(Game()) {
+        assertEquals(220, money)
+        assertEquals(1, menu.log.size, "the log stays")
         give()
-        GameState(m.ds).treasury = 476
-        assertFalse(menu.canUndo)
-        menu.undo()
-        assertEquals(476, money)
-        GameState(m.ds).treasury = 220
-        assertTrue(menu.canUndo)
-    }
-
-    /** A byte at an odd address belongs to the word that starts before it. */
-    @Test
-    fun undoComparesTheWordOfAnOddByte() = with(Game()) {
-        menu.edit("Test", { "" }) { it.w8(0x5971, it.u8(0x5971) + 1) }
-        assertTrue(menu.canUndo)
-        m.ds.w8(0x5972, m.ds.u8(0x5972) + 1)
-        assertTrue(menu.canUndo, "the next word")
-        m.ds.w8(0x5970, m.ds.u8(0x5970) + 1)
-        assertFalse(menu.canUndo)
+        assertTrue(menu.canUndo, "the next edit has its own")
     }
 
     @Test
