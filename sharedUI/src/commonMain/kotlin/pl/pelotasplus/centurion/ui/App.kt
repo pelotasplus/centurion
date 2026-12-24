@@ -87,7 +87,7 @@ fun CenturionApp(
     newOptions: () -> BootOptions = { options },
     onClose: (() -> Unit)? = null,
     saves: SaveStorage? = null,
-    music: MusicPlayer = remember { MusicPlayer.silent() },
+    music: MusicPlayer = remember(load) { platformMusic(load) },
     settings: SettingsStore = remember { MemorySettingsStore() },
     onToggleFullScreen: (() -> Unit)? = null,
     touchControls: Boolean = platformTouchControls(),
