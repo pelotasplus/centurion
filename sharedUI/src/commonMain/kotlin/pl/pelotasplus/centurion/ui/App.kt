@@ -76,7 +76,7 @@ fun App() {
  * [canvasPointerIcon]: shown over the canvas (desktop passes a blank one). [settings]: read at the start, kept up to date.
  * Q-EXIT-01: Restart boots a new [GameSession] with [newOptions]; [onClose] null hides Close.
  * [music] belongs to the app from here on, for all its games: it is closed when the app leaves the composition.
- * [onToggleFullScreen]: null where there is no window; then nothing offers it. [about]: null hides its button.
+ * [onToggleFullScreen]: null where there is no window; then nothing offers it.
  */
 @Composable
 fun CenturionApp(
