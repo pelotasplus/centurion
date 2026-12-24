@@ -325,8 +325,10 @@ class DebugPointTest {
     @Test
     fun theCommandBarHasNone() {
         val w = battle() ?: return
+        w.type(" ") // ends the fanfare
+        w.tick(3)
         w.type(" ")
-        w.until("the command bar", 492) { w.m.cursor.visible }
+        w.until("the command bar", 60) { w.m.cursor.visible }
         w.assertNone("the command bar")
         w.tick(50)
         w.type("s")

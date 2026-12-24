@@ -257,9 +257,11 @@ class BattleEndToEndTest {
         ml.pickBalancedFrontalAssault()
         repeat(15) { ml.tick() }
 
-        // Space during the fanfare (Q-AUDIO-06) opens the command bar after it; trigger Retreat ('r'), dismiss "Run Away!\nRun Away!".
+        // Space ends the fanfare (Q-AUDIO-06), the next one opens the command bar; trigger Retreat ('r'), dismiss "Run Away!\nRun Away!".
         ml.char(' ')
-        ml.tickUntil(492, "open command bar for retreat") { ml.cursor.visible }
+        repeat(3) { ml.tick() }
+        ml.char(' ')
+        ml.tickUntil(60, "open command bar for retreat") { ml.cursor.visible }
         ml.char('r')
         ml.tickUntil(60, "retreat confirmation box") { !ml.cursor.visible }
         ml.assertBox("Run Away!\nRun Away!")
@@ -329,9 +331,11 @@ class BattleEndToEndTest {
         m.pickBalancedFrontalAssault()
         repeat(15) { m.tick() }
 
-        // Space during the fanfare (Q-AUDIO-06): the bar opens after it, on the first battle step.
+        // Space ends the fanfare (Q-AUDIO-06), the next one opens the command bar.
         m.char(' ')
-        m.tickUntil(492, "open command bar") { m.cursor.visible }
+        repeat(3) { m.tick() }
+        m.char(' ')
+        m.tickUntil(60, "open command bar") { m.cursor.visible }
 
         // Press 's' to view all Roman orders, then click to dismiss back to command bar.
         val barPixels = m.display.screen.pixels.copyOf()
@@ -443,9 +447,11 @@ class BattleEndToEndTest {
         m.tickUntil(600, "the fanfare (no-mouse)") { m.ds.battleUnitCount() > 1 && !m.cursor.visible }
         repeat(15) { m.tick() }
 
-        // Space during the fanfare (Q-AUDIO-06) opens the command bar after it; pointer starts at (159, 99).
+        // Space ends the fanfare (Q-AUDIO-06), the next one opens the command bar; pointer starts at (159, 99).
         m.char(' ')
-        m.tickUntil(492, "open command bar (no-mouse)") { m.cursor.visible }
+        repeat(3) { m.tick() }
+        m.char(' ')
+        m.tickUntil(60, "open command bar (no-mouse)") { m.cursor.visible }
         assertEquals(159 to 99, m.pointer(), "battle pointer starts at (159, 99)")
 
         // Steer pointer with arrow keys onto an editable Roman cohort cell.

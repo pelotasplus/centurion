@@ -99,6 +99,9 @@ class BattleInputTest {
         /** [eachTick]: before each tick until the bar is open. */
         fun toBar(eachTick: () -> Unit = {}) {
             var n = 0
+            // What was pressed only ended the fanfare (Q-AUDIO-06).
+            ticks(3)
+            s.post(GameAction.Char(' '.code))
             barDepth = m.ds.u8(SoftwareCursor.DEPTH)
             while (!m.cursor.visible) {
                 assertEquals(barDepth, m.ds.u8(SoftwareCursor.DEPTH), "a box opened with the bar")
@@ -114,6 +117,8 @@ class BattleInputTest {
             eachTick()
             ticks(1)
         }
+
+        fun assertNoBar() = repeat(60) { ticks(1); assertFalse(m.cursor.visible, "no bar") }
 
         fun assertRetreatBox(label: String) {
             ticks(3)
@@ -177,10 +182,11 @@ class BattleInputTest {
     }
 
     @Test
-    fun Q_INPUT_06_aTapInTheFanfareOpensTheBar() {
+    fun Q_AUDIO_06_aTapOnlyEndsTheFanfare() {
         for (mouse in listOf(true, false)) battle {
             pointer(mouse, PointerEventType.Press)
             pointer(mouse, PointerEventType.Release)
+            assertNoBar()
             toBar()
             assertBarWaits("mouse $mouse")
             pointer(mouse, PointerEventType.Press)

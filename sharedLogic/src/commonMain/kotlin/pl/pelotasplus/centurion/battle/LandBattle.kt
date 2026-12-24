@@ -90,7 +90,8 @@ suspend fun GameScheduler.landBattle(m: GameMachine, province: Int, legion: Int,
         if (m.soundOn) {
             m.timer.mark(2)
             m.playSong(m.ds.u8(BATTLE_SONGS))
-            while (m.timer.elapsed(2) < FANFARE_TICKS) nextTick()
+            // Q-AUDIO-06, not in DOS: a click or a key ends the wait, and is used up by that.
+            while (m.timer.elapsed(2) < FANFARE_TICKS && !pressed(m)) nextTick()
         }
         m.playSong(m.ds.u8(BATTLE_SONGS + 1))
 
@@ -122,4 +123,10 @@ suspend fun GameScheduler.landBattle(m: GameMachine, province: Int, legion: Int,
     } finally {
         m.context = prevContext
     }
+}
+
+/** A click or a key since the last call. */
+private fun pressed(m: GameMachine): Boolean {
+    val clicks = m.mouse.pressCount(0) + m.mouse.pressCount(1)
+    return clicks != 0 || m.keyboard.read() != 0
 }

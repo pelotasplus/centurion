@@ -292,12 +292,12 @@ This file is the source of truth for tests and debug behaviour.
 - Subsystem: map input / land battle's command bar (`ov2:D0F2..D197`)
 - Proof: `ov2:D0F2` opens the bar on a press count of either button, or on Space, Enter, `+` (`2Bh`) or `10h` in the type-ahead, and clears only the type-ahead. `ov2:D198` polls the buttons and `359B` takes a button that is down as a click, also one pressed long before
 - Observed: a button held from the fanfare on works in the bar on the tick it opens: over "Retreat" the retreat box comes at once. The fanfare is long (`Q-AUDIO-06`), so such a press is easily made
-- Test vector: Alpes, button down over Retreat from tick 100 of the fanfare on → the bar opens on the same tick as in DOS and waits 60 ticks; let go → it waits; a new press → the retreat box. A tap in the fanfare → the bar opens on the same tick as in DOS
+- Test vector: Alpes, button down over Retreat from tick 100 of the fanfare on (which ends it), Space → the bar opens and waits 60 ticks; let go → it waits; a new press → the retreat box
 - Differs from DOS: (1) A mouse button, finger or key that is down as the bar opens does nothing in it until it is let go and pressed again. This goes for every opening in the battle: a press held on a cohort opens the bar, but no longer takes the cohort in the same go. (2) With `--no-mouse` an arrow held as the bar opens no longer moves the pointer there, and a held Space, the button there, no longer clicks: both must be pressed again. (3) Input that comes in the same tick as the one that opens the bar, but after it, is dropped
 - Decision: fixed
 - Rationale: a press made before the bar could be seen must not order a retreat
 - Owner discussion: 2026-12-23, approved
-- Tests: `LandBattleFlowTest.Q_INPUT_06_aButtonHeldSinceTheFanfareDoesNothingInTheBar`, `LandBattleFlowTest.Q_AUDIO_06_inputDuringTheFanfareCountsAfterIt`, `BattleInputTest.Q_INPUT_06_whatIsHeldSinceTheFanfareDoesNothingInTheBar`, `BattleInputTest.Q_INPUT_06_aSecondFingerHeldSinceTheFanfareDoesNothingInTheBar`, `BattleInputTest.Q_INPUT_06_aPauseDoesNotPressWhatIsHeldAgain`, `BattleInputTest.Q_INPUT_06_aTapInTheFanfareOpensTheBar`, `BattleInputTest.Q_INPUT_06_withoutAMouseHeldKeysDoNothingInTheBar`
+- Tests: `LandBattleFlowTest.Q_INPUT_06_aButtonHeldSinceTheFanfareDoesNothingInTheBar`, `BattleInputTest.Q_INPUT_06_whatIsHeldSinceTheFanfareDoesNothingInTheBar`, `BattleInputTest.Q_INPUT_06_aSecondFingerHeldSinceTheFanfareDoesNothingInTheBar`, `BattleInputTest.Q_INPUT_06_aPauseDoesNotPressWhatIsHeldAgain`, `BattleInputTest.Q_INPUT_06_withoutAMouseHeldKeysDoNothingInTheBar`
 - Status: decided
 
 ### Q-EXIT-01 Quit to DOS / loss / victory end the program
@@ -1197,11 +1197,12 @@ Note, an enemy fleet of mixed kinds: once a flagship has sunk or the enemy has f
 - Subsystem: audio / start (`ov1:B255`), land battle (`ov2:E052..E077`)
 - Proof: the AdLib detection sets `DS:3EEA` = `12` (`ov1:B0FB`), before the question. `ov1:B255` calls `5E86`: driver loaded → `3EE9` = `FF` (`5EA2`), `3EEC` = `FFFF` (`5EA7`). After the tactic menu `ov2:E052` compares `3EE9` with `FF`: if equal, it plays the first battle song and waits until timer 2 reaches `1B0` = 432 ticks (`E067..E071`), then plays the second; else the second at once. The wait reads no input and does not look at `3EE9` again
 - Observed: `captures/slice67/after-init.bin` has `FF 12 00 FF FF` at `3EE9`. Each land battle starts 432 ticks (5.9 s) after the tactic menu, and no key skips that. Ctrl+S (`0428`) flips `3EE9`; after it there is no wait, but during the wait it only mutes. Presses during the wait are kept: `E048..E04F` clears the press counts before it, and nothing clears them or the type-ahead after it, so a click, Space or Enter opens the command bar at the end of the first battle step (`D0F2`). What is still held then does nothing in the bar (`Q-INPUT-06`)
-- Test vector: after `bootInit`: `3EE9` = `FF`, `3EEA` = `12`, `3EEC` = `FFFF`. Armenia: `play(11)`, 432 ticks, `play(12)`; Alpes: 9 and 10. Sound off: 12 or 10 at once. Click on tick 100 of the wait → command bar 12 ticks after `play(12)` (Alpes: 10)
-- Decision: faithful
-- Rationale: original behaviour. The values are the same with and without music files, so music never changes the game; without them the wait is silent
-- Owner discussion: 2026-12-23, Recommend value adopted
-- Tests: `InitTest.Q_AUDIO_06_soundIsOnAfterTheQuestion`, `InitTest.ctrlSTurnsItOff`, `BattleEndToEndTest.Q_AUDIO_06_theFanfareComesFirst`, `BattleEndToEndTest.Q_AUDIO_06_noFanfareWithSoundOff`, `LandBattleFlowTest.fanfareWaits432TicksWhenSoundEnabled`, `LandBattleFlowTest.Q_AUDIO_06_inputDuringTheFanfareCountsAfterIt`, `LandBattleFlowTest.Q_AUDIO_06_theTacticMenuClickDoesNotCount`, `LandBattleFlowTest.Q_AUDIO_06_ctrlSDuringTheFanfareKeepsTheWait`, `FullDataTest.bootInitMatchesSlice67`, `BootStateTest.dsAndRngAtHandoff`, `SongTourTest.battleAndBack`, `SongTourTest.barbarianBattleAndBack`, `SongTourSessionTest.musicFilesDoNotChangeTheGame`
+- Test vector: after `bootInit`: `3EE9` = `FF`, `3EEA` = `12`, `3EEC` = `FFFF`. Armenia: `play(11)`, 432 ticks, `play(12)`; Alpes: 9 and 10. Sound off: 12 or 10 at once. Click or key on tick 100 of the wait → `play(12)` (Alpes: 10) at once and no command bar
+- Differs from DOS: a click or a key ends the wait and is used up by that; the next one opens the command bar. Without one the wait is as in DOS
+- Decision: fixed
+- Rationale: the player should not have to wait 6 seconds before each battle. The values are the same with and without music files, so music never changes the game; without them the wait is silent
+- Owner discussion: 2026-12-23, Recommend value (faithful) adopted; 2026-12-24, the owner found the wait annoying, so it can be skipped
+- Tests: `InitTest.Q_AUDIO_06_soundIsOnAfterTheQuestion`, `InitTest.ctrlSTurnsItOff`, `BattleEndToEndTest.Q_AUDIO_06_theFanfareComesFirst`, `BattleEndToEndTest.Q_AUDIO_06_noFanfareWithSoundOff`, `LandBattleFlowTest.fanfareWaits432TicksWhenSoundEnabled`, `LandBattleFlowTest.Q_AUDIO_06_aPressEndsTheFanfare`, `LandBattleFlowTest.Q_AUDIO_06_onlyAPressEndsTheFanfare`, `BattleInputTest.Q_AUDIO_06_aTapOnlyEndsTheFanfare`, `LandBattleFlowTest.Q_AUDIO_06_theTacticMenuClickDoesNotCount`, `LandBattleFlowTest.Q_AUDIO_06_ctrlSDuringTheFanfareKeepsTheWait`, `FullDataTest.bootInitMatchesSlice67`, `BootStateTest.dsAndRngAtHandoff`, `SongTourTest.battleAndBack`, `SongTourTest.barbarianBattleAndBack`, `SongTourSessionTest.musicFilesDoNotChangeTheGame`
 - Status: decided
 
 ### Q-AUDIO-07 A new song cuts the old one

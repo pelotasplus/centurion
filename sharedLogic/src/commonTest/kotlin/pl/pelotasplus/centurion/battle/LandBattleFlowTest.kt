@@ -35,6 +35,7 @@ import pl.pelotasplus.centurion.strategic.strcpy
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -514,27 +515,34 @@ class LandBattleFlowTest {
         return null
     }
 
-    /**
-     * `ov2:E048..E04F` clears the press counts before the fanfare and nothing clears them or the type-ahead after it,
-     * so `D0F2` finds what was pressed meanwhile at the end of the first battle step.
-     */
+    /** Not in DOS, where the wait reads no input. The press is used up: no command bar. */
     @Test
-    fun Q_AUDIO_06_inputDuringTheFanfareCountsAfterIt() {
+    fun Q_AUDIO_06_aPressEndsTheFanfare() {
         fun click(button: Int) = listOf<GameAction>(GameAction.PointerButton(button, true), GameAction.PointerButton(button, false))
-        for (input in listOf(click(1), click(2), listOf(GameAction.Char(' '.code)), listOf(GameAction.Confirm))) {
+        for (input in listOf(click(1), click(2), listOf(GameAction.Char(' '.code)), listOf(GameAction.Confirm), listOf(GameAction.Char('r'.code)))) {
             val (m, music) = startFanfare()
             val from = m.ticks
             repeat(100) { m.tick() }
-            input.forEach { m.post(it); m.tick() }
-            assertEquals(12, ticksToCommandBar(m, music), "$input")
-            assertEquals(432L + 12, m.ticks - from, "$input does not shorten the wait")
-        }
-        for (input in listOf(null, GameAction.Char('r'.code))) {
-            val (m, music) = startFanfare()
-            repeat(100) { m.tick() }
-            input?.let(m::post)
+            input.forEach(m::post)
+            repeat(3) { m.tick() }
+            assertEquals(listOf("stop", "play:9", "play:10"), music.events, "$input")
+            assertTrue(m.ticks - from <= 103)
             assertNull(ticksToCommandBar(m, music), "$input: no bar")
         }
+        val (m, music) = startFanfare()
+        assertNull(ticksToCommandBar(m, music), "no press, no bar")
+    }
+
+    /** The moves of the mouse, and what is still held from the menu, are no press. */
+    @Test
+    fun Q_AUDIO_06_onlyAPressEndsTheFanfare() {
+        val (m, music) = startFanfare()
+        repeat(100) { m.tick() }
+        m.post(GameAction.PointerMove(200, 50))
+        repeat(331) { m.tick() }
+        assertEquals(listOf("stop", "play:9"), music.events)
+        m.tick()
+        assertEquals(listOf("stop", "play:9", "play:10"), music.events)
     }
 
     /** Over Retreat, a button held since the fanfare opened its box at once. */
@@ -544,8 +552,10 @@ class LandBattleFlowTest {
             val (m, music) = startFanfare()
             repeat(100) { m.tick() }
             m.post(GameAction.PointerMove(266, 10))
-            m.post(GameAction.PointerButton(button, true))
-            assertEquals(12, ticksToCommandBar(m, music), "button $button: the bar opens on the same tick")
+            m.post(GameAction.PointerButton(button, true)) // ends the fanfare
+            repeat(3) { m.tick() }
+            postChar(m, ' ')
+            assertNotNull(ticksToCommandBar(m, music), "button $button: Space opens the bar")
             val depth = m.ds.u8(SoftwareCursor.DEPTH)
             fun assertWaits(label: String) = repeat(60) {
                 assertTrue(m.cursor.visible, "button $button, $label: the bar is open")
