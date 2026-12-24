@@ -433,7 +433,10 @@ class EventHelpersPlayTest {
                 else -> "they go on talking"
             }
             assertEquals(then, hint[i].substringAfter(": "), "province $p, band ${mood.band}, weaker ${mood.weaker}, state ${point.state}, answer $i")
-            if (then == "the talk ends, the alliance stays") seen += s.nextState(p, s.negoMenu(p, point.state).codes[i], mood.band, mood.weaker)
+            if (then == "the talk ends, the alliance stays") {
+                assertEquals(ALLIED, s.provinceStatus(p), "province $p, state ${point.state}, answer $i")
+                seen += s.nextState(p, s.negoMenu(p, point.state).codes[i], mood.band, mood.weaker)
+            }
         }
         return seen
     }
@@ -463,6 +466,7 @@ class EventHelpersPlayTest {
     private companion object {
         const val LEGION = 0
         const val AEGYPTUS = 2
+        const val ALLIED = 2
         val ENDINGS = setOf(17, 18, 19, 21, 22)
         val PROVINCES = listOf(11, 5, 8, 14)
     }

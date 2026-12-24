@@ -1,7 +1,10 @@
 package pl.pelotasplus.centurion.ui
 
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -226,17 +229,21 @@ class DebugPanelTest {
     private fun ShellWiringTest.Host.enabled(start: String) = SemanticsProperties.Disabled !in button(start).config
 
     /** Drags the panel with a finger until all of the button is in view. */
-    private fun ShellWiringTest.Host.scrollTo(start: String, nth: Int? = null) {
-        for (step in listOf(-60f, 60f)) repeat(60) {
-            val node = button(start, nth)
-            if (node.boundsInRoot.height >= node.size.height - 0.5f) return
-            val at = Offset(w - 100f, h / 2f)
+    private fun ShellWiringTest.Host.scrollTo(start: String, nth: Int? = null) = scrollTo { button(start, nth) }
+
+    private fun ShellWiringTest.Host.scrollTo(node: () -> SemanticsNode) {
+        repeat(120) {
+            if (wholeInView(node())) return
+            val step = if (node().positionInRoot.y > h / 2) -60f else 60f
+            val at = Offset(w - 100f, h * 0.6f)
             press(5, at)
             for (i in 1..4) move(5, at + Offset(0f, step * i / 4))
             lift(5)
         }
-        error("$start is out of reach")
+        error("out of reach: ${text(node())}")
     }
+
+    private fun ShellWiringTest.Host.wholeInView(node: SemanticsNode) = node.boundsInRoot.height >= node.size.height - 0.5f
 
     private fun ShellWiringTest.Host.tapHelper(start: String) = tap(text(button(start)))
 
@@ -348,7 +355,7 @@ class DebugPanelTest {
         for (province in listOf(11, 2)) realTalk(province) {
             val before = buttons().keys
             tap("Debug")
-            assertEquals(before, buttons().keys, "no button of its own")
+            assertEquals(before + INSPECTOR, buttons().keys, "no button of its own")
             val hint = texts().single { it.startsWith("What will they say?\n") }.lines().drop(1)
             assertTrue(hint.size in 2..3 && hint.all { ": " in it }, "$hint")
         }
@@ -602,6 +609,281 @@ class DebugPanelTest {
         }
     }
 
+    private fun ShellWiringTest.Host.openInspector() {
+        tap("Debug")
+        tapScrolled(INSPECTOR)
+        assertTrue(WARNING in texts(), "${texts()}")
+    }
+
+    /** A key as the desktop sends it: pressed, typed, let go. */
+    private fun ShellWiringTest.Host.type(text: String) {
+        for (c in text) {
+            val key = Key(java.awt.event.KeyEvent.getExtendedKeyCodeForChar(c.code))
+            keyEvent(key, down = true, c.code)
+            typed(c)
+            keyEvent(key, down = false, c.code)
+        }
+    }
+
+    @OptIn(InternalComposeUiApi::class)
+    private fun ShellWiringTest.Host.typed(c: Char) {
+        val awt = java.awt.event.KeyEvent(java.awt.Canvas(), java.awt.event.KeyEvent.KEY_TYPED, 0, 0, java.awt.event.KeyEvent.VK_UNDEFINED, c)
+        scene.sendKeyEvent(KeyEvent(Key.Unknown, KeyEventType.Unknown, c.code, nativeEvent = awt))
+        frames()
+    }
+
+    private fun ShellWiringTest.Host.field() = nodes().single { SemanticsProperties.EditableText in it.config }
+
+    private fun ShellWiringTest.Host.fieldText() = field().config[SemanticsProperties.EditableText].text
+
+    private fun ShellWiringTest.Host.tapNode(node: () -> SemanticsNode) {
+        scrollTo(node)
+        press(7, node().boundsInRoot.center)
+        lift(7)
+    }
+
+    private fun name(at: Int) = at.toString(16).uppercase().padStart(4, '0')
+
+    private fun ShellWiringTest.Host.address(n: SemanticsNode) = n.config.getOrNull(SemanticsProperties.ContentDescription)?.single()
+
+    /** The bytes that show, by address. */
+    private fun ShellWiringTest.Host.bytes(): Map<String, String> =
+        nodes().filter { SemanticsProperties.Selected in it.config }.associate { address(it)!! to text(it) }
+
+    private fun ShellWiringTest.Host.chosenByte() =
+        address(nodes().single { it.config.getOrNull(SemanticsProperties.Selected) == true })
+
+    private fun ShellWiringTest.Host.enter(text: String, button: String) {
+        tapNode { field() }
+        type(text)
+        tapScrolled(button)
+    }
+
+    @Test
+    fun theInspectorAlwaysWarnsAndLeadsBack() {
+        for ((w, h) in listOf(960 to 720, 640 to 360, 360 to 640)) for (touch in listOf(true, false)) mapHost(w = w, h = h, touch = touch) {
+            fun check(where: String) {
+                for (node in listOf(nodes().single { text(it) == WARNING }, button(BACK))) assertTrue(wholeInView(node), "${w}x$h $touch $where")
+            }
+            tap("Debug")
+            assertFalse(WARNING in texts())
+            tapScrolled(INSPECTOR)
+            check("at the top")
+            scrollTo("Set seed")
+            check("at the end")
+            tap("Help")
+            check("below the help")
+            tap("Help")
+            tapHelper(BACK)
+            assertFalse(WARNING in texts())
+            button(MONEY)
+            tapScrolled(INSPECTOR)
+            tap("Debug")
+            assertFalse(WARNING in texts() || s.paused)
+            tap("Debug")
+            button(MONEY)
+        }
+    }
+
+    @Test
+    fun aFingerCanUseTheInspector() = mapHost {
+        openInspector()
+        val shell = setOf("Help", "Debug", "Settings", RIGHT_CLICK, MENU)
+        assertEquals((0 until 16).map { name(PROVINCES + it) }, bytes().keys.toList())
+        for (cell in nodes().filter { SemanticsProperties.Selected in it.config }) assertTrue(cell.size.height >= 48 && cell.size.width >= 48)
+        val own = nodes().filter { SemanticsProperties.Role in it.config && SemanticsProperties.Selected !in it.config }.map { text(it).lines().first() } - shell
+        assertTrue(own.containsAll(listOf(BACK, "Undo", "Previous", "Next", "Go to", "Set 526C", "Set seed", "Provinces", "Gladiators")), "$own")
+        for (label in own) {
+            scrollTo(label)
+            assertTrue(button(label).size.let { it.height >= 48 && it.width >= 48 }, label)
+        }
+        assertFalse(m.debugModified, "looking changes nothing")
+
+        tapScrolled("Legions")
+        assertEquals(name(LEGIONS), chosenByte())
+        tapNode { nodes().single { address(it) == name(LEGIONS + 6) } }
+        assertEquals(name(LEGIONS + 6), chosenByte())
+        enter("1f", "Set 191E")
+        assertEquals(0x1F, m.ds.u8(LEGIONS + 6))
+        assertEquals("1F", bytes()["191E"])
+        assertEquals("", fieldText())
+        assertTrue("Byte 191E: 00 → 1F" in texts() && GAME_CHANGED in texts(), "${texts()}")
+        tapScrolled("Undo")
+        assertEquals(0, m.ds.u8(LEGIONS + 6))
+        assertFalse(enabled("Undo"))
+
+        tapScrolled("Next")
+        assertEquals(name(LEGIONS + 16), chosenByte())
+        tapScrolled("Previous")
+        assertEquals(name(LEGIONS), bytes().keys.first())
+        enter("fffe", "Go to")
+        assertEquals("FFFE", chosenByte())
+        assertEquals("FFFF", bytes().keys.last())
+        tapScrolled("Next")
+        assertEquals("FFFF", bytes().keys.last())
+        enter("0", "Go to")
+        tapScrolled("Previous")
+        assertEquals("0000", chosenByte())
+
+        enter("12 abcd", "Set seed")
+        assertEquals(0x12 to 0xABCD, m.rng.state())
+        assertEquals("Set seed\nnow 0012 ABCD", text(button("Set seed")))
+        assertEquals(DebugPoint.Map, m.debugPoint)
+    }
+
+    @Test
+    fun badHexSaysWhy() = mapHost {
+        openInspector()
+        val before = m.ds.bytes.copyOf()
+        for ((typed, button, why) in listOf(
+            Triple("xyz", "Set 526C", "A byte is 00 to FF."), Triple("12345", "Go to", "An address is 0000 to FFFF."),
+            Triple("12", "Set seed", "A seed is two words, like 1234 ABCD."), Triple("0", "Set 526C", "It is 00 already."),
+        )) {
+            while (fieldText().isNotEmpty()) { tapNode { field() }; key(Key.MoveEnd); key(Key.Backspace) }
+            enter(typed, button)
+            assertTrue(wholeInView(nodes().single { text(it) == why }), "$typed: ${texts()}")
+            assertEquals(typed, fieldText(), "it stays, to be put right")
+        }
+        assertTrue(before.contentEquals(m.ds.bytes))
+        assertFalse(m.debugModified)
+    }
+
+    @Test
+    fun theInspectorOnlyLooksWithoutAPoint() = host(
+        TestSessions.session(TestSessions::keypadDs, MusicPlayer.silent()).also { it.machine.context = InputContext.StrategicMap },
+    ) {
+        assertEquals(null, m.debugPoint)
+        openInspector()
+        assertEquals(16, bytes().size)
+        enter("1", "Set 526C")
+        assertTrue("Not now: only on the map and in events." in texts(), "${texts()}")
+        assertEquals(0, m.ds.u8(PROVINCES))
+        assertFalse(m.debugModified)
+    }
+
+    @Test
+    fun typedKeysStayInTheField() = mapHost(touch = false) {
+        key(Key.F12)
+        tabTo { button(INSPECTOR) }
+        key(Key.Enter)
+        tabTo { field() }
+        type("eqmswf d1")
+        assertEquals("eqmswf d1", fieldText())
+        for (key in listOf(Key.DirectionUp, Key.DirectionDown, Key.Escape)) key(key)
+        tabTo { field() }
+        key(Key.MoveEnd)
+        repeat(9) { key(Key.Backspace) }
+        assertEquals("", fieldText())
+        type("2a")
+        key(Key.Enter)
+        assertEquals(0x2A, m.ds.u8(PROVINCES))
+        key(Key.Enter)
+        assertEquals("Byte 526C: 00 → 2A", texts().single { "→" in it })
+        assertFalse(texts().any { it.startsWith("A byte is") }, "Enter in an empty field does nothing")
+        assertTrue(state.debugOpen && !state.helpOpen && !state.settingsOpen)
+        assertTrue(m.inputIdle)
+        assertEquals(0, mapKey)
+    }
+
+    /** Down in the field, its repeats would count on the map. */
+    @Test
+    fun aKeyHeldInTheFieldIsSilentUntilLetGo() = mapHost(touch = false) {
+        fun x(down: Boolean) = keyEvent(Key.X, down, 'x'.code)
+        openInspector()
+        tapNode { field() }
+        x(true)
+        typed('x')
+        assertEquals("x", fieldText())
+        key(Key.F12)
+        assertFalse(s.paused)
+        repeat(3) { x(true); typed('x') }
+        assertEquals(0, mapKey)
+        x(false)
+        x(true)
+        assertEquals('x'.code, mapKey, "pressed anew")
+    }
+
+    /** The buttons between the pages leave with the focus on them. */
+    @Test
+    fun theKeysWorkOnBetweenThePages() = mapHost(touch = false) {
+        key(Key.F12)
+        for (way in listOf(INSPECTOR, BACK, INSPECTOR)) {
+            tabTo { button(way) }
+            key(Key.Enter)
+            for (open in listOf(true, false)) { key(Key.F1); assertEquals(open, state.helpOpen, way) }
+        }
+        tabTo { field() }
+        type("1")
+        key(Key.F12)
+        assertFalse(state.debugOpen)
+        key(Key.F12)
+        assertTrue(state.debugOpen)
+    }
+
+    @Test
+    fun lookingWithTheInspectorChangesNothing() = realMap {
+        openInspector()
+        val before = m.ds.bytes.copyOf()
+        val tick = m.ticks
+        for (place in listOf("Provinces", "Legions", "Fleets", "Armies", "Gladiators", "Next", "Previous")) tapScrolled(place)
+        enter("c8", "Go to")
+        assertEquals("00C8", chosenByte())
+        tapHelper(BACK)
+        tapScrolled(INSPECTOR)
+        assertEquals("00C8", chosenByte(), "still there")
+        assertTrue(before.contentEquals(m.ds.bytes))
+        assertEquals(tick, m.ticks)
+        tap("Debug")
+        assertFalse(m.debugModified)
+        assertTrue(m.inputIdle)
+        assertEquals(0, mapKey)
+    }
+
+    @Test
+    fun theInspectorKnowsTheEvent() = realRace {
+        openInSettings()
+        tapScrolled(INSPECTOR)
+        tapScrolled("Race")
+        assertEquals("C2BE", chosenByte())
+        tapNode { nodes().single { address(it) == "C2C7" } }
+        enter("60", "Set C2C7")
+        assertEquals(0x60, m.ds.u8(0xC2C7))
+        assertFalse("Undo" in buttons().keys)
+        goesOn { key(Key.F12) }
+    }
+
+    /** Names without an end are 64 KB long. */
+    @Test
+    fun brokenMemoryStillShows() = mapHost(setup = { forces() }) {
+        openInspector()
+        for (byte in listOf(0x41, 0xFF, 0x0A)) {
+            m.ds.bytes.fill(byte.toByte())
+            tapHelper(BACK)
+            button(MONEY)
+            tapScrolled(INSPECTOR)
+            enter("1", "Set 526C")
+            tapNode { field() }
+        }
+    }
+
+    /** For the eye: `task9-inspector-<size>.png`. */
+    @Test
+    fun inspectorPictures() {
+        val dir = System.getenv("CENTURION_EVIDENCE_DIR")?.takeIf { it.isNotBlank() }?.let(::File) ?: return
+        for ((w, h) in listOf(960 to 720, 640 to 360)) realMap(w = w, h = h) {
+            openInspector()
+            enter("2a", "Set 526C")
+            tapNode { field() }
+            type("zz")
+            tapScrolled("Set 526C")
+            frames(40)
+            File(dir, "task9-inspector-${w}x$h.png").writeBytes(picture())
+            scrollTo("Set seed")
+            frames(40)
+            File(dir, "task9-inspector-end-${w}x$h.png").writeBytes(picture())
+        }
+    }
+
     /** For the eye: `task7b-debug-<what>-<size>.png`, scrolled to the helpers for legions, fleets and gladiators. */
     @Test
     fun debugPictures() {
@@ -707,7 +989,13 @@ class DebugPanelTest {
 
         val CHOOSER = listOf("Previous", "Next")
 
-        /** The helpers, Previous, Next and Undo. */
-        const val MAP_BUTTONS = 22
+        /** The helpers, Previous, Next, Undo and Inspector…. */
+        const val MAP_BUTTONS = 23
+
+        const val INSPECTOR = "Inspector…"
+        const val WARNING = "This can break the game."
+        const val BACK = "Helpers"
+        const val PROVINCES = 0x526C
+        const val LEGIONS = 0x1918
     }
 }

@@ -158,6 +158,7 @@ internal fun Shell(
     val machine = session.machine
     val focused = LocalWindowInfo.current.isWindowFocused
     val debugMenu = remember(session) { DebugMenu(machine) }
+    val inspector = remember(session) { InspectorState() }
     val shellKeys = remember(session) { KeyRepeatFilter() }
     LaunchedEffect(session, focused) {
         session.setPaused(GameSession.Pause.FocusLost, !focused)
@@ -165,7 +166,10 @@ internal fun Shell(
     }
     LaunchedEffect(session, state.helpOpen, state.debugOpen, state.settingsOpen) {
         // However it was closed, and before the game runs on.
-        if (!state.debugOpen) debugMenu.closed()
+        if (!state.debugOpen) {
+            debugMenu.closed()
+            inspector.show(false)
+        }
         session.syncOverlays(state)
     }
     LaunchedEffect(session) { while (true) withFrameNanos { session.onFrame(it / 1_000_000) } }
@@ -206,6 +210,12 @@ internal fun Shell(
     // Its button leaves with the focus on it: the keys come back here.
     fun makeMusic() {
         state.makeMusic()
+        focus.requestFocus()
+    }
+
+    // Its button leaves with the focus on it too.
+    fun inspect(open: Boolean) {
+        inspector.show(open)
         focus.requestFocus()
     }
 
@@ -278,13 +288,18 @@ internal fun Shell(
             onToggleHelp = state::toggleHelp,
             onToggleDebug = state::toggleDebug,
             onToggleSettings = state::toggleSettings,
+            pinned = { if (state.debugOpen && inspector.open) InspectorHeader(inspector.problem, onBack = { inspect(false) }) },
             panels = {
                 if (GameSession.Pause.UserPaused in session.pauses) Panel("Paused", "Press Pause to continue.")
                 // Above the help and the debug panel: by touch, only its button opens and closes Debug.
                 if (debugInSettings(context)) settingsPanel()
                 if (state.helpOpen) KeyboardHelpOverlay(context, helpBindings(context, window = onToggleFullScreen != null))
                 if (state.debugOpen) {
-                    DebugPanel(debugMenu, machine, frame, onFocusLost = focus::requestFocus)
+                    if (inspector.open) {
+                        InspectorPanel(debugMenu, machine, inspector, frame, onFocusLost = focus::requestFocus)
+                    } else {
+                        DebugPanel(debugMenu, machine, frame, onInspect = { inspect(true) }, onFocusLost = focus::requestFocus)
+                    }
                 }
                 if (!debugInSettings(context)) settingsPanel()
             },
@@ -307,6 +322,7 @@ internal fun BoxScope.ShellChrome(
     onToggleHelp: () -> Unit,
     onToggleDebug: () -> Unit,
     onToggleSettings: () -> Unit,
+    pinned: @Composable () -> Unit = {},
     panels: @Composable () -> Unit = {},
     textEntry: @Composable () -> Unit = {},
 ) {
@@ -326,13 +342,7 @@ internal fun BoxScope.ShellChrome(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(
-                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                panels()
-            }
+            PanelColumn(Modifier.weight(1f, fill = false), pinned, panels)
             shellBar()
         }
     } else {
@@ -376,16 +386,25 @@ internal fun BoxScope.ShellChrome(
                             TouchControls(context, touchControls, post, onTypeAnswer = onTypeAnswer, touchPress, actionStarted)
                         }
                     }
-                    Column(
-                        Modifier.align(Alignment.BottomEnd).padding(horizontal = 8.dp).verticalScroll(rememberScrollState()),
-                        horizontalAlignment = Alignment.End,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        panels()
-                    }
+                    PanelColumn(Modifier.align(Alignment.BottomEnd).padding(horizontal = 8.dp), pinned, panels)
                 }
                 if (withShell != null) ShellColumn(shellButtons, withShell) else Box(Modifier.padding(8.dp)) { shellBar() }
             }
+        }
+    }
+}
+
+/** The [panels] scroll below what is [pinned]. */
+@Composable
+private fun PanelColumn(modifier: Modifier, pinned: @Composable () -> Unit, panels: @Composable () -> Unit) {
+    Column(modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        pinned()
+        Column(
+            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            panels()
         }
     }
 }

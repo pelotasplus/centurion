@@ -41,6 +41,9 @@ internal const val NO_DEBUG_POINT =
 internal const val GAME_CHANGED = "This game was changed with the debug menu"
 private const val LOG_LINES = 20
 
+/** Longer texts come from broken memory: a name there may have no end, and 64 KB of it take seconds to lay out. */
+private const val LONGEST = 400
+
 private const val COLUMNS = 2
 
 private class HelperCell(val helper: Helper, val index: Int, val value: String, val why: String?, val note: String?)
@@ -55,9 +58,9 @@ private class DebugValues(menu: DebugMenu, machine: GameMachine) {
         val pick = helpers.first().pick
         val index = menu.chosen(pick)
         val cells = if (index == null) emptyList() else helpers.map {
-            HelperCell(it, index, it.value(machine.ds, point, index), it.why(machine.ds, point, index), it.note(machine.ds))
+            HelperCell(it, index, it.value(machine.ds, point, index).short(), it.why(machine.ds, point, index), it.note(machine.ds))
         }
-        HelperGroup(title, pick, index?.let { GameState(machine.ds).recordTitle(pick, it) }, cells)
+        HelperGroup(title, pick, index?.let { GameState(machine.ds).recordTitle(pick, it).short() }, cells)
     }
     val canUndo = menu.canUndo
     val log = menu.log.takeLast(LOG_LINES).asReversed()
@@ -65,9 +68,11 @@ private class DebugValues(menu: DebugMenu, machine: GameMachine) {
     val changed = machine.debugModified
 }
 
+internal fun String.short(): String = if (length > LONGEST) take(LONGEST) + "…" else this
+
 /** [frame]: the game's tick. [onFocusLost]: the button just used is greyed, which drops the focus on it. */
 @Composable
-internal fun DebugPanel(menu: DebugMenu, machine: GameMachine, frame: Long, onFocusLost: () -> Unit) {
+internal fun DebugPanel(menu: DebugMenu, machine: GameMachine, frame: Long, onInspect: () -> Unit, onFocusLost: () -> Unit) {
     // While paused [frame] stands still: only the use of a button changes a value.
     var uses by remember(menu) { mutableStateOf(0) }
     val values = remember(menu, frame, uses) { DebugValues(menu, machine) }
@@ -80,6 +85,7 @@ internal fun DebugPanel(menu: DebugMenu, machine: GameMachine, frame: Long, onFo
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Debug", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                DebugButton("Inspector…", onClick = onInspect)
                 if (values.point == DebugPoint.Map) DebugButton("Undo", enabled = values.canUndo) { use(menu::undo, menu::canUndo) }
             }
             if (values.point == null) Text(NO_DEBUG_POINT)
@@ -106,7 +112,7 @@ internal fun DebugPanel(menu: DebugMenu, machine: GameMachine, frame: Long, onFo
                     for (cell in row) cell.note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
             }
-            for (line in values.log) Text(line, style = MaterialTheme.typography.bodySmall)
+            for (line in values.log) Text(line.short(), style = MaterialTheme.typography.bodySmall)
             Text("tick $frame\ncontext ${values.context}")
             if (values.changed) Text(GAME_CHANGED)
         }
@@ -132,7 +138,7 @@ private fun HelperButton(cell: HelperCell, modifier: Modifier, onClick: () -> Un
 }
 
 @Composable
-private fun DebugButton(
+internal fun DebugButton(
     label: String, modifier: Modifier = Modifier, value: String? = null, enabled: Boolean = true, onClick: () -> Unit,
 ) {
     val text = buildAnnotatedString {

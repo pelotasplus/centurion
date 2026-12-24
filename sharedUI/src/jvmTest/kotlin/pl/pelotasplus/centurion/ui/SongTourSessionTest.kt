@@ -4,6 +4,7 @@ import pl.pelotasplus.centurion.audio.MusicPlayer
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.debug.DebugMenu
 import pl.pelotasplus.centurion.debug.DebugPoint
+import pl.pelotasplus.centurion.debug.Inspector
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.render.toArgb
@@ -136,6 +137,7 @@ class SongTourSessionTest {
                 val point = s.machine.debugPoint
                 assertEquals(point != null, helpers().isNotEmpty())
                 if (point != null) for (h in helpers()) { h.value(s.machine.ds, point, 0); h.why(s.machine.ds, point, 0) }
+                Inspector(this).run { places().forEach { row(it.at) }; seed }
                 assertEquals(emptyList(), log)
                 undo()
                 closed()
