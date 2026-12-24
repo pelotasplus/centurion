@@ -49,7 +49,7 @@ internal fun newGame(m: GameMachine) {
     bytes.copyInto(m.ds.bytes, MESSAGE)
     SaveChunks.scatter(m.ds, bytes)
     m.gamesReplaced++
-    m.debugModified = m.debugOutlives
+    m.debugModified = false
 }
 
 /**

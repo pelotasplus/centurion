@@ -24,10 +24,7 @@ internal val TALK_HELPERS: List<Helper> = listOf(
     ),
 )
 
-/**
- * A line for each answer the menu shows. Popularity, unrest and men stay as they were when the talk
- * began; if the inspector changes them, the hint is wrong.
- */
+/** A line for each answer the menu shows. Popularity, unrest and men stay as they were when the talk began. */
 private fun GameState.answers(talk: DebugPoint.Talk): String {
     val p = talk.province
     val menu = negoMenu(p, talk.state)

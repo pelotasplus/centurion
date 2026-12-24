@@ -25,7 +25,7 @@ class Helper(
 )
 
 /** Changes the game of [machine], only at a [DebugPoint]. Every change marks the game and is logged. */
-class DebugMenu(internal val machine: GameMachine) {
+class DebugMenu(private val machine: GameMachine) {
     /** [before]: the game as it was. It stands still until [closed]. */
     private class Edit(val what: String, val value: (DsImage) -> String, val before: ByteArray)
 

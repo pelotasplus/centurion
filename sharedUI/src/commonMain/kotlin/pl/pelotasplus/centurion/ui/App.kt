@@ -148,14 +148,10 @@ internal fun Shell(
     val machine = session.machine
     val focused = LocalWindowInfo.current.isWindowFocused
     val debugMenu = remember(session) { DebugMenu(machine) }
-    val inspector = remember(session) { InspectorState() }
     val shellKeys = remember(session) { KeyRepeatFilter() }
     LaunchedEffect(session, state.helpOpen, state.debugOpen) {
         // However it was closed, and before the game runs on.
-        if (!state.debugOpen) {
-            debugMenu.closed()
-            inspector.show(false)
-        }
+        if (!state.debugOpen) debugMenu.closed()
         session.syncOverlays(state)
     }
     LaunchedEffect(session) { while (true) withFrameNanos { session.onFrame(it / 1_000_000) } }
@@ -197,12 +193,6 @@ internal fun Shell(
     // Entering a direct-drag context drops any pending map long-press so it cannot fire into LandBattle.
     LaunchedEffect(session, context) {
         if (touchUsesDirectDrag(context)) pointer.touch.clear()
-    }
-
-    // Its button leaves with the focus on it: the keys come back here.
-    fun inspect(open: Boolean) {
-        inspector.show(open)
-        focus.requestFocus()
     }
 
     fun onKey(e: KeyEvent): Boolean {
@@ -259,7 +249,6 @@ internal fun Shell(
             onTypeAnswer = { textFocus.requestFocus() },
             onToggleHelp = state::toggleHelp,
             onToggleDebug = state::toggleDebug,
-            pinned = { if (state.debugOpen && inspector.open) InspectorHeader(inspector.problem, onBack = { inspect(false) }) },
             panels = {
                 if (GameSession.Pause.UserPaused in session.pauses) Panel("Paused", "Press Pause to continue.")
                 if (state.helpOpen) {
@@ -270,13 +259,7 @@ internal fun Shell(
                         dataLocation = state.dataLocationLabel,
                     )
                 }
-                if (state.debugOpen) {
-                    if (inspector.open) {
-                        InspectorPanel(debugMenu, machine, inspector, frame, onFocusLost = focus::requestFocus)
-                    } else {
-                        DebugPanel(debugMenu, machine, frame, onInspect = { inspect(true) }, onFocusLost = focus::requestFocus)
-                    }
-                }
+                if (state.debugOpen) DebugPanel(debugMenu, machine, frame, onFocusLost = focus::requestFocus)
             },
             textEntry = { TextEntryOverlay(session, frame, textFocus, onFocused = { textFocused = it }) },
         )
@@ -295,7 +278,6 @@ internal fun BoxScope.ShellChrome(
     onTypeAnswer: () -> Unit,
     onToggleHelp: () -> Unit,
     onToggleDebug: () -> Unit,
-    pinned: @Composable () -> Unit = {},
     panels: @Composable () -> Unit = {},
     textEntry: @Composable () -> Unit = {},
 ) {
@@ -311,7 +293,7 @@ internal fun BoxScope.ShellChrome(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            PanelColumn(Modifier.weight(1f, fill = false), pinned, panels)
+            PanelColumn(Modifier.weight(1f, fill = false), panels)
             shellBar()
         }
     } else {
@@ -355,7 +337,7 @@ internal fun BoxScope.ShellChrome(
                             TouchControls(context, touchControls, post, onTypeAnswer = onTypeAnswer, touchPress, actionStarted)
                         }
                     }
-                    PanelColumn(Modifier.align(Alignment.BottomEnd).padding(horizontal = 8.dp), pinned, panels)
+                    PanelColumn(Modifier.align(Alignment.BottomEnd).padding(horizontal = 8.dp), panels)
                 }
                 if (withShell != null) ShellColumn(shellButtons, withShell) else Box(Modifier.padding(8.dp)) { shellBar() }
             }
@@ -363,18 +345,14 @@ internal fun BoxScope.ShellChrome(
     }
 }
 
-/** The [panels] scroll below what is [pinned]. */
 @Composable
-private fun PanelColumn(modifier: Modifier, pinned: @Composable () -> Unit, panels: @Composable () -> Unit) {
-    Column(modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        pinned()
-        Column(
-            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            panels()
-        }
+private fun PanelColumn(modifier: Modifier, panels: @Composable () -> Unit) {
+    Column(
+        modifier.verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        panels()
     }
 }
 

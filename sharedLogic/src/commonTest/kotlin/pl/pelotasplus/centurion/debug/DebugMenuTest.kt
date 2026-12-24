@@ -12,6 +12,7 @@ import pl.pelotasplus.centurion.strategic.SaveLoadTest.Companion.saveLoadDs
 import pl.pelotasplus.centurion.strategic.StrategicAssets
 import pl.pelotasplus.centurion.strategic.loadFile
 import pl.pelotasplus.centurion.strategic.newGame
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -180,22 +181,6 @@ class DebugMenuTest {
         assertTrue(m.debugModified)
     }
 
-    /** Load and New Game replace the saved bytes only: another changed byte is still there. */
-    @Test
-    fun aByteThatOutlivesTheGameKeepsTheMark() {
-        val ways = mapOf<String, (GameMachine) -> Unit>(
-            "load" to { m -> m.start { loadFile(m, 0) } },
-            "new game" to { m -> newGame(m) },
-        )
-        for ((way, replace) in ways) for ((at, stays) in listOf(0x634A to false, 0x8EE2 to true)) with(Game()) {
-            Inspector(menu).write(at, 0x55)
-            assertTrue(m.debugModified)
-            replace(m)
-            assertEquals(stays, m.ds.u8(at) == 0x55, "$way $at")
-            assertEquals(stays, m.debugModified, "$way $at")
-        }
-    }
-
     @Test
     fun noPointNoHelper() = with(Game(point = null)) {
         assertEquals(emptyList(), menu.helpers())
@@ -206,12 +191,31 @@ class DebugMenuTest {
 
     @Test
     fun everyPointHasItsHelpers() = with(Game()) {
-        val points = listOf(
-            DebugPoint.Map, DebugPoint.Battle(0), DebugPoint.Sea(0), DebugPoint.Race, DebugPoint.Bout, DebugPoint.Talk(0, 0, 0),
-        )
-        val groups = points.map { m.debugPoint = it; menu.helpers().map(Helper::group).distinct() }
+        val groups = POINTS.map { m.debugPoint = it; menu.helpers().map(Helper::group).distinct() }
         assertEquals(listOf("Land battle", "Sea duel", "Chariot race", "Gladiators", "Talk"), groups.drop(1).map { it.single() })
         assertTrue(groups.first().size > 1)
+    }
+
+    /** The panel reads all this from a game that a damaged save may have broken. */
+    @Test
+    fun theHelpersCanBeReadFromAnyMemory() {
+        val random = Random(9)
+        val fills = listOf<(ByteArray) -> Unit>({ it.fill(0) }, { it.fill(-1) }) + List(40) { { bytes: ByteArray -> random.nextBytes(bytes); Unit } }
+        for (fill in fills) with(Game()) {
+            fill(m.ds.bytes)
+            // Else a random count of units makes the test slow.
+            m.ds.w16(0xC294, 40)
+            for (point in POINTS) {
+                m.debugPoint = point
+                for (h in menu.helpers()) {
+                    val index = menu.chosen(h.pick) ?: continue
+                    GameState(m.ds).recordTitle(h.pick, index)
+                    h.value(m.ds, point, index)
+                    h.why(m.ds, point, index)
+                    h.note(m.ds)
+                }
+            }
+        }
     }
 
     @Test
@@ -255,5 +259,8 @@ class DebugMenuTest {
 
     private companion object {
         val MONEY = MAP_HELPERS.single { it.id == "money" }
+        val POINTS = listOf(
+            DebugPoint.Map, DebugPoint.Battle(0), DebugPoint.Sea(0), DebugPoint.Race, DebugPoint.Bout, DebugPoint.Talk(2, 0, 0),
+        )
     }
 }

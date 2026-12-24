@@ -21,7 +21,7 @@ It is playable end to end, from the title to the victory parade — and in your 
 
 Not in the original:
 
-- **Debug menu**: F12 helps you a little, or lets you look inside; see [below](#debug-menu)
+- **Debug menu**: F12 helps you a little; see [below](#debug-menu)
 - **Restart** after a victory, a defeat or quitting, instead of going back to DOS
 - The copy protection accepts any answer
 
@@ -151,7 +151,7 @@ of the original, and the pictures are compared with [its screenshots](golden/REA
 F12, or "Debug" at the bottom right, opens a menu; the game waits while it is open. It gives money,
 men or ships on the map, helps your side a little in a fight, and shows what each answer in a talk
 leads to. No button wins or ends anything. On the map the last change can be undone until the menu is
-closed. The "Inspector" page changes the raw memory, which can break the game.
+closed.
 
 A changed game is marked, and so are its saves, by a `<slot>.csv.meta` file beside them.
 

@@ -41,7 +41,7 @@ internal const val NO_DEBUG_POINT =
 internal const val GAME_CHANGED = "This game was changed with the debug menu"
 private const val LOG_LINES = 20
 
-/** Longer texts come from broken memory: a name there may have no end, and 64 KB of it take seconds to lay out. */
+/** Longer texts come from a broken save: a name in it may have no end, and 64 KB of it take seconds to lay out. */
 private const val LONGEST = 400
 
 private const val COLUMNS = 2
@@ -68,11 +68,11 @@ private class DebugValues(menu: DebugMenu, machine: GameMachine) {
     val changed = machine.debugModified
 }
 
-internal fun String.short(): String = if (length > LONGEST) take(LONGEST) + "…" else this
+private fun String.short(): String = if (length > LONGEST) take(LONGEST) + "…" else this
 
 /** [frame]: the game's tick. [onFocusLost]: the button just used is greyed, which drops the focus on it. */
 @Composable
-internal fun DebugPanel(menu: DebugMenu, machine: GameMachine, frame: Long, onInspect: () -> Unit, onFocusLost: () -> Unit) {
+internal fun DebugPanel(menu: DebugMenu, machine: GameMachine, frame: Long, onFocusLost: () -> Unit) {
     // While paused [frame] stands still: only the use of a button changes a value.
     var uses by remember(menu) { mutableStateOf(0) }
     val values = remember(menu, frame, uses) { DebugValues(menu, machine) }
@@ -85,7 +85,6 @@ internal fun DebugPanel(menu: DebugMenu, machine: GameMachine, frame: Long, onIn
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Debug", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                DebugButton("Inspector…", onClick = onInspect)
                 if (values.point == DebugPoint.Map) DebugButton("Undo", enabled = values.canUndo) { use(menu::undo, menu::canUndo) }
             }
             if (values.point == null) Text(NO_DEBUG_POINT)
@@ -138,7 +137,7 @@ private fun HelperButton(cell: HelperCell, modifier: Modifier, onClick: () -> Un
 }
 
 @Composable
-internal fun DebugButton(
+private fun DebugButton(
     label: String, modifier: Modifier = Modifier, value: String? = null, enabled: Boolean = true, onClick: () -> Unit,
 ) {
     val text = buildAnnotatedString {
