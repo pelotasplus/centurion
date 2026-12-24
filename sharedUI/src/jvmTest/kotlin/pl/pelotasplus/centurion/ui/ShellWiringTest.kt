@@ -912,12 +912,16 @@ class ShellWiringTest {
 
     /** About covers them: they would open out of sight, and stay when it closes. */
     @Test
-    fun aboutLeavesHelpAndDebugClosed() = host(640, 360, about = about) {
+    fun aboutLeavesHelpAndDebugClosed() = host(960, 720, touchControls = false, about = about) {
         openSettings()
         tap(ABOUT)
         for (key in listOf(Key.F1, Key.F12)) {
             key(key)
             assertEquals(setOf(GameSession.Pause.SettingsOpen), s.pauses)
+        }
+        for (name in listOf("Help", "Debug")) {
+            tap(name)
+            assertEquals(setOf(GameSession.Pause.SettingsOpen), s.pauses, name)
         }
         assertEquals(0, s.machine.keyboard.pending())
         key(Key.Escape)

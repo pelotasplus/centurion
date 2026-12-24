@@ -71,8 +71,9 @@ class ShellState(
     var musicVolume by mutableStateOf(music.volume)
         private set
 
-    fun toggleHelp() { helpOpen = !helpOpen }
-    fun toggleDebug() { debugOpen = !debugOpen }
+    // Not while About is open: they would change out of sight behind it.
+    fun toggleHelp() { if (!aboutOpen) helpOpen = !helpOpen }
+    fun toggleDebug() { if (!aboutOpen) debugOpen = !debugOpen }
     fun toggleSettings() {
         settingsOpen = !settingsOpen
         aboutOpen = false

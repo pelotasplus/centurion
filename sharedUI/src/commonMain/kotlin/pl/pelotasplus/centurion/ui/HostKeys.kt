@@ -149,7 +149,7 @@ class KeyRepeatFilter(private val clock: TimeSource = TimeSource.Monotonic) {
         if (pressed && (key == Key.MetaLeft || key == Key.MetaRight)) clear()
         if (pressed) {
             taken[key]?.let {
-                if (it.elapsedNow() < 1.seconds) {
+                if (it.elapsedNow() < LOST_AFTER) {
                     taken[key] = clock.markNow()
                 } else { // no repeat for so long: the release was lost, and this is a new press
                     taken.remove(key)
@@ -172,5 +172,10 @@ class KeyRepeatFilter(private val clock: TimeSource = TimeSource.Monotonic) {
     fun clear() {
         down.clear()
         taken.clear()
+    }
+
+    private companion object {
+        /** Longer than any system waits before the first repeat. */
+        val LOST_AFTER = 3.seconds
     }
 }

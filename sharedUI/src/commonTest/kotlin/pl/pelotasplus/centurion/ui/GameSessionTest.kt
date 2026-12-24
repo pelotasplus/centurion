@@ -199,17 +199,17 @@ class GameSessionTest {
 
     /** Held, a taken key repeats; if its release was lost, the next press comes later and counts. */
     @Test
-    fun aTakenKeyIsForgottenAfterASecondWithoutARepeat() {
+    fun aTakenKeyIsForgottenWhenNoRepeatComes() {
         val clock = TestTimeSource()
         val f = KeyRepeatFilter(clock)
         assertTrue(f.firstPress(Key.F, true))
         f.take(Key.F)
         repeat(5) {
-            clock += 900.milliseconds
+            clock += 2000.milliseconds // the slowest first repeat a system offers is a little shorter
             assertFalse(f.firstPress(Key.F, true))
             assertTrue(f.isTaken(Key.F))
         }
-        clock += 1000.milliseconds
+        clock += 3000.milliseconds
         assertTrue(f.firstPress(Key.F, true))
         assertFalse(f.isTaken(Key.F))
 
