@@ -175,7 +175,7 @@ class KeyRepeatFilter(private val clock: TimeSource = TimeSource.Monotonic) {
     }
 
     private companion object {
-        /** Longer than any system waits before the first repeat. */
+        /** Longer than the usual slowest wait before the first repeat, about 2 s. */
         val LOST_AFTER = 3.seconds
     }
 }
