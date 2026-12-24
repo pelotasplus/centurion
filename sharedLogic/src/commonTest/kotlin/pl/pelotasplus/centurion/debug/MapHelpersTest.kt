@@ -378,6 +378,17 @@ class MapHelpersTest {
         refuses("ships")
     }
 
+    /** The fleet keeps the number of a lost legion (Q-NAVAL-01), and another legion may get that number later. */
+    @Test
+    fun aLostLegionIsNotAboard() = world {
+        val lost = "It still counts a lost legion as aboard."
+        s.setLegionType(2, 0xFF)
+        assertEquals(lost, why("ships", 1))
+        s.setLegionType(2, 0)
+        s.setLegionFleet(2, 0xFF)
+        assertEquals(lost, why("ships", 1), "a new legion on land")
+    }
+
     /** The shipyard builds up to 999. */
     @Test
     fun aBigFleetStays() = world {

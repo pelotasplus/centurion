@@ -35,7 +35,8 @@ import pl.pelotasplus.centurion.debug.recordTitle
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.state.GameState
 
-internal const val NO_DEBUG_POINT = "Close the open panel and go back to the map to use the helpers."
+internal const val NO_DEBUG_POINT =
+    "The helpers work on the map, in a land battle and in a sea duel, while no menu or message is open."
 internal const val GAME_CHANGED = "This game was changed with the debug menu"
 private const val LOG_LINES = 20
 

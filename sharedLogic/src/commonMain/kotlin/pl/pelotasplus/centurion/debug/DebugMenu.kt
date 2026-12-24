@@ -51,7 +51,12 @@ class DebugMenu(private val machine: GameMachine) {
         }
 
     /** Those of the current point. */
-    fun helpers(): List<Helper> = if (machine.debugPoint == DebugPoint.Map) MAP_HELPERS else emptyList()
+    fun helpers(): List<Helper> = when (machine.debugPoint) {
+        DebugPoint.Map -> MAP_HELPERS
+        is DebugPoint.Battle -> BATTLE_HELPERS
+        is DebugPoint.Sea -> SEA_HELPERS
+        else -> emptyList()
+    }
 
     /** The record chosen for the helpers with [pick]; if it is gone, the next one there is. Null: there is none. */
     fun chosen(pick: Pick): Int? {

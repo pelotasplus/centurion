@@ -494,7 +494,7 @@ This file is the source of truth for tests and debug behaviour.
 ### Q-NAVAL-01 Naval disband flag
 - Subsystem: legion disband `4816` / boarding `382A` / fleet move `2B40`
 - Proof: `4816` sets legion type/loc FF and frees the commander, but leaves fleet `+09` and legion `+11`; `382A` boards only `+09 == FF` (`38AC`); `2C3D..2C49` writes `+0C` of the legion in `+09`
-- Observed: after a legion aboard is lost the fleet cannot take another legion, and fleet moves write the dead legion's loc
+- Observed: after a legion aboard is lost the fleet cannot take another legion, and fleet moves write the dead legion's loc. A new legion in that slot is taken to sea with the fleet though its `+11` is FF; when it lands, `39FF..3A09` writes FF to `DS:1D0B` (0C * FF + 1117), a stray byte in the game's texts
 - Test vector: fleet 0 `+09` = 1, legion 1 disbanded, fleet 0 moves 33 → 32 → legion 1 `+0C` = 32, type still FF; Narbonensis legion → fleet 0 not offered (no offset mark). Proven `slice32/sunk`
 - Decision: faithful
 - Rationale: original gameplay

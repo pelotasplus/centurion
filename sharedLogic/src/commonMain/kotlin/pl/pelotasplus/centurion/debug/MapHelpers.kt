@@ -193,7 +193,7 @@ internal val MAP_HELPERS: List<Helper> = listOf(
         value = { f -> (0 until SHIP_KINDS).joinToString { "${ships(f, it)}" } },
         why = { f ->
             when {
-                fleetLegion(f) != NONE -> "A legion is aboard."
+                fleetLegion(f) != NONE -> if (carries(f, fleetLegion(f))) "A legion is aboard." else "It still counts a lost legion as aboard."
                 (0 until SHIP_KINDS).all { ships(f, it) >= MOST_SHIPS } -> "$MOST_SHIPS of each is the most."
                 else -> null
             }
@@ -282,5 +282,8 @@ private fun GameState.popularityGate(p: Int) = ds.u8(NEGO_POPULARITY + p)
 private fun GameState.infantryCap(k: Int) = ds.u16(INFANTRY_CAP + 2 * legionType(k))
 
 private fun GameState.cavalryCap(k: Int) = ds.u16(CAVALRY_CAP + 2 * legionType(k))
+
+/** False for a lost legion, whose number the fleet keeps (Q-NAVAL-01). */
+private fun GameState.carries(f: Int, k: Int) = legionActive(k) && legionFleet(k) == f
 
 private fun GameState.takenMen() = (0 until MEN).filter { ds.manStatus(it) == TAKEN }

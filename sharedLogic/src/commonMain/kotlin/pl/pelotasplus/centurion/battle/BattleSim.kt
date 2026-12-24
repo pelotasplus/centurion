@@ -266,14 +266,19 @@ class BattleSim(val ds: DsImage, var tick: Int = 0) {
         }
     }
 
+    /** `ov2:C16A..C193`: the most men in one infantry unit of [legion], by its infantry and the difficulty. */
+    internal fun cohortSize(legion: Int): Int {
+        val q = ((ds.u16(GameState.LEGIONS + 20 * legion + 0x06) + 11) and 0xFFFF) / 12
+        val cmin = ds.u16(COHORT_MIN + 2 * ds.u8(LEVELS))
+        return minOf(maxOf(q, cmin), 500)
+    }
+
     /** `ov2:C153`: sizes cohorts by difficulty, zeroes unit/pending buffers, and builds all units. */
     fun buildRoster(legion: Int, unitsAddr: Int = HEAP_UNITS, pendingAddr: Int = HEAP_PENDING) {
         val leg = GameState.LEGIONS + 20 * legion
         val legInf = ds.u16(leg + 0x06)
         val legCav = ds.u16(leg + 0x08)
-        val q = ((legInf + 11) and 0xFFFF) / 12
-        val cmin = ds.u16(COHORT_MIN + 2 * ds.u8(LEVELS))
-        val cohort = minOf(maxOf(q, cmin), 500)
+        val cohort = cohortSize(legion)
 
         val ele = ds.u8(BATTLE_ENEMY + 8)
         val cav = ds.u16(BATTLE_ENEMY + 2)
