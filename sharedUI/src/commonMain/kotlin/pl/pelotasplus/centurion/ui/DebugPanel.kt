@@ -31,6 +31,7 @@ import pl.pelotasplus.centurion.debug.DebugMenu
 import pl.pelotasplus.centurion.debug.DebugPoint
 import pl.pelotasplus.centurion.debug.Helper
 import pl.pelotasplus.centurion.debug.Pick
+import pl.pelotasplus.centurion.debug.recordTitle
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.state.GameState
 
@@ -42,16 +43,20 @@ private const val COLUMNS = 2
 
 private class HelperCell(val helper: Helper, val index: Int, val value: String, val why: String?, val note: String?)
 
+/** [chosen]: the name of the record that the [cells] are about, or null without one. */
+private class HelperGroup(val title: String, val pick: Pick, val chosen: String?, val cells: List<HelperCell>)
+
 /** All that the panel shows of the game: its memory is no Compose state. */
 private class DebugValues(menu: DebugMenu, machine: GameMachine) {
     val point = machine.debugPoint
-    val groups = if (point == null) emptyMap() else {
-        menu.helpers().map {
-            val index = if (it.pick == Pick.Province) menu.province else 0
+    val groups = if (point == null) emptyList() else menu.helpers().groupBy { it.group }.map { (title, helpers) ->
+        val pick = helpers.first().pick
+        val index = menu.chosen(pick)
+        val cells = if (index == null) emptyList() else helpers.map {
             HelperCell(it, index, it.value(machine.ds, point, index), it.why(machine.ds, point, index), it.note(machine.ds))
-        }.groupBy { it.helper.group }
+        }
+        HelperGroup(title, pick, index?.let { GameState(machine.ds).recordTitle(pick, it) }, cells)
     }
-    val province = GameState(machine.ds).provinceName(menu.province)
     val canUndo = menu.canUndo
     val log = menu.log.takeLast(LOG_LINES).asReversed()
     val context = machine.context
@@ -76,12 +81,14 @@ internal fun DebugPanel(menu: DebugMenu, machine: GameMachine, frame: Long, onFo
                 if (values.point == DebugPoint.Map) DebugButton("Undo", enabled = values.canUndo) { use(menu::undo, menu::canUndo) }
             }
             if (values.point == null) Text(NO_DEBUG_POINT)
-            for ((group, cells) in values.groups) {
-                Text(group, style = MaterialTheme.typography.titleSmall)
-                if (cells.any { it.helper.pick == Pick.Province }) {
-                    Chooser(values.province) { step -> use({ menu.chooseProvince(step) }) { true } }
+            for (group in values.groups) {
+                Text(group.title, style = MaterialTheme.typography.titleSmall)
+                if (group.chosen == null) {
+                    Text("You have no ${group.title.lowercase()}.")
+                } else if (group.pick != Pick.None) {
+                    Chooser(group.chosen) { step -> use({ menu.choose(group.pick, step) }) { true } }
                 }
-                for (row in cells.chunked(COLUMNS)) {
+                for (row in group.cells.chunked(COLUMNS)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (cell in row) key(cell.helper.id) {
                             HelperButton(cell, Modifier.weight(1f)) {

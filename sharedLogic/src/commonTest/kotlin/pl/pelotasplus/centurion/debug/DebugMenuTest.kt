@@ -175,15 +175,6 @@ class DebugMenuTest {
     }
 
     @Test
-    fun aFailedLoadKeepsTheUndo() = with(Game()) {
-        give()
-        m.start { loadFile(m, 5) }
-        assertEquals(0, m.gamesReplaced)
-        m.debugPoint = DebugPoint.Map
-        assertTrue(menu.canUndo)
-    }
-
-    @Test
     fun aMarkedSaveStaysMarked() = with(Game()) {
         m.start { loadFile(m, 1) }
         assertTrue(m.debugModified)

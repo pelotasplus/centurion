@@ -35,9 +35,7 @@ class DebugMenu(private val machine: GameMachine) {
     private var redrawDue = false
     private var gamesReplaced = machine.gamesReplaced
 
-    /** The one chosen for the helpers with [Pick.Province]. */
-    var province = 0
-        private set
+    private val choices = mutableMapOf<Pick, Int>()
 
     val log: List<String>
         get() {
@@ -55,16 +53,25 @@ class DebugMenu(private val machine: GameMachine) {
     /** Those of the current point. */
     fun helpers(): List<Helper> = if (machine.debugPoint == DebugPoint.Map) MAP_HELPERS else emptyList()
 
-    /** [step] provinces on; after the last comes the first. */
-    fun chooseProvince(step: Int) {
-        province = (province + step).mod(GameState.PROVINCE_COUNT)
+    /** The record chosen for the helpers with [pick]; if it is gone, the next one there is. Null: there is none. */
+    fun chosen(pick: Pick): Int? {
+        val all = GameState(ds).records(pick)
+        val choice = choices[pick] ?: 0
+        return all.firstOrNull { it >= choice } ?: all.firstOrNull()
+    }
+
+    /** [step] records on; after the last comes the first. */
+    fun choose(pick: Pick, step: Int) {
+        val all = GameState(ds).records(pick)
+        val now = chosen(pick) ?: return
+        choices[pick] = all[(all.indexOf(now) + step).mod(all.size)]
     }
 
     fun run(h: Helper, index: Int = 0) {
         val point = machine.debugPoint ?: return
         val apply = h.apply ?: return
         if (h.why(ds, point, index) != null) return
-        val what = if (h.pick == Pick.Province) "${GameState(ds).provinceName(index)}, ${h.label}" else h.label
+        val what = if (h.pick == Pick.None) h.label else "${GameState(ds).recordName(h.pick, index)}, ${h.label}"
         edit(what, { h.value(it, point, index) }) { apply(it, point, index) }
     }
 

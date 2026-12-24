@@ -1,16 +1,24 @@
 package pl.pelotasplus.centurion.debug
 
+import pl.pelotasplus.centurion.arena.MEN
+import pl.pelotasplus.centurion.arena.manStatus
+import pl.pelotasplus.centurion.arena.setManStatus
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.ptrStr
 import pl.pelotasplus.centurion.strategic.ARMY_SLOTS
+import pl.pelotasplus.centurion.strategic.CAVALRY_CAP
+import pl.pelotasplus.centurion.strategic.INFANTRY_CAP
 import pl.pelotasplus.centurion.strategic.LAST_RACE
 import pl.pelotasplus.centurion.strategic.LAST_SHOW
 import pl.pelotasplus.centurion.strategic.NEGO_POPULARITY
 import pl.pelotasplus.centurion.strategic.NEGO_RANK
+import pl.pelotasplus.centurion.strategic.NONE
 import pl.pelotasplus.centurion.strategic.PROVINCE_STATUS_NAMES
 import pl.pelotasplus.centurion.strategic.RANK_NAMES
 import pl.pelotasplus.centurion.strategic.RANK_THRESHOLDS
+import pl.pelotasplus.centurion.strategic.SHIP_KINDS
+import pl.pelotasplus.centurion.strategic.STATUS_NAMES
 import pl.pelotasplus.centurion.strategic.occupy
 import pl.pelotasplus.centurion.strategic.rankUp
 import pl.pelotasplus.centurion.strategic.recallNavies
@@ -27,6 +35,18 @@ private const val YEAR_OF_TURN_0 = 275
 private const val CITIZENS = 4
 private const val CALM_UNREST = 1
 private const val CALM_LOYALTY = 99
+private const val BEST_COURAGE = 99
+
+/** The shipyard allows 999. */
+private const val MOST_SHIPS = 99
+private const val MORE_SHIPS = 5
+
+/** Legion and fleet status: moved or forming, until the next turn. */
+private val HAS_ACTED = 1..2
+
+/** A gladiator's status. On the map a taken one was picked but never fought (Q-ARENA-01). */
+private const val FREE = 0
+private const val TAKEN = 1
 
 /** [LAST_SHOW] and [LAST_RACE] in a new game. */
 private const val NEVER = 0xFFFF
@@ -143,6 +163,57 @@ internal val MAP_HELPERS: List<Helper> = listOf(
         popularity = maxOf(popularity, popularityGate(it))
         setRevolt(it, 0)
     },
+    legion(
+        "strength", "Full strength",
+        value = { "${infantry(it)} + ${cavalry(it)}" },
+        why = {
+            when {
+                // Its fleet keeps the men per ship.
+                legionFleet(it) != NONE -> "It is aboard a fleet."
+                infantry(it) >= infantryCap(it) && cavalry(it) >= cavalryCap(it) -> "It is full."
+                else -> null
+            }
+        },
+    ) {
+        setInfantry(it, maxOf(infantry(it), infantryCap(it)))
+        setCavalry(it, maxOf(cavalry(it), cavalryCap(it)))
+    },
+    legion(
+        "courage", "Best courage",
+        value = { "${legionCourage(it)}" },
+        why = { if (legionCourage(it) >= BEST_COURAGE) "$BEST_COURAGE is the most." else null },
+    ) { setLegionCourage(it, BEST_COURAGE) },
+    legion(
+        "legion", "Legion acts again",
+        value = { ds.ptrStr(STATUS_NAMES, legionStatus(it)) },
+        why = { if (legionStatus(it) !in HAS_ACTED) "It can act now." else null },
+    ) { setLegionStatus(it, 0) },
+    fleet(
+        "ships", "$MORE_SHIPS ships of each",
+        value = { f -> (0 until SHIP_KINDS).joinToString { "${ships(f, it)}" } },
+        why = { f ->
+            when {
+                fleetLegion(f) != NONE -> "A legion is aboard."
+                (0 until SHIP_KINDS).all { ships(f, it) >= MOST_SHIPS } -> "$MOST_SHIPS of each is the most."
+                else -> null
+            }
+        },
+    ) { f ->
+        for (kind in 0 until SHIP_KINDS) {
+            val now = ships(f, kind)
+            if (now < MOST_SHIPS) setShips(f, kind, minOf(now + MORE_SHIPS, MOST_SHIPS))
+        }
+    },
+    fleet(
+        "fleet", "Fleet acts again",
+        value = { ds.ptrStr(STATUS_NAMES, fleetStatus(it)) },
+        why = { if (fleetStatus(it) !in HAS_ACTED) "It can act now." else null },
+    ) { setFleetStatus(it, 0) },
+    helper(
+        "free", "Free all", "Gladiators", Pick.None,
+        value = { "${takenMen().size} taken" },
+        why = { if (takenMen().isEmpty()) "All are free." else null },
+    ) { for (man in takenMen()) ds.setManStatus(man, FREE) },
 )
 
 private fun rome(
@@ -156,14 +227,27 @@ private fun rome(
     note = { GameState(it).note() },
 )
 
+private fun helper(
+    id: String, label: String, group: String, pick: Pick,
+    value: GameState.(Int) -> String, why: GameState.(Int) -> String?, apply: GameState.(Int) -> Unit,
+) = Helper(
+    id, label, group, pick,
+    value = { ds, _, i -> GameState(ds).value(i) },
+    why = { ds, _, i -> GameState(ds).why(i) },
+    apply = { ds, _, i -> GameState(ds).apply(i) },
+)
+
 private fun province(
     id: String, label: String, value: GameState.(Int) -> String, why: GameState.(Int) -> String?, apply: GameState.(Int) -> Unit,
-) = Helper(
-    id, label, "Province", Pick.Province,
-    value = { ds, _, p -> GameState(ds).value(p) },
-    why = { ds, _, p -> GameState(ds).why(p) },
-    apply = { ds, _, p -> GameState(ds).apply(p) },
-)
+) = helper(id, label, "Province", Pick.Province, value, why, apply)
+
+private fun legion(
+    id: String, label: String, value: GameState.(Int) -> String, why: GameState.(Int) -> String?, apply: GameState.(Int) -> Unit,
+) = helper(id, label, "Legion", Pick.Legion, value, { if (legionActive(it)) why(it) else "No such legion." }, apply)
+
+private fun fleet(
+    id: String, label: String, value: GameState.(Int) -> String, why: GameState.(Int) -> String?, apply: GameState.(Int) -> Unit,
+) = helper(id, label, "Fleet", Pick.Fleet, value, { if (fleetActive(it)) why(it) else "No such fleet." }, apply)
 
 private fun money(id: String, more: Int) = rome(
     id, "Money +$more",
@@ -194,3 +278,9 @@ private fun GameState.status(p: Int) = if (provinceStatus(p) == 0) "not Rome's" 
 private fun GameState.rankGate(p: Int) = ds.u8(NEGO_RANK + p)
 
 private fun GameState.popularityGate(p: Int) = ds.u8(NEGO_POPULARITY + p)
+
+private fun GameState.infantryCap(k: Int) = ds.u16(INFANTRY_CAP + 2 * legionType(k))
+
+private fun GameState.cavalryCap(k: Int) = ds.u16(CAVALRY_CAP + 2 * legionType(k))
+
+private fun GameState.takenMen() = (0 until MEN).filter { ds.manStatus(it) == TAKEN }

@@ -46,8 +46,11 @@ class DebugPanelTest {
         }
     }
 
-    /** The map's own loop, with [money], but nothing to draw it with. */
-    private fun mapHost(money: Int = 120, w: Int = 640, h: Int = 360, touch: Boolean = true, test: ShellWiringTest.Host.() -> Unit) {
+    /** The map's own loop, with [money] and no legion or fleet but those of [setup], and nothing to draw it with. */
+    private fun mapHost(
+        money: Int = 120, w: Int = 640, h: Int = 360, touch: Boolean = true, setup: GameState.() -> Unit = {},
+        test: ShellWiringTest.Host.() -> Unit,
+    ) {
         val session = GameSession(
             LoadResult.Ready(emptyMap()), BootOptions(biosTicks = 4),
             machineFactory = { _, _ -> GameMachine(TestSessions.keypadDs(), TestSessions.assets) },
@@ -55,6 +58,11 @@ class DebugPanelTest {
                 m.context = InputContext.StrategicMap
                 GameState(m.ds).treasury = money
                 provinceNames(m.ds)
+                GameState(m.ds).run {
+                    for (k in 0 until 12) setLegionType(k, 0xFF)
+                    for (f in 0 until 3) setFleetStatus(f, 0xFF)
+                    setup()
+                }
                 strategicLoop(m, object : StrategicHooks {})
                 BootOutcome.Exit(0)
             },
@@ -88,16 +96,33 @@ class DebugPanelTest {
         }
     }
 
-    /** By its first line, the label: a second one tells the value. */
-    private fun ShellWiringTest.Host.button(start: String): SemanticsNode =
-        nodes().single { SemanticsProperties.Role in it.config && text(it).let { t -> t == start || t.startsWith("$start\n") } }
+    /** Legions 2 and 5, and fleet 1 with nobody aboard. */
+    private fun GameState.forces() {
+        for ((k, number) in listOf(2 to 4, 5 to 9)) {
+            setLegionType(k, 0)
+            setLegionNumber(k, number)
+            setLegionName(k, " Ital")
+            setLegionLoc(k, k)
+            setLegionFleet(k, 0xFF)
+        }
+        setFleetStatus(1, 1)
+        setFleetLoc(1, 7)
+        setFleetLegion(1, 0xFF)
+        ds.w16(0x1102, 0xF200)
+        "Fleet II\u0000".forEachIndexed { i, c -> ds.w8(0xF200 + i, c.code) }
+    }
+
+    /** By its first line, the label: a second one tells the value. Previous and Next stand in each chooser: the [nth]. */
+    private fun ShellWiringTest.Host.button(start: String, nth: Int? = null): SemanticsNode =
+        nodes().filter { SemanticsProperties.Role in it.config && text(it).let { t -> t == start || t.startsWith("$start\n") } }
+            .let { if (nth == null) it.single() else it[nth] }
 
     private fun ShellWiringTest.Host.enabled(start: String) = SemanticsProperties.Disabled !in button(start).config
 
     /** Drags the panel with a finger until all of the button is in view. */
-    private fun ShellWiringTest.Host.scrollTo(start: String) {
-        for (step in listOf(-60f, 60f)) repeat(40) {
-            val node = button(start)
+    private fun ShellWiringTest.Host.scrollTo(start: String, nth: Int? = null) {
+        for (step in listOf(-60f, 60f)) repeat(60) {
+            val node = button(start, nth)
             if (node.boundsInRoot.height >= node.size.height - 0.5f) return
             val at = Offset(w - 100f, h / 2f)
             press(5, at)
@@ -109,8 +134,15 @@ class DebugPanelTest {
 
     private fun ShellWiringTest.Host.tapHelper(start: String) = tap(text(button(start)))
 
+    private fun ShellWiringTest.Host.step(start: String, chooser: Int) {
+        scrollTo(start, chooser)
+        val at = button(start, chooser).boundsInRoot.center
+        press(6, at)
+        lift(6)
+    }
+
     @Test
-    fun aFingerCanPressEveryHelper() = mapHost {
+    fun aFingerCanPressEveryHelper() = mapHost(setup = { forces() }) {
         tap("Debug")
         // A long log, so that the panel is higher than the window.
         repeat(25) { scrollTo(MONEY); tapHelper(MONEY) }
@@ -121,8 +153,10 @@ class DebugPanelTest {
         assertEquals(MAP_BUTTONS, own.size, "$own")
         for (label in own) {
             val name = label.substringBefore("\n")
-            scrollTo(name)
-            assertTrue(button(name).size.height >= 48, name)
+            for (nth in if (name in CHOOSER) 0..2 else 0..0) {
+                scrollTo(name, nth)
+                assertTrue(button(name, nth).size.height >= 48, "$name $nth")
+            }
         }
         scrollTo("Undo")
         tapHelper("Undo")
@@ -155,6 +189,43 @@ class DebugPanelTest {
         assertTrue(enabled("Make Roman"))
         tapHelper("Next")
         assertTrue("P0" in texts())
+    }
+
+    @Test
+    fun theChoosersOfferWhatThereIs() = mapHost(setup = { forces() }) {
+        val s = GameState(m.ds)
+        tap("Debug")
+        assertTrue("IV Ital in P2" in texts() && "Fleet II in P7" in texts(), "${texts()}")
+        step("Next", 1)
+        assertTrue("IX Ital in P5" in texts(), "${texts()}")
+        tapScrolled("Best courage")
+        assertEquals(listOf(0, 99), listOf(2, 5).map(s::legionCourage))
+        assertTrue("IX Ital, Best courage: 0 → 99" in texts(), "${texts()}")
+        step("Next", 1)
+        assertTrue("IV Ital in P2" in texts(), "round again")
+        step("Previous", 1)
+        assertTrue("IX Ital in P5" in texts())
+        tapScrolled("5 ships of each")
+        assertEquals(listOf(5, 5, 5), (0..2).map { s.ships(1, it) })
+        assertTrue("Fleet II, 5 ships of each: 0, 0, 0 → 5, 5, 5" in texts(), "${texts()}")
+        for (step in CHOOSER) {
+            step(step, 2)
+            assertTrue("Fleet II in P7" in texts(), "the only one")
+        }
+        // The chosen legion is lost; any button shows the new values.
+        s.setLegionType(5, 0xFF)
+        s.setLegionFleet(2, 1)
+        step("Next", 0)
+        assertTrue("IV Ital on Fleet II" in texts(), "${texts()}")
+    }
+
+    @Test
+    fun withoutLegionsAndFleetsTheyAreNotOffered() = mapHost {
+        tap("Debug")
+        assertTrue("You have no legion." in texts() && "You have no fleet." in texts(), "${texts()}")
+        assertTrue(buttons().keys.none { "ourage" in it || "ship" in it }, "${buttons().keys}")
+        button("Next")
+        scrollTo("Free all")
     }
 
     @Test
@@ -305,20 +376,32 @@ class DebugPanelTest {
         }
     }
 
-    /** For the eye: `task7a-debug-<size>.png`, and `-province` scrolled to the province's helpers. */
+    /** For the eye: `task7b-debug-<what>-<size>.png`, scrolled to the helpers for legions, fleets and gladiators. */
     @Test
     fun debugPictures() {
         val dir = System.getenv("CENTURION_EVIDENCE_DIR")?.takeIf { it.isNotBlank() }?.let(::File) ?: return
         for ((w, h) in listOf(960 to 720, 640 to 360)) realMap(w = w, h = h) {
+            fun picture(what: String) {
+                frames(40)
+                File(dir, "task7b-debug-$what-${w}x$h.png").writeBytes(picture())
+            }
             tap("Debug")
-            repeat(3) { tapHelper(MONEY) }
-            tapHelper("Undo")
-            frames(40)
-            File(dir, "task7a-debug-${w}x$h.png").writeBytes(picture())
-            tapScrolled("Next")
-            scrollTo("Ready for a talk")
-            frames(40)
-            File(dir, "task7a-debug-province-${w}x$h.png").writeBytes(picture())
+            scrollTo("Free all")
+            picture("none")
+            tap("Debug")
+            GameState(m.ds).run {
+                for ((kind, n) in listOf(64, 53, 37).withIndex()) setShips(0, kind, n)
+                setFleetLoc(0, 32)
+                setFleetStatus(0, 1)
+                setFleetLegion(0, 0xFF)
+                setLegionStatus(0, 1)
+                for (man in listOf(2, 5)) ds.w8(0x7E43 + 10 * man, 1)
+            }
+            tap("Debug")
+            for ((what, button) in listOf("legion" to "Legion acts again", "fleet" to "Fleet acts again", "gladiators" to "Free all")) {
+                tapScrolled(button)
+                picture(what)
+            }
         }
     }
 
@@ -330,7 +413,9 @@ class DebugPanelTest {
     private companion object {
         const val MONEY = "Money +100"
 
+        val CHOOSER = listOf("Previous", "Next")
+
         /** The helpers, Previous, Next and Undo. */
-        const val MAP_BUTTONS = 16
+        const val MAP_BUTTONS = 22
     }
 }

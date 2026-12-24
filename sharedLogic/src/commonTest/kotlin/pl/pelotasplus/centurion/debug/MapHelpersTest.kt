@@ -13,7 +13,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MapHelpersTest {
-    /** A new game's shape: Italia is Rome's, the rest is not. Bytes the helpers must leave alone are 5A. */
+    /**
+     * A new game's shape: Italia is Rome's, the rest is not. Bytes the helpers must leave alone are 5A.
+     * Legions 0..2 are one of each type; 2 is aboard fleet 1. Fleet 0 carries nobody, fleet 2 is dead.
+     */
     private class World {
         val ds = DsImage(ByteArray(DsImage.SIZE) { 0x5A })
         val s = GameState(ds)
@@ -37,6 +40,27 @@ class MapHelpersTest {
                 s.setFleetHome(f, if (f == 4) 1 else 3)
                 s.setFleetStatus(f, 0)
             }
+            for (i in 0..2) {
+                ds.w16(0x1AAC + 2 * i, listOf(4200, 4200, 6000)[i])
+                ds.w16(0x1AB2 + 2 * i, 300 * i)
+                ds.w16(0x1B54 + 2 * i, 0) // no status names
+            }
+            ds.w8(0, 0)
+            for (k in 0 until 12) s.setLegionType(k, 0xFF)
+            for (k in 0..2) {
+                s.setLegionType(k, k)
+                s.setInfantry(k, 1000)
+                s.setCavalry(k, 0)
+                s.setLegionCourage(k, 60)
+                s.setLegionStatus(k, k)
+                s.setLegionFleet(k, if (k == 2) 1 else 0xFF)
+            }
+            for (f in 0..2) {
+                s.setFleetStatus(f, if (f == 2) 0xFF else f)
+                s.setFleetLegion(f, if (f == 1) 2 else 0xFF)
+                for (kind in 0..2) s.setShips(f, kind, 10 * kind)
+            }
+            for (man in 0 until 13) ds.w8(man(man), 0)
             ds.w8(0x5FC0, 2)
             s.treasury = 120
             s.popularity = 50
@@ -268,6 +292,14 @@ class MapHelpersTest {
         s.prestige = 200
         click("rank")
         assertEquals(7 to 200, s.rank to s.prestige)
+        s.setInfantry(0, 5000)
+        s.setCavalry(0, 100)
+        s.setLegionCourage(0, 120)
+        refuses("strength")
+        refuses("courage")
+        s.setCavalry(1, 400)
+        click("strength", 1)
+        assertEquals(4200 to 400, s.infantry(1) to s.cavalry(1))
         // Less unrest and more loyalty than Calm gives.
         s.setUnrest(0, 0)
         s.setLoyalty(0, 100)
@@ -278,7 +310,7 @@ class MapHelpersTest {
     @Test
     fun aHundredClicksStayLegal() = world {
         repeat(100) {
-            for (h in MAP_HELPERS) for (p in 0 until if (h.pick == Pick.Province) 27 else 1) {
+            for (h in MAP_HELPERS) for (p in records(h.pick)) {
                 val before = ds.bytes.copyOf()
                 val old = (0 until 27).map { s.provinceStatus(it) }
                 if (h.why(ds, DebugPoint.Map, p) == null) {
@@ -289,16 +321,97 @@ class MapHelpersTest {
                 assertTrue((0 until 27).any { s.provinceStatus(it) == 0 }, h.id)
                 assertTrue(s.rank <= 7 && s.prestige <= 255 && s.popularity <= 100 && s.treasury <= 9999 && s.turn <= 400, h.id)
                 assertTrue((0 until 27).all { s.manpower(it) <= s.maxManpower(it) }, h.id)
+                assertTrue((0..2).all { s.infantry(it) <= 6000 && s.cavalry(it) <= 300 * it && s.legionCourage(it) <= 99 }, h.id)
+                assertTrue((0..2).all { f -> (0..2).all { s.ships(f, it) <= 99 } }, h.id)
             }
         }
         assertEquals(1, (0 until 27).count { s.provinceStatus(it) == 0 })
+        assertEquals(listOf(4200, 4200, 1000), (0..2).map { s.infantry(it) })
+        assertEquals(listOf(99, 10, 10), (0..2).map { s.ships(it, 1) })
+    }
+
+    @Test
+    fun fullStrength() = world {
+        assertEquals("1000 + 0", value("strength", 1))
+        writes(
+            "strength", 1, legion(1) + 6 to (0xE8 to 0x68), legion(1) + 7 to (0x03 to 0x10),
+            legion(1) + 8 to (0 to 0x2C), legion(1) + 9 to (0 to 1),
+        )
+        assertEquals(4200 to 300, s.infantry(1) to s.cavalry(1))
+        refuses("strength", 1)
+        // The first type has no cavalry.
+        click("strength", 0)
+        assertEquals(4200 to 0, s.infantry(0) to s.cavalry(0))
+        // Its fleet knows how many men stand on each ship.
+        assertEquals("It is aboard a fleet.", why("strength", 2))
+        s.setLegionFleet(2, 0xFF)
+        click("strength", 2)
+        assertEquals(6000 to 600, s.infantry(2) to s.cavalry(2))
+        refuses("strength", 3)
+    }
+
+    @Test
+    fun bestCourage() = world {
+        writes("courage", 2, legion(2) + 0x0B to (60 to 99))
+        refuses("courage", 2)
+        refuses("courage", 3)
+    }
+
+    @Test
+    fun aLegionActsAgain() = world {
+        refuses("legion", 0)
+        writes("legion", 1, legion(1) + 0x0E to (1 to 0))
+        writes("legion", 2, legion(2) + 0x0E to (2 to 0))
+        refuses("legion", 2)
+        refuses("legion", 3)
+    }
+
+    @Test
+    fun moreShips() = world {
+        assertEquals("0, 10, 20", value("ships", 0))
+        writes("ships", 0, fleet(0) to (0 to 5), fleet(0) + 2 to (10 to 15), fleet(0) + 4 to (20 to 25))
+        assertEquals("A legion is aboard.", why("ships", 1))
+        refuses("ships", 2)
+        for (kind in 0..2) s.setShips(0, kind, 97)
+        click("ships")
+        assertEquals(listOf(99, 99, 99), (0..2).map { s.ships(0, it) })
+        refuses("ships")
+    }
+
+    /** The shipyard builds up to 999. */
+    @Test
+    fun aBigFleetStays() = world {
+        s.setShips(0, 1, 300)
+        writes("ships", 0, fleet(0) to (0 to 5), fleet(0) + 4 to (20 to 25))
+        for (kind in 0..2) s.setShips(0, kind, 300)
+        refuses("ships")
+    }
+
+    @Test
+    fun aFleetActsAgain() = world {
+        refuses("fleet", 0)
+        writes("fleet", 1, fleet(1) + 8 to (1 to 0))
+        s.setFleetStatus(0, 2)
+        writes("fleet", 0, fleet(0) + 8 to (2 to 0))
+        refuses("fleet", 2)
+    }
+
+    @Test
+    fun allGladiatorsFree() = world {
+        refuses("free")
+        for (man in listOf(0, 9, 10)) ds.w8(man(man), 1)
+        ds.w8(man(4), 3)
+        assertEquals("2 taken", value("free"))
+        writes("free", 0, man(0) to (1 to 0), man(9) to (1 to 0))
+        assertEquals(3 to 1, ds.u8(man(4)) to ds.u8(man(10)))
+        refuses("free")
     }
 
     /** The rule of [DebugMenu]: a helper that says why must not be applied, and looking changes nothing. */
     @Test
     fun lookingChangesNothing() = world {
         val before = ds.bytes.copyOf()
-        for (h in MAP_HELPERS) for (p in 0 until 27) {
+        for (h in MAP_HELPERS) for (p in records(h.pick)) {
             h.value(ds, DebugPoint.Map, p)
             h.why(ds, DebugPoint.Map, p)
             h.note(ds)
@@ -310,5 +423,15 @@ class MapHelpersTest {
         fun helper(id: String) = MAP_HELPERS.single { it.id == id }
         fun prov(p: Int) = 0x526C + 32 * p
         fun fleet(f: Int) = 0x110E + 12 * f
+        fun legion(k: Int) = 0x1918 + 20 * k
+        fun man(i: Int) = 0x7E43 + 10 * i
+
+        /** The slots without a legion or fleet too. */
+        fun records(pick: Pick) = 0 until when (pick) {
+            Pick.None -> 1
+            Pick.Province -> 27
+            Pick.Legion -> 12
+            Pick.Fleet -> 3
+        }
     }
 }
