@@ -45,8 +45,7 @@ class SettingsPicturesTest {
             else -> toMap(s, ::ticks)
         }
 
-        val settings = MemorySettingsStore(Settings(touchControls = h < 500))
-        val shell = ShellState("./game-data", ready, settings, RecordingOutput().player())
+        val shell = ShellState("./game-data", ready, music = RecordingOutput().player(), touchControls = h < 500)
         val scene = ImageComposeScene(w * 2, h * 2, Density(2f)) {
             MaterialTheme { Shell(shell, s, PointerIcon.Default, onRestart = {}, onClose = null) }
         }

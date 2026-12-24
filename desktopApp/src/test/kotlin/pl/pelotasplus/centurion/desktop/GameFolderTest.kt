@@ -38,7 +38,7 @@ class GameFolderTest {
     private fun game(path: String) = folder(path).also { File(it, "GAME").writeText("") }
     private fun find(option: String? = null, remembered: String? = null) = findGameData(option, remembered, cwd, ::validate)
     private fun setup(settings: MemorySettingsStore, option: String? = null) = GameFolderSetup(option, settings, cwd, ::validate)
-    private fun remembering(dir: File) = MemorySettingsStore(Settings(touchControls = true, dataDir = dir.path))
+    private fun remembering(dir: File) = MemorySettingsStore(Settings(dataDir = dir.path, fullScreen = true))
 
     private fun assertReady(folder: File, found: FoundData?) {
         assertEquals(folder.path, found?.folder?.path)
@@ -99,7 +99,7 @@ class GameFolderTest {
         val good = game("good")
         setup.choose { good }
         assertReady(good, setup.data)
-        assertEquals(Settings(touchControls = true, dataDir = good.path), settings.current)
+        assertEquals(Settings(dataDir = good.path, fullScreen = true), settings.current)
         assertEquals(listOf("GAME"), good.list()?.toList(), "nothing is written there")
     }
 

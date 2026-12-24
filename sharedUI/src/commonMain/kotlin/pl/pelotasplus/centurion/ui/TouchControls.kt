@@ -74,7 +74,7 @@ const val SHORT = "Short"
 const val HIGH = "High"
 const val LOW = "Low"
 
-/** Touch buttons for [context]; none unless the touch-controls setting is on. [actionStarted]: [GameSession.actionStarted]. */
+/** Touch buttons for [context]; none without [touch]. [actionStarted]: [GameSession.actionStarted]. */
 fun overlayActions(context: InputContext, touch: Boolean, actionStarted: Boolean = false): List<String> = if (!touch) emptyList() else when (context) {
     InputContext.Attract -> listOf(SKIP)
     InputContext.CopyProtection -> listOf(TYPE_ANSWER, OK)

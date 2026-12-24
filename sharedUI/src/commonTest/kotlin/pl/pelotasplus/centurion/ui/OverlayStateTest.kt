@@ -27,7 +27,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class OverlayStateTest {
-    private fun shell(touch: Boolean = false) = ShellState("x", LoadResult.Ready(emptyMap()), MemorySettingsStore(Settings(touchControls = touch)))
+    private fun shell() = ShellState("x", LoadResult.Ready(emptyMap()))
 
     private fun session() = TestSessions.session()
 
@@ -44,15 +44,6 @@ class OverlayStateTest {
     @Test
     fun Q_TOUCH_01_noListButtons() {
         assertEquals(listOf(RIGHT_CLICK, MENU), overlayActions(InputContext.StrategicMap, touch = true))
-    }
-
-    @Test
-    fun touchControlsSettingDefaultsOffAndToggles() {
-        val s = shell()
-        assertFalse(s.touchControls)
-        s.toggleTouchControls()
-        assertTrue(s.touchControls)
-        assertTrue(shell(touch = true).touchControls)
     }
 
     @Test
@@ -119,7 +110,7 @@ class OverlayStateTest {
 
     @Test
     fun textEntryDoesNotPauseAndReachesTheKeyboard() {
-        val state = shell(touch = true)
+        val state = shell()
         val s = session()
         s.syncOverlays(state)
         assertFalse(s.paused)
@@ -186,7 +177,7 @@ class OverlayStateTest {
 
     @Test
     fun fieldEditsWhilePausedAreDropped() {
-        val state = shell(touch = true)
+        val state = shell()
         val s = session()
         state.toggleHelp()
         s.syncOverlays(state)

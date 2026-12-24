@@ -48,7 +48,7 @@ class FullScreenTest {
     fun everyChangeIsKeptAndComesBack() = runBlocking {
         val file = File(root, "settings.txt")
         val settings = FileSettingsStore(file)
-        settings.update { it.copy(touchControls = true, dataDir = "/games/centurion") }
+        settings.update { it.copy(dataDir = "/games/centurion") }
         val screen = screen(settings)
         assertEquals(WindowPlacement.Floating, screen.window.placement)
         assertEquals(DpSize(960.dp, 760.dp), screen.window.size)
@@ -63,7 +63,7 @@ class FullScreenTest {
             clock += 1.seconds
             screen.toggle()
             settle()
-            assertEquals(Settings(touchControls = true, dataDir = "/games/centurion", fullScreen = on), stored(), "by the game")
+            assertEquals(Settings(dataDir = "/games/centurion", fullScreen = on), stored(), "by the game")
         }
         for (on in listOf(true, false, true)) {
             screen.window.placement = if (on) WindowPlacement.Fullscreen else WindowPlacement.Floating

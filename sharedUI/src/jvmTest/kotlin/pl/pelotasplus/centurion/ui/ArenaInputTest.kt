@@ -743,7 +743,7 @@ class ArenaInputTest {
     /** The whole shell over [s] at 640x360, after a tap on [button]. */
     @OptIn(ExperimentalComposeUiApi::class)
     private fun shellPicture(s: GameSession, button: String, file: File) {
-        val state = ShellState("game data", LoadResult.Ready(emptyMap()), MemorySettingsStore(Settings(touchControls = true)))
+        val state = ShellState("game data", LoadResult.Ready(emptyMap()), touchControls = true)
         val scene = ImageComposeScene(1280, 720, Density(2f)) {
             MaterialTheme { Shell(state, s, PointerIcon.Default, onRestart = {}, onClose = null) }
         }

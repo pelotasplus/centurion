@@ -6,9 +6,8 @@ import kotlin.test.assertEquals
 class SettingsTest {
     private val sample = """
         centurion-settings 1
-        touch-controls=on
         data-dir=/Users/me/Games/Centurion
-        full-screen=off
+        full-screen=on
 
     """.trimIndent()
 
@@ -16,7 +15,7 @@ class SettingsTest {
 
     @Test
     fun roundTrip() {
-        val settings = Settings(touchControls = true, dataDir = "/Users/me/Games/Centurion")
+        val settings = Settings(dataDir = "/Users/me/Games/Centurion", fullScreen = true)
         assertEquals(sample, settings.format())
         assertEquals(ParsedSettings.Known(settings, emptyList()), Settings.parse(sample))
         assertEquals(ParsedSettings.Known(settings, emptyList()), Settings.parse(sample.replace("\n", "\r\n")), "from a Windows editor")
@@ -27,22 +26,21 @@ class SettingsTest {
 
     @Test
     fun badValuesFallBackOneByOne() {
-        val good = Settings(touchControls = true, dataDir = "/d", fullScreen = true)
-        fun parsed(touch: String = "on", dir: String = "/d", full: String = "on") =
-            known("touch-controls=$touch", "data-dir=$dir", "full-screen=$full")
+        val good = Settings(dataDir = "/d", fullScreen = true)
+        fun parsed(dir: String = "/d", full: String = "on") =
+            known("data-dir=$dir", "full-screen=$full")
         assertEquals(ParsedSettings.Known(good, emptyList()), parsed())
         for (bad in listOf("", "yes")) {
-            assertEquals(ParsedSettings.Known(good.copy(touchControls = false), emptyList()), parsed(touch = bad), bad)
             assertEquals(ParsedSettings.Known(good.copy(fullScreen = false), emptyList()), parsed(full = bad), bad)
         }
         assertEquals(ParsedSettings.Known(good.copy(dataDir = null), emptyList()), parsed(dir = " "))
         assertEquals(ParsedSettings.Known(Settings(), emptyList()), known(), "no keys at all")
     }
 
-    /** Earlier versions wrote a volume: the line goes with the next write. */
+    /** Earlier versions wrote a volume and the touch controls: the lines go with the next write. */
     @Test
-    fun anOldVolumeIsForgotten() =
-        assertEquals(ParsedSettings.Known(Settings(touchControls = true), emptyList()), known("volume=70", "touch-controls=on"))
+    fun droppedSettingsAreForgotten() =
+        assertEquals(ParsedSettings.Known(Settings(fullScreen = true), emptyList()), known("volume=70", "touch-controls=on", "full-screen=on"))
 
     @Test
     fun aFolderNameWithALineBreakIsNotStored() {
@@ -52,17 +50,17 @@ class SettingsTest {
     @Test
     fun unknownLinesAreKept() {
         val unknown = listOf("# mine", "language=la", "=x")
-        val parsed = known("# mine", "touch-controls=on", "language=la", "", "=x")
-        assertEquals(ParsedSettings.Known(Settings(touchControls = true), unknown), parsed)
-        assertEquals(parsed, Settings.parse(Settings(touchControls = true).format(unknown)))
+        val parsed = known("# mine", "full-screen=on", "language=la", "", "=x")
+        assertEquals(ParsedSettings.Known(Settings(fullScreen = true), unknown), parsed)
+        assertEquals(parsed, Settings.parse(Settings(fullScreen = true).format(unknown)))
     }
 
     @Test
     fun aNewerFileIsReadButNotWritten() {
         for (version in listOf("2", "10", "99999999999999999999")) {
             assertEquals(
-                ParsedSettings.Newer(Settings(touchControls = true)),
-                Settings.parse("centurion-settings $version\ntouch-controls=on\nshape=round\nfull-screen=maybe\n"),
+                ParsedSettings.Newer(Settings(fullScreen = true)),
+                Settings.parse("centurion-settings $version\nfull-screen=on\nshape=round\ndata-dir=\n"),
             )
         }
     }
@@ -70,7 +68,7 @@ class SettingsTest {
     @Test
     fun garbageIsDamaged() {
         val binary = ByteArray(300) { it.toByte() }.decodeToString()
-        for (text in listOf("", "\n$sample", binary, "touch-controls=on", "centurion-music 1\ntouch-controls=on", "centurion-settings", "centurion-settings 0", "centurion-settings x")) {
+        for (text in listOf("", "\n$sample", binary, "full-screen=on", "centurion-music 1\nfull-screen=on", "centurion-settings", "centurion-settings 0", "centurion-settings x")) {
             assertEquals(ParsedSettings.Damaged, Settings.parse(text), text)
         }
     }
@@ -78,5 +76,5 @@ class SettingsTest {
     /** Some Windows editors put it there. */
     @Test
     fun aByteOrderMarkIsNoDamage() =
-        assertEquals(ParsedSettings.Known(Settings(touchControls = true), emptyList()), Settings.parse("\uFEFFcenturion-settings 1\ntouch-controls=on\n"))
+        assertEquals(ParsedSettings.Known(Settings(fullScreen = true), emptyList()), Settings.parse("\uFEFFcenturion-settings 1\nfull-screen=on\n"))
 }

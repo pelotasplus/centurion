@@ -88,16 +88,6 @@ class TouchControlsLayoutTest {
     }
 
     @OptIn(ExperimentalComposeUiApi::class)
-    private fun findByRole(scene: ImageComposeScene, role: Role): SemanticsNode? {
-        for (owner in scene.semanticsOwners) {
-            val match = collectNodes(owner.rootSemanticsNode).firstOrNull {
-                it.config.getOrNull(SemanticsProperties.Role) == role
-            }
-            if (match != null) return match
-        }
-        return null
-    }
-
     private fun textLayoutOf(scene: ImageComposeScene, label: String): TextLayoutResult {
         val node = assertNotNull(findByText(scene, label, merged = false), "missing unmerged text node '$label'")
         val results = mutableListOf<TextLayoutResult>()
@@ -773,7 +763,7 @@ class TouchControlsLayoutTest {
                 }
             }
 
-            // Real SettingsPanel covering the touch buttons: draws on top, and its Touch controls Switch
+            // Real SettingsPanel covering the touch buttons: draws on top, and its button
             // stays usable without triggering covered touch buttons.
             var baselineImg: Image? = null
             var coveredRect = Rect.Zero
@@ -827,7 +817,7 @@ class TouchControlsLayoutTest {
                 }
             }
 
-            val state = ShellState("test-data", LoadResult.Ready(emptyMap()), MemorySettingsStore(Settings(touchControls = true)))
+            val state = ShellState("test-data", LoadResult.Ready(emptyMap())).also { it.toggleDebug() }
             val posted = mutableListOf<GameAction>()
             val settingsCtx = "$context+Settings ${widthDp}x${heightDp}dp"
             withChromeScene(
@@ -837,7 +827,7 @@ class TouchControlsLayoutTest {
                 touchControls = true,
                 actionStarted = { true },
                 post = { posted += it },
-                panels = { SettingsPanel(state) },
+                panels = { SettingsPanel(state, offerDebug = true) },
             ) { scene, img ->
                 val shellRect = unionRect(
                     shellLabels(context).map { label ->
@@ -864,21 +854,15 @@ class TouchControlsLayoutTest {
                     )
                 }
 
-                // Tapping the Switch inside SettingsPanel works and does not trigger touch buttons underneath.
-                val switchNode = assertNotNull(findByRole(scene, Role.Switch), "$settingsCtx: missing Touch controls Switch")
-                val switchRect = switchNode.boundsInRoot
-                assertInsideViewport("Touch controls Switch", switchRect, widthPx, heightPx, settingsCtx)
-                assertAbove("Touch controls Switch", switchRect, "Help/Debug/Settings", shellRect, settingsCtx)
-                val switchCenter = Offset(
-                    (switchRect.left + switchRect.right) / 2f,
-                    (switchRect.top + switchRect.bottom) / 2f,
-                )
-                assertTrue(state.touchControls)
-                scene.sendPointerEvent(PointerEventType.Press, switchCenter, timeMillis = 100L)
-                scene.sendPointerEvent(PointerEventType.Release, switchCenter, timeMillis = 130L)
+                // Tapping the button inside SettingsPanel works and does not trigger touch buttons underneath.
+                val button = assertNotNull(findButtonByText(scene, "Close debug"), "$settingsCtx: missing Close debug").boundsInRoot
+                assertInsideViewport("Close debug", button, widthPx, heightPx, settingsCtx)
+                assertAbove("Close debug", button, "Help/Debug/Settings", shellRect, settingsCtx)
+                scene.sendPointerEvent(PointerEventType.Press, button.center, timeMillis = 100L)
+                scene.sendPointerEvent(PointerEventType.Release, button.center, timeMillis = 130L)
                 scene.render(150_000_000L)
-                assertFalse(state.touchControls, "$settingsCtx: tapping Touch controls Switch in SettingsPanel must toggle it")
-                assertEquals(emptyList(), posted, "$settingsCtx: tapping Switch must not trigger touch controls")
+                assertFalse(state.debugOpen, "$settingsCtx: tapping Close debug must close it")
+                assertEquals(emptyList(), posted, "$settingsCtx: tapping Close debug must not trigger touch buttons")
             }
         }
     }

@@ -23,8 +23,9 @@ release). The files stay where they are and are only read.
 F1 lists the keys, F2 opens the settings, and F11 or Ctrl+Cmd+F (on a Mac) turns
 full screen on and off.
 
-The game remembers the chosen folder, the touch controls and full
-screen in `settings.txt` beside the folder of its saves, also of the one given with
+The game shows touch buttons on phones and tablets, also in their browsers.
+
+The game remembers the chosen folder and full screen in `settings.txt` beside the folder of its saves, also of the one given with
 `--saves-dir`.
 
 On the desktop the whole game can be played: the map and its turns, negotiation,

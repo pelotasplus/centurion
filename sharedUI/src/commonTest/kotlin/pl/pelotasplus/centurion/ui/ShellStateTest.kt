@@ -39,7 +39,6 @@ class ShellStateTest {
             assertEquals(setOf(pause), state.pauses())
             toggle()
         }
-        state.toggleTouchControls()
         assertEquals(emptySet(), state.pauses())
     }
 

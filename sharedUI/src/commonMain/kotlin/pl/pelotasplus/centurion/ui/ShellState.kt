@@ -7,21 +7,20 @@ import pl.pelotasplus.centurion.audio.MusicPlayer
 import pl.pelotasplus.centurion.data.LoadResult
 
 /**
- * Shell UI state. [load]: what the check of the game data gave. [settings]: read here, told of every change.
+ * Shell UI state. [load]: what the check of the game data gave. [touchControls]: whether the game shows its touch buttons.
  */
 class ShellState(
     val dataLocationLabel: String,
     val load: LoadResult,
     private val settings: SettingsStore = MemorySettingsStore(),
     music: MusicPlayer = MusicPlayer.silent(),
+    val touchControls: Boolean = false,
 ) {
     var helpOpen by mutableStateOf(false)
         private set
     var debugOpen by mutableStateOf(false)
         private set
     var settingsOpen by mutableStateOf(false)
-        private set
-    var touchControls by mutableStateOf(settings.current.touchControls)
         private set
     /** [SettingsStore.problem] */
     val settingsProblem: String? get() = settings.problem
@@ -37,11 +36,6 @@ class ShellState(
     fun debugFromSettings() {
         settingsOpen = false
         toggleDebug()
-    }
-
-    fun toggleTouchControls() {
-        touchControls = !touchControls
-        settings.update { it.copy(touchControls = touchControls) }
     }
 }
 

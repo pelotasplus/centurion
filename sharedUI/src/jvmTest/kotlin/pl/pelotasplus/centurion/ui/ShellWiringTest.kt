@@ -40,7 +40,7 @@ import kotlin.test.fail
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
 class ShellWiringTest {
     internal class Host(
-        val w: Int, val h: Int, fontScale: Float, music: MusicPlayer, settings: SettingsStore, window: Boolean,
+        val w: Int, val h: Int, fontScale: Float, music: MusicPlayer, touch: Boolean, settings: SettingsStore, window: Boolean,
         session: GameSession? = null,
     ) {
         /** How often the window was asked to change. */
@@ -50,7 +50,7 @@ class ShellWiringTest {
             it.machine.context = InputContext.ChariotRace
             it.liveProvider = { live }
         }
-        val state = ShellState("test-data", LoadResult.Ready(emptyMap()), settings, music)
+        val state = ShellState("test-data", LoadResult.Ready(emptyMap()), settings, music, touch)
         val scene = ImageComposeScene(w, h, Density(1f, fontScale)) {
             MaterialTheme {
                 Shell(
@@ -116,8 +116,6 @@ class ShellWiringTest {
             frames()
         }
 
-        fun touchSwitch(): SemanticsNode = nodes().single { it.config.getOrNull(SemanticsProperties.Role) == Role.Switch }
-
         /** Tabs to [node], as a player without a mouse would. */
         fun tabTo(node: () -> SemanticsNode?) {
             repeat(30) {
@@ -146,10 +144,10 @@ class ShellWiringTest {
     private fun host(
         w: Int, h: Int, fontScale: Float = 1f, music: MusicPlayer = MusicPlayer.silent(),
         touchControls: Boolean = true,
-        settings: SettingsStore = MemorySettingsStore(Settings(touchControls = touchControls)),
+        settings: SettingsStore = MemorySettingsStore(),
         window: Boolean = false, test: Host.() -> Unit,
     ) {
-        val host = Host(w, h, fontScale, music, settings, window)
+        val host = Host(w, h, fontScale, music, touchControls, settings, window)
         try {
             host.frames()
             assertFalse(host.s.paused, "the scene has the focus")
@@ -238,7 +236,7 @@ class ShellWiringTest {
             for ((i, panel) in listOf(
                 "Help" to listOf("Keys: Strategic map") + helpBindings(InputContext.StrategicMap).flatMap { listOf(it.keys, it.action) },
                 "Debug" to listOf("Debug", NO_DEBUG_POINT, "tick N\ncontext StrategicMap"),
-                "Settings" to listOf("Settings", "Game data: test-data", "Touch controls", NO_MUSIC),
+                "Settings" to listOf("Settings", "Game data: test-data", NO_MUSIC),
             ).withIndex()) {
                 val (button, content) = panel
                 tap(button)
@@ -265,7 +263,7 @@ class ShellWiringTest {
                 assertNotEquals(0, held, label)
             }
             tap("Settings")
-            assertEquals(listOf("Settings", "Game data: test-data", "Touch controls", NO_MUSIC), texts(), label)
+            assertEquals(listOf("Settings", "Game data: test-data", NO_MUSIC), texts(), label)
             assertEquals(setOf(GameSession.Pause.SettingsOpen), s.pauses, label)
             tap("Debug")
             assertEquals(listOf("Debug", NO_DEBUG_POINT, "tick N\ncontext $context"), texts().map { it.replace(Regex("^tick \\d+"), "tick N") }, label)
@@ -278,7 +276,6 @@ class ShellWiringTest {
         }
     }
 
-    /** Beside the touch switch, Debug takes no height of its own. */
     @Test
     fun debugShowsWholeInTheRaceAndTheArena() {
         for (context in listOf(InputContext.ChariotRace, InputContext.Arena)) for (on in listOf(true, false)) for (touch in listOf(true, false)) {
@@ -288,8 +285,6 @@ class ShellWiringTest {
                 openSettings(context)
                 fun whole(node: SemanticsNode, name: String) = assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, "$label: $name")
                 whole(nodes().single { text(it) == "Debug" }, "Debug")
-                val switch = nodes().single { it.config.getOrNull(SemanticsProperties.Role) == Role.Switch }
-                assertEquals(switch.boundsInRoot.center.y, buttons().getValue("Debug").y, 1f, "$label: side by side")
                 tap("Debug")
                 assertTrue(state.debugOpen, label)
             }
@@ -345,17 +340,11 @@ class ShellWiringTest {
     }
 
     @Test
-    fun touchButtonsFollowTheSetting() {
-        for ((w, h) in sizes) host(w, h) {
+    fun touchButtonsAreForTouchDevices() {
+        for ((w, h) in sizes) for (touch in listOf(true, false)) host(w, h, touchControls = touch) {
             live = true
             frames()
-            assertEquals(all, touchButtons())
-            state.toggleTouchControls()
-            frames()
-            assertEquals(emptySet(), touchButtons(), "${w}x$h: off")
-            state.toggleTouchControls()
-            frames()
-            assertEquals(all, touchButtons(), "${w}x$h: on again")
+            assertEquals(if (touch) all else emptySet(), touchButtons(), "${w}x$h touch $touch")
         }
     }
 
@@ -414,20 +403,8 @@ class ShellWiringTest {
     fun musicThatPlaysTakesNoRoomInSettings() {
         for (touch in listOf(true, false)) for ((w, h) in sizes) host(w, h, music = music(), touchControls = touch) {
             openSettings()
-            assertEquals(listOf("Settings", "Game data: test-data", "Touch controls"), texts(), "${w}x$h touch $touch")
+            assertEquals(listOf("Settings", "Game data: test-data"), texts(), "${w}x$h touch $touch")
         }
-    }
-
-    @Test
-    fun theTouchControlsComeBack() {
-        val settings = MemorySettingsStore()
-        host(640, 360, settings = settings) {
-            openSettings()
-            press(1, touchSwitch().boundsInRoot.center); lift(1)
-            assertTrue(state.touchControls)
-        }
-        assertEquals(Settings(touchControls = true), settings.current)
-        host(640, 360, settings = settings) { assertTrue(state.touchControls) }
     }
 
     @Test
@@ -443,7 +420,8 @@ class ShellWiringTest {
         host(640, 360, music = music(), settings = settings) {
             openSettings()
             assertFalse("Settings cannot be saved in /x" in texts())
-            press(1, touchSwitch().boundsInRoot.center); lift(1)
+            settings.update { it.copy(fullScreen = true) }
+            frames()
             assertTrue("Settings cannot be saved in /x" in texts(), "${texts()}")
         }
         host(640, 360, settings = settings) {
@@ -452,15 +430,16 @@ class ShellWiringTest {
         }
     }
 
-    /** The buttons are laid out anew then, and the panel with them: the shell's keys must live on. */
+    /** The button leaves with the focus on it: the shell's keys must live on. */
     @Test
-    fun theTouchSwitchByKeyboardKeepsTheKeys() = host(640, 360, music = music()) {
-        openSettings()
-        tabTo { nodes().single { it.config.getOrNull(SemanticsProperties.Role) == Role.Switch } }
+    fun theDebugButtonByKeyboardKeepsTheKeys() = host(640, 360, music = music()) {
+        openSettings(InputContext.ChariotRace)
+        tabTo { nodes().singleOrNull { text(it) == "Debug" } }
         key(Key.Spacebar)
-        assertFalse(state.touchControls)
-        key(Key.F2)
+        assertTrue(state.debugOpen)
         assertFalse(state.settingsOpen)
+        key(Key.F12)
+        assertFalse(state.debugOpen)
     }
 
     @Test
@@ -514,7 +493,7 @@ class ShellWiringTest {
                     assertTrue(shell.all { it.y in 0f..320f }, "$label: $shell")
                     val controls = buildList<Pair<String, () -> SemanticsNode?>> {
                         add("title" to { nodes().firstOrNull { text(it) == "Settings" && it.config.getOrNull(SemanticsProperties.Role) != Role.Button } })
-                        add("switch" to { nodes().singleOrNull { it.config.getOrNull(SemanticsProperties.Role) == Role.Switch } })
+                        add("data" to { nodes().singleOrNull { text(it) == "Game data: test-data" } })
                         if (context == InputContext.ChariotRace) add("debug" to { nodes().singleOrNull { text(it) == "Debug" } })
                     }
                     for ((name, node) in controls) assertTrue(scrollTo(node), "$label: $name")

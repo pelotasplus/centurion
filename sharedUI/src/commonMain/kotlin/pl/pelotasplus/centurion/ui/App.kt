@@ -90,9 +90,12 @@ fun CenturionApp(
     music: MusicPlayer = remember { MusicPlayer.silent() },
     settings: SettingsStore = remember { MemorySettingsStore() },
     onToggleFullScreen: (() -> Unit)? = null,
+    touchControls: Boolean = platformTouchControls(),
 ) {
     val saveStorage = remember(saves) { saves ?: platformSaveStorage() }
-    val state = remember(dataLocationLabel, load, music, settings) { ShellState(dataLocationLabel, load, settings, music) }
+    val state = remember(dataLocationLabel, load, music, settings, touchControls) {
+        ShellState(dataLocationLabel, load, settings, music, touchControls)
+    }
     DisposableEffect(music) { onDispose { music.close() } }
     var generation by remember { mutableStateOf(0) }
     MaterialTheme {
@@ -187,8 +190,8 @@ internal fun Shell(
             focus.requestFocus()
         }
     }
-    // A control in Settings or Debug may hold the focus when the panel closes or is laid out anew: the keys come back here.
-    LaunchedEffect(session, state.settingsOpen, state.debugOpen, state.touchControls) {
+    // A control in Settings or Debug may hold the focus when the panel closes: the keys come back here.
+    LaunchedEffect(session, state.settingsOpen, state.debugOpen) {
         focus.requestFocus()
     }
     // Entering a direct-drag context drops any pending map long-press so it cannot fire into LandBattle.

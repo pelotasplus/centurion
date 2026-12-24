@@ -43,8 +43,8 @@ class FileSettingsStoreTest {
         val store = FileSettingsStore(file)
         store.update { it.copy(dataDir = "/30") }
         assertEquals(Settings(dataDir = "/30").format(), file.readText())
-        store.update { it.copy(touchControls = true, dataDir = "/Zażółć") }
-        val expected = Settings(touchControls = true, dataDir = "/Zażółć")
+        store.update { it.copy(fullScreen = true, dataDir = "/Zażółć") }
+        val expected = Settings(fullScreen = true, dataDir = "/Zażółć")
         assertEquals(expected, store.current)
         assertEquals(expected, FileSettingsStore(file).current)
         assertEquals(listOf("settings.txt"), names())
@@ -93,14 +93,14 @@ class FileSettingsStoreTest {
     /** A good first line, but bytes that are not UTF-8: what can be read counts, and the file is kept as it was. */
     @Test
     fun brokenCharactersSetTheFileAside() {
-        val old = "centurion-settings 1\ntouch-controls=on\ndata-dir=/Spi\u00eble\nshape=\u00eb\nsize=2\n".toByteArray(Charsets.ISO_8859_1)
+        val old = "centurion-settings 1\nfull-screen=on\ndata-dir=/Spi\u00eble\nshape=\u00eb\nsize=2\n".toByteArray(Charsets.ISO_8859_1)
         given("")
         file.writeBytes(old)
         val store = FileSettingsStore(file)
-        assertEquals(Settings(touchControls = true), store.current, "no folder with a wrong name")
+        assertEquals(Settings(fullScreen = true), store.current, "no folder with a wrong name")
         store.update { it.copy(dataDir = "/20") }
         assertContentEquals(old, bad.readBytes())
-        assertEquals(Settings(touchControls = true, dataDir = "/20").format(listOf("size=2")), file.readText())
+        assertEquals(Settings(fullScreen = true, dataDir = "/20").format(listOf("size=2")), file.readText())
     }
 
     @Test

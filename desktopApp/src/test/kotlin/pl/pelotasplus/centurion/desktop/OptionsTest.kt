@@ -1,10 +1,8 @@
 package pl.pelotasplus.centurion.desktop
 
-import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.ui.FileSettingsStore
 import pl.pelotasplus.centurion.ui.Settings
-import pl.pelotasplus.centurion.ui.ShellState
 import pl.pelotasplus.centurion.ui.desktopSettingsFile
 import java.io.File
 import java.nio.file.Files
@@ -89,10 +87,9 @@ class OptionsTest {
         try {
             val options = parse("--data-dir", "/X", "--saves-dir", "$root/saves", "--seed", "4")
             val file = options.settingsInUse()
-            val state = ShellState(options.dataDir!!, LoadResult.Ready(emptyMap()), FileSettingsStore(file))
-            state.toggleTouchControls()
+            FileSettingsStore(file).update { it.copy(fullScreen = true) }
             assertEquals(File(root, "settings.txt"), file)
-            assertEquals(Settings(touchControls = true).format(), file.readText())
+            assertEquals(Settings(fullScreen = true).format(), file.readText())
             assertFalse("data-dir" in file.readText())
         } finally {
             root.deleteRecursively()
