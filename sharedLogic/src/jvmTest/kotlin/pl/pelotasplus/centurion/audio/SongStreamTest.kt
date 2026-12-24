@@ -1,8 +1,7 @@
-package pl.pelotasplus.centurion.audioprep
+package pl.pelotasplus.centurion.audio
 
 import pl.pelotasplus.centurion.archive.Archive
 import pl.pelotasplus.centurion.archive.BlockCodec
-import pl.pelotasplus.centurion.audio.SONGS
 import pl.pelotasplus.centurion.util.findCaseInsensitive
 import java.io.File
 import java.security.MessageDigest
@@ -21,7 +20,7 @@ class SongStreamTest {
             val song = data.songs[i]
             val ticks = streamTicks(songLength(song))
             assertEquals(expected.ticks, ticks)
-            assertStream(expected, stream(data.driver, song, ticks))
+            assertStream(expected, driverWrites(data.driver, song, ticks))
         }
     }
 
@@ -29,7 +28,7 @@ class SongStreamTest {
     fun rawSamplesMatchTheReference() {
         val data = gameMusicOrSkip() ?: return
         assertAll(SONGS.map { "song%02d".format(it.id) }) { i, expected ->
-            assertSamples(expected, stream(data.driver, data.songs[i], expected.ticks))
+            assertSamples(expected, data.driver, data.songs[i])
         }
     }
 
@@ -45,9 +44,9 @@ class SongStreamTest {
     fun syntheticSongsMatchTheModel() {
         val data = gameMusicOrSkip() ?: return
         assertAll(listOf("synthetic0", "synthetic1")) { variant, expected ->
-            val writes = stream(data.driver, synthetic(data.songs[1], variant), expected.ticks)
-            assertStream(expected, writes)
-            assertSamples(expected, writes)
+            val song = synthetic(data.songs[1], variant)
+            assertStream(expected, driverWrites(data.driver, song, expected.ticks))
+            assertSamples(expected, data.driver, song)
         }
     }
 
@@ -70,13 +69,6 @@ class SongStreamTest {
         return GameMusic(block("CENT", "ADLIB"), SONGS.map { block(it.archive, it.name) })
     }
 
-    private fun stream(driver: ByteArray, song: ByteArray, ticks: Int): List<OplWrite> =
-        AdLibDriver(driver).run {
-            play(song)
-            repeat(ticks) { tick() }
-            writes
-        }
-
     /** Runs [check] for all [names] in parallel; one failure does not hide the others. */
     private fun assertAll(names: List<String>, check: (Int, Reference) -> Unit) {
         val failures = names.indices.toList().parallelStream()
@@ -90,9 +82,11 @@ class SongStreamTest {
         assertEquals(expected.stream, sha256(writes.joinToString("") { "${it.tick} ${it.reg} ${it.value}\n" }.toByteArray()), "stream")
     }
 
-    private fun assertSamples(expected: Reference, writes: List<OplWrite>) {
-        val samples = renderRaw(writes, expected.ticks)
-        assertEquals(expected.samples, samples.size, "samples")
+    /** The song as it is played live. */
+    private fun assertSamples(expected: Reference, driver: ByteArray, song: ByteArray) {
+        assertEquals(expected.samples, samplesFor(expected.ticks.toLong()).toInt(), "samples")
+        val chip = SongChip(driver, song)
+        val samples = ShortArray(expected.samples) { chip.next().toShort() }
         assertEquals(expected.pcm, sha256(samples), "pcm")
     }
 

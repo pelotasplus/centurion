@@ -1,11 +1,9 @@
 package pl.pelotasplus.centurion.ui
 
-import pl.pelotasplus.centurion.audio.MusicManifest
+import pl.pelotasplus.centurion.audio.GameSongs
 import pl.pelotasplus.centurion.audio.MusicPlayer
-import pl.pelotasplus.centurion.audio.MusicStatus
-import pl.pelotasplus.centurion.audio.checkMusic
+import pl.pelotasplus.centurion.data.LoadResult
 import java.io.File
-import java.io.IOException
 
 fun desktopSavesDir(
     osName: String = System.getProperty("os.name").orEmpty(),
@@ -22,27 +20,8 @@ fun desktopSavesDir(
             ?: File(userHome, ".local/share/centurion/saves")
 }
 
-/** Where the game looks for its songs, and makes them. */
-fun desktopMusicDir(
-    osName: String = System.getProperty("os.name").orEmpty(),
-    env: Map<String, String> = System.getenv(),
-    userHome: String = System.getProperty("user.home").orEmpty(),
-): File = desktopSavesDir(osName, env, userHome).resolveSibling("music")
-
 fun desktopSettingsFile(savesDir: File = desktopSavesDir()): File =
     savesDir.absoluteFile.normalize().resolveSibling("settings.txt")
 
-/** What [dir] has. The manifest comes with Ready only. */
-fun checkMusicFolder(dir: File): Pair<MusicStatus, MusicManifest?> {
-    fun file(name: String) = File(dir, name).takeIf { it.isFile }
-    val list = file(MusicManifest.FILE)?.let {
-        try { it.readText() } catch (_: IOException) { "" } // there, but not usable
-    }
-    return checkMusic(list) { file(it)?.length() }
-}
-
-/** The player for the songs in [dir]: silent unless they are complete. Its owner closes it. */
-fun desktopMusic(dir: File): MusicPlayer {
-    val (status, manifest) = checkMusicFolder(dir)
-    return MusicPlayer(status, manifest, if (status == MusicStatus.Ready) JavaSoundOutput(dir) else null)
-}
+/** The player for the songs in the game's files. Its owner closes it. */
+fun desktopMusic(data: LoadResult.Ready): MusicPlayer = MusicPlayer(GameSongs(data)::song, JavaSoundOutput())

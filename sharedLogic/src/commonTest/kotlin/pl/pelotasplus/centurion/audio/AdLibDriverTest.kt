@@ -1,28 +1,27 @@
-package pl.pelotasplus.centurion.audioprep
+package pl.pelotasplus.centurion.audio
 
-import pl.pelotasplus.centurion.audioprep.SyntheticAdLib.UNUSED
-import pl.pelotasplus.centurion.audioprep.SyntheticAdLib.song
+import pl.pelotasplus.centurion.audio.SyntheticAdLib.UNUSED
+import pl.pelotasplus.centurion.audio.SyntheticAdLib.song
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Invented driver tables and songs. Program 1 is instrument 6: level 56, one semitone down. Program 2 is 7: level 57, no transpose. */
 class AdLibDriverTest {
     @Test
     fun resetComesFirst() {
-        val driver = AdLibDriver(SyntheticAdLib.blob)
-        driver.play(song(listOf(3), 0xFC, 0x81))
+        val writes = driverWrites(SyntheticAdLib.blob, song(listOf(3), 0xFC, 0x81), ticks = 0)
         val expected = listOf(OplWrite(0, 0x01, 0x20), OplWrite(0, 0x04, 0xE0)) +
             SyntheticAdLib.resetList.reversed().map { OplWrite(0, it, 0) } +
             SyntheticAdLib.levels.reversed().map { OplWrite(0, it, 0x3F) }
         assertEquals(121, expected.size)
-        assertEquals(expected, driver.writes)
+        assertEquals(expected, writes)
     }
 
     @Test
     fun drumVoicesAreLoadedAfterTheReset() {
-        val driver = AdLibDriver(SyntheticAdLib.blob)
-        driver.play(song(List(5) { UNUSED } + listOf(9, 9), 0xFC, 0x81))
-        assertEquals(load(0, voice = 5, instrument = 4) + load(0, voice = 6, instrument = 5), driver.writes.drop(121))
+        val writes = driverWrites(SyntheticAdLib.blob, song(List(5) { UNUSED } + listOf(9, 9), 0xFC, 0x81), ticks = 0)
+        assertEquals(load(0, voice = 5, instrument = 4) + load(0, voice = 6, instrument = 5), writes.drop(121))
     }
 
     @Test
@@ -154,12 +153,8 @@ class AdLibDriverTest {
         assertEquals(expected, play(song, ticks))
 
     /** The writes of the ticks, without those of `play`. */
-    private fun play(song: ByteArray, ticks: Int): List<OplWrite> {
-        val driver = AdLibDriver(SyntheticAdLib.blob)
-        driver.play(song)
-        repeat(ticks) { driver.tick() }
-        return driver.writes.filter { it.tick > 0 }
-    }
+    private fun play(song: ByteArray, ticks: Int): List<OplWrite> =
+        driverWrites(SyntheticAdLib.blob, song, ticks).filter { it.tick > 0 }
 
     private fun writes(tick: Int, vararg registers: Pair<Int, Int>) = registers.map { (reg, value) -> OplWrite(tick, reg, value) }
 
@@ -173,5 +168,17 @@ class AdLibDriverTest {
             0x20 + op2 to data[4], 0x40 + op2 to data[5], 0x60 + op2 to data[6], 0x80 + op2 to data[7],
             0xC0 + voice to data[8], 0xE0 + op1 to data[10], 0xE0 + op2 to data[11],
         )
+    }
+
+    @Test
+    fun onlyASongThatEndsStopsPlaying() {
+        for ((mark, playing) in listOf(0x80 to true, 0x81 to false)) {
+            val driver = AdLibDriver(SyntheticAdLib.blob) { _, _ -> }
+            driver.play(song(listOf(3), 0x93, 60, 100, 2, 0xFC, mark))
+            repeat(2) { driver.tick() }
+            assertTrue(driver.playing)
+            driver.tick()
+            assertEquals(playing, driver.playing)
+        }
     }
 }

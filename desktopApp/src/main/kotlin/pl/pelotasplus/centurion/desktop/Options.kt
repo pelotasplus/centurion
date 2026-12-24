@@ -12,7 +12,6 @@ class BadOption(message: String) : IllegalArgumentException(message)
 class Options(
     val dataDir: String?,
     val savesDir: File?,
-    val musicDir: File?,
     val settingsFile: File?,
     val boot: () -> BootOptions,
 )
@@ -24,7 +23,6 @@ fun parseOptions(args: Array<String>, millisSinceMidnight: () -> Long): Options 
     return Options(
         dataDir = path(args, "--data-dir"),
         savesDir = path(args, "--saves-dir")?.let(::File),
-        musicDir = path(args, "--music-dir")?.let(::File),
         settingsFile = path(args, "--settings-file")?.let(::File),
         // Without a seed the local time (Q-BOOT-12).
         boot = { BootOptions(biosTicks = seed ?: MainStartup.biosTicks(millisSinceMidnight()), noMouse = noMouse) },

@@ -2,12 +2,8 @@ package pl.pelotasplus.centurion.ui
 
 import pl.pelotasplus.centurion.audio.MUSIC_RATE
 import pl.pelotasplus.centurion.audio.MusicOutput
-import pl.pelotasplus.centurion.audio.Pcm
-import pl.pelotasplus.centurion.audio.TrackInfo
+import pl.pelotasplus.centurion.audio.MusicSource
 import pl.pelotasplus.centurion.audio.TrackMixer
-import pl.pelotasplus.centurion.audio.Wav
-import java.io.File
-import java.io.IOException
 import java.util.concurrent.locks.ReentrantLock
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
@@ -23,22 +19,17 @@ interface AudioLine {
 }
 
 /**
- * Plays the WAV files of a folder on the desktop's sound device.
+ * Plays songs on the desktop's sound device.
  *
  * The callers only leave their wishes under [lock]. The thread `centurion-music` collects them before each block
- * and does the rest: it alone uses the mixer, the files and the line. So no caller waits for a disk or a device.
+ * and does the rest: it alone uses the mixer, the songs and the line. So no caller waits for a device or a chip.
  *
  * With nothing to play it closes the line and sleeps. A device that is lost silences the song; the next [start]
  * tries again.
  */
-class JavaSoundOutput internal constructor(
-    private val openLine: () -> AudioLine?,
-    private val load: (TrackInfo) -> Pcm?,
-) : MusicOutput {
-    constructor(dir: File, openLine: () -> AudioLine? = ::openDefaultLine) : this(openLine, { loadTrack(dir, it) })
-
+class JavaSoundOutput(private val openLine: () -> AudioLine? = ::openDefaultLine) : MusicOutput {
     /** A change of song; null: silence. */
-    private class Cue(val track: TrackInfo?)
+    private class Cue(val song: MusicSource?)
 
     private val lock = ReentrantLock()
     private val changed = lock.newCondition()
@@ -53,15 +44,13 @@ class JavaSoundOutput internal constructor(
     // The thread's own.
     private var mixer = TrackMixer()
     private var line: AudioLine? = null
-    /** Is loaded when the song before it is silent. */
-    private var next: TrackInfo? = null
     private var quietBlocks = 0
     private val samples = ShortArray(BLOCK)
     private val bytes = ByteArray(2 * BLOCK)
 
     internal val thread = thread(isDaemon = true, name = "centurion-music") { run() }
 
-    override fun start(track: TrackInfo) = tell { cue = Cue(track) }
+    override fun start(song: MusicSource) = tell { cue = Cue(song) }
     override fun stop() = tell { cue = Cue(null) }
     override fun setPaused(on: Boolean) = tell { paused = on }
     override fun setGain(gain: Float) = tell { this.gain = gain }
@@ -78,7 +67,6 @@ class JavaSoundOutput internal constructor(
             while (takeWishes()) {
                 when {
                     !mixer.idle -> { quietBlocks = 0; playBlock() }
-                    next != null -> loadNext()
                     // Behind the fade, silence for longer than the device's buffer: closing the line cuts nothing.
                     line != null -> if (quietBlocks++ < QUIET_BLOCKS) playBlock() else closeLine()
                 }
@@ -90,24 +78,13 @@ class JavaSoundOutput internal constructor(
 
     /** Sleeps while there is nothing to do. False: closed. */
     private fun takeWishes(): Boolean = lock.withLock {
-        while (!news && mixer.idle && next == null && line == null) changed.awaitUninterruptibly()
+        while (!news && mixer.idle && line == null) changed.awaitUninterruptibly()
         news = false
-        cue?.let {
-            mixer.stop()
-            next = it.track
-        }
+        cue?.let { if (it.song != null) mixer.start(it.song) else mixer.stop() }
         cue = null
         mixer.paused = paused
         mixer.gain = gain
         !closed
-    }
-
-    /** A cue that came while the file was read replaces this song before its first block ([takeWishes]). */
-    private fun loadNext() {
-        // A song that is too big for the memory is silent, and the thread lives on.
-        val pcm = try { next?.let(load) } catch (_: OutOfMemoryError) { null }
-        next = null
-        if (pcm != null) mixer.start(pcm)
     }
 
     private fun playBlock() {
@@ -144,21 +121,6 @@ class JavaSoundOutput internal constructor(
         /** 1 s: a song that follows soon finds the line still open. */
         const val QUIET_BLOCKS = 100
     }
-}
-
-/** Null if the file is missing, damaged or not the one of the list. */
-private fun loadTrack(dir: File, track: TrackInfo): Pcm? {
-    val file = File(dir, track.file)
-    // The length first: a file that is far too big must not be read.
-    if (!file.isFile || file.length() != Wav.sizeOf(track.frames)) return null
-    val samples = try {
-        Wav.read(file.readBytes())
-    } catch (_: IOException) {
-        null
-    }
-    val loopStart = track.loopStart
-    if (samples == null || samples.size != track.frames) return null
-    return if (loopStart == null || loopStart in samples.indices) Pcm(samples, loopStart) else null
 }
 
 /** The system's default device, in mono or else in stereo; null if there is none. */

@@ -13,7 +13,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** The whole game in a [GameSession], as the app runs it, with and without music files. */
+/** The whole game in a [GameSession], as the app runs it, with and without music. */
 class SongTourSessionTest {
 
     private class Point(
@@ -108,7 +108,7 @@ class SongTourSessionTest {
     }
 
     @Test
-    fun musicFilesDoNotChangeTheGame() {
+    fun musicDoesNotChangeTheGame() {
         val ready = readyOrSkip() ?: return
         val output = RecordingOutput()
         val silent = tour(ready, MusicPlayer.silent())

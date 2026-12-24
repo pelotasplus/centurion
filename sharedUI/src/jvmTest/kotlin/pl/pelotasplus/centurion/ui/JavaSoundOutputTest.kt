@@ -1,20 +1,15 @@
 package pl.pelotasplus.centurion.ui
 
-import pl.pelotasplus.centurion.audio.MusicManifest
-import pl.pelotasplus.centurion.audio.MusicStatus
-import pl.pelotasplus.centurion.audio.Pcm
-import pl.pelotasplus.centurion.audio.SONGS
-import pl.pelotasplus.centurion.audio.TrackInfo
+import pl.pelotasplus.centurion.audio.GameSongs
+import pl.pelotasplus.centurion.audio.MusicPlayer
+import pl.pelotasplus.centurion.audio.MusicSource
 import pl.pelotasplus.centurion.audio.TrackMixer
-import pl.pelotasplus.centurion.audio.Wav
-import java.io.File
 import java.lang.reflect.Proxy
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import javax.sound.sampled.SourceDataLine
-import kotlin.io.path.createTempDirectory
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,7 +20,6 @@ import kotlin.test.fail
 
 /** With a [FakeLine]: no test here opens a sound device. */
 class JavaSoundOutputTest {
-    private val dir = createTempDirectory("music").toFile()
     private val lines = LinkedBlockingQueue<FakeLine>()
     private val outputs = mutableListOf<JavaSoundOutput>()
 
@@ -66,48 +60,50 @@ class JavaSoundOutputTest {
         fun release() { released = true; blocks.clear() }
     }
 
-    private fun output(openLine: () -> AudioLine? = { FakeLine().also(lines::put) }) = JavaSoundOutput(dir, openLine).also(outputs::add)
+    private fun output(openLine: () -> AudioLine? = { FakeLine().also(lines::put) }) = JavaSoundOutput(openLine).also(outputs::add)
 
     private fun line(): FakeLine = (lines.poll(5, SECONDS) ?: fail("no line opened")).also(used::add)
     private val used = mutableListOf<FakeLine>()
 
-    /** A file whose samples run from [base] up, so that each place is known by its sample. */
-    private fun track(song: Int, frames: Int, base: Int, loopStart: Int? = null) =
-        track(song, ShortArray(frames) { (base + it % 1000).toShort() }, loopStart)
+    /** Its samples run from [base] up, so that each place is known by its sample. */
+    private fun track(frames: Int, base: Int, loopStart: Int? = null) =
+        Track(ShortArray(frames) { (base + it % 1000).toShort() }, loopStart)
 
-    private fun track(song: Int, samples: ShortArray, loopStart: Int?): Pair<TrackInfo, ShortArray> {
-        File(dir, "s$song.wav").writeBytes(Wav.write(samples))
-        return TrackInfo(song, "s$song.wav", samples.size, loopStart) to samples
+    /** Plays [samples], then again and again from [loopStart]; null: once. */
+    private class Track(val samples: ShortArray, val loopStart: Int?) {
+        fun source() = object : MusicSource {
+            private var position = 0
+            override val ended get() = position == samples.size
+            override fun next(): Short = samples[position++].also { if (ended && loopStart != null) position = loopStart }
+        }
     }
+
+    private fun JavaSoundOutput.start(track: Track) = start(track.source())
 
     @AfterTest
     fun close() {
         outputs.forEach { it.close() }
-        try {
-            // A line may be opened late: let go of all of them until the threads are gone.
-            val inTime = deadline("a thread runs on")
-            for (o in outputs) while (o.thread.isAlive) {
-                inTime()
-                (used + lines).forEach { it.release() }
-                o.thread.join(5)
-            }
-        } finally {
-            dir.deleteRecursively()
+        // A line may be opened late: let go of all of them until the threads are gone.
+        val inTime = deadline("a thread runs on")
+        for (o in outputs) while (o.thread.isAlive) {
+            inTime()
+            (used + lines).forEach { it.release() }
+            o.thread.join(5)
         }
     }
 
     @Test
     fun aTrackReachesTheLineSampleForSample() {
-        val (track, samples) = track(1, 2500, 1000, loopStart = 700)
+        val track = track(2500, 1000, loopStart = 700)
         output().start(track)
-        val loop = samples.drop(700)
-        assertEquals(samples.toList() + loop + loop + loop, line().take(2500 + 3 * 1800))
+        val loop = track.samples.drop(700)
+        assertEquals(track.samples.toList() + loop + loop + loop, line().take(2500 + 3 * 1800))
     }
 
     @Test
     fun stopAndPauseEndInSilence() {
         val out = output()
-        val (track, _) = track(1, 5000, 10_000, loopStart = 0)
+        val track = track(5000, 10_000, loopStart = 0)
         out.start(track)
         for (silence in listOf({ out.setPaused(true) }, { out.stop() })) {
             val line = line()
@@ -126,7 +122,7 @@ class JavaSoundOutputTest {
     @Test
     fun aPausedSongGoesOnFromItsPlace() {
         val out = output()
-        val (track, samples) = track(1, 5000, 10_000)
+        val track = track(5000, 10_000)
         out.start(track)
         val first = line()
         val heard = first.block().toList()
@@ -134,30 +130,30 @@ class JavaSoundOutputTest {
         val before = (heard + first.untilClosed()).count { it != 0.toShort() }
         out.setPaused(false)
         val after = line().untilClosed().dropLastWhile { it == 0.toShort() }
-        assertTrue(before < samples.size)
+        assertTrue(before < track.samples.size)
         // The first sample of the new fade has the level 0.
-        assertEquals(samples.size, before + after.size)
-        assertEquals(samples.drop(before + TrackMixer.FADE), after.drop(TrackMixer.FADE))
+        assertEquals(track.samples.size, before + after.size)
+        assertEquals(track.samples.drop(before + TrackMixer.FADE), after.drop(TrackMixer.FADE))
     }
 
     @Test
     fun aSongStartedWhilePausedWaits() {
         val out = output()
-        val (track, samples) = track(1, 1000, 10_000)
+        val track = track(1000, 10_000)
         out.setPaused(true)
         out.start(track)
         out.setGain(0.5f)
         out.setGain(1f)
         assertNull(lines.poll(20, MILLISECONDS), "no device while paused")
         out.setPaused(false)
-        assertEquals(samples.toList(), line().take(1000))
+        assertEquals(track.samples.toList(), line().take(1000))
     }
 
     @Test
     fun Q_AUDIO_05_aMutedSongRunsOn() {
         val out = output()
         // Each block has its own value.
-        val (track, _) = track(1, ShortArray(480 * 1000) { (1000 + it / 480).toShort() }, loopStart = 0)
+        val track = Track(ShortArray(480 * 1000) { (1000 + it / 480).toShort() }, loopStart = 0)
         out.start(track)
         val line = line()
         var taken = 0
@@ -183,8 +179,8 @@ class JavaSoundOutputTest {
             override fun close() = lostClosed.countDown()
         }
         val out = output { listOf(null, lost, good)[tries++].also { opened.put(tries) } }
-        val (track, samples) = track(1, 1000, 10_000, loopStart = 0)
-        val half = samples.map { (it * 0.5f).let(Math::round).toShort() }
+        val track = track(1000, 10_000, loopStart = 0)
+        val half = track.samples.map { (it * 0.5f).let(Math::round).toShort() }
         out.setGain(0.5f)
         out.start(track)
         assertEquals(1, opened.poll(5, SECONDS))
@@ -211,94 +207,29 @@ class JavaSoundOutputTest {
         val out = output {
             when (++tries) { 1 -> { failed.put(1); error("none") }; 2 -> broken; else -> good }
         }
-        val (track, samples) = track(1, 1000, 10_000)
+        val track = track(1000, 10_000)
         for (n in 1..2) { out.start(track); assertEquals(n, failed.poll(5, SECONDS)) }
         out.start(track)
-        assertEquals(samples.toList(), good.take(1000))
-    }
-
-    @Test
-    fun aDamagedFileSilencesOnlyThatSong() {
-        val out = output()
-        val (whole, samples) = track(1, 1000, 10_000, loopStart = 0)
-        val (cut, _) = track(2, 1000, 20_000)
-        File(dir, cut.file).writeBytes(File(dir, cut.file).readBytes().copyOf(1500))
-        val (longer, _) = track(3, 1000, 20_000)
-        val (noWav, _) = track(4, 1000, 20_000)
-        File(dir, noWav.file).writeBytes(ByteArray(2044))
-        val folder = File(dir, "folder.wav").apply { mkdir() }
-        val bad = listOf(
-            cut, longer.copy(frames = 999), noWav, whole.copy(loopStart = 1000), whole.copy(loopStart = -1),
-            TrackInfo(5, "absent.wav", 1000, null), TrackInfo(6, folder.name, 1000, null),
-        )
-        for (track in bad) {
-            out.start(whole)
-            val line = line()
-            assertEquals(samples.toList(), line.take(1000), "before $track")
-            out.start(track)
-            val tail = line.untilClosed()
-            assertTrue(tail.all { it < 12_000 }, "$track is not heard")
-            assertEquals(0, tail.last(), "$track: like a stop")
-        }
-    }
-
-    @Test
-    fun aSongTooBigForTheMemorySilencesOnlyItself() {
-        val big = TrackInfo(1, "big", 1000, null)
-        val good = TrackInfo(2, "good", 1000, null)
-        val samples = ShortArray(1000) { (10_000 + it).toShort() }
-        val tried = CountDownLatch(1)
-        val out = JavaSoundOutput({ FakeLine().also(lines::put) }) { track ->
-            if (track == big) { tried.countDown(); throw OutOfMemoryError("only a test") }
-            Pcm(samples, null)
-        }.also(outputs::add)
-        out.start(big)
-        assertTrue(tried.await(5, SECONDS))
-        out.start(good)
-        assertEquals(samples.toList(), line().take(1000))
+        assertEquals(track.samples.toList(), good.take(1000))
     }
 
     @Test
     fun onlyTheLastSongCounts() {
         val out = output()
-        val all = (1..5).map { track(it, 1000, it * 2000, loopStart = 0).first }
+        val all = (1..5).map { track(1000, it * 2000, loopStart = 0) }
         out.start(all[0])
         val line = line()
         line.block()
         // The thread is held up by the line while these come.
-        all.drop(1).forEach(out::start)
-        line.blockWhere("the last song") { it.max() >= 10_000 }.let { b -> assertTrue(b.all { it >= 10_000 }) }
+        all.drop(1).forEach { out.start(it) }
+        line.blockWhere("the last song") { it.max() >= 10_000 }
+            .let { b -> assertTrue(b.all { it < 3000 || it >= 10_000 }, "the end of the first song, then the last") }
         repeat(20) { assertTrue(line.block().all { it >= 10_000 }) }
-    }
-
-    /** The file of the first song takes its time; what comes meanwhile decides. */
-    @Test
-    fun aSongThatLoadsTooLateIsNeverHeard() {
-        val slow = TrackInfo(1, "slow", 1000, 0)
-        val fast = TrackInfo(2, "fast", 1000, 0)
-        fun samples(track: TrackInfo) = Pcm(ShortArray(1000) { (track.song * 1000).toShort() }, 0)
-        for (next in listOf(fast, null)) {
-            val reached = CountDownLatch(1)
-            val gate = CountDownLatch(1)
-            val out = JavaSoundOutput({ FakeLine().also(lines::put) }) { track ->
-                if (track == slow) { reached.countDown(); gate.await(5, SECONDS) }
-                samples(track)
-            }.also(outputs::add)
-            out.start(slow)
-            assertTrue(reached.await(5, SECONDS))
-            if (next != null) out.start(next) else out.stop()
-            gate.countDown()
-            if (next == null) {
-                assertNull(lines.poll(50, MILLISECONDS), "nothing after a stop")
-                out.start(fast)
-            }
-            assertEquals(List(1000) { 2000.toShort() }, line().take(1000))
-        }
     }
 
     @Test
     fun closeEndsTheThread() {
-        val (track, _) = track(1, 1000, 10_000, loopStart = 0)
+        val track = track(1000, 10_000, loopStart = 0)
         val playing = output()
         playing.start(track)
         val line = line()
@@ -320,7 +251,7 @@ class JavaSoundOutputTest {
     @Test
     fun aSleepingThreadNeedsNoTime() {
         val out = output()
-        val (track, _) = track(1, 1000, 10_000)
+        val track = track(1000, 10_000)
         out.start(track)
         line().untilClosed()
         val asleep = { out.thread.state == Thread.State.WAITING }
@@ -363,21 +294,15 @@ class JavaSoundOutputTest {
         assertEquals(listOf<Byte>(1, 2, 1, 2, 3, 4, 3, 4), got)
     }
 
+    /** The title song: it is there without any step before. */
     @Test
-    fun aFolderGivesItsPlayer() {
-        fun status() = desktopMusic(dir).also { it.close() }.status
-        assertEquals(MusicStatus.Missing, status())
-        val tracks = SONGS.map { song ->
-            File(dir, "${song.name}.wav").writeBytes(Wav.write(ShortArray(10 + song.id)))
-            TrackInfo(song.id, "${song.name}.wav", 10 + song.id, null)
-        }
-        val list = File(dir, MusicManifest.FILE).apply { writeText(MusicManifest(tracks).format()) }
-        assertEquals(MusicStatus.Ready, status())
-        val first = File(dir, tracks[0].file)
-        assertTrue(first.delete() && first.mkdir())
-        assertEquals(MusicStatus.Unusable, status(), "a folder is no song")
-        assertTrue(list.delete() && list.mkdir())
-        assertEquals(MusicStatus.Missing, status())
+    fun theGamesOwnSongReachesTheLine() {
+        val songs = GameSongs(readyOrSkip() ?: return)
+        MusicPlayer(songs::song, output()).play(0)
+        val song = songs.song(0)!!
+        val expected = List(48_000) { song.next() }
+        assertTrue(expected.max() > 1000, "max ${expected.max()}")
+        assertEquals(expected, line().take(48_000))
     }
 }
 

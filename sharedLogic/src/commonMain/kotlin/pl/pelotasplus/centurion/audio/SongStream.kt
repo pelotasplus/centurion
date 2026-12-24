@@ -1,4 +1,4 @@
-package pl.pelotasplus.centurion.audioprep
+package pl.pelotasplus.centurion.audio
 
 /** What a song asks for. */
 internal interface SongEvents {

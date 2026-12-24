@@ -44,7 +44,7 @@ suspend fun GameScheduler.bootInit(
     ds.w16(PANEL_COLOUR, 0x1A)
     ds.w16(PROMPT_ERASE, 0x10C)
     ds.w8(0x636C, 'm'.code)
-    // 017f:5E86 (ov1:B255) and the AdLib detection before it (ov1:B0FB), with or without music files (Q-AUDIO-06).
+    // 017f:5E86 (ov1:B255) and the AdLib detection before it (ov1:B0FB), also where the music cannot play (Q-AUDIO-06).
     ds.w8(GameMachine.SOUND_ON_DS, 0xFF)
     ds.w8(0x3EEA, 0x12) // driver: AdLib
     ds.w16(0x3EEC, 0xFFFF) // driver loaded

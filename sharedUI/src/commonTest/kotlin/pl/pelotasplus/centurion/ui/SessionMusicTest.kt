@@ -1,11 +1,9 @@
 package pl.pelotasplus.centurion.ui
 
-import pl.pelotasplus.centurion.audio.MusicManifest
 import pl.pelotasplus.centurion.audio.MusicOutput
 import pl.pelotasplus.centurion.audio.MusicPlayer
-import pl.pelotasplus.centurion.audio.MusicStatus
+import pl.pelotasplus.centurion.audio.MusicSource
 import pl.pelotasplus.centurion.audio.SONGS
-import pl.pelotasplus.centurion.audio.TrackInfo
 import pl.pelotasplus.centurion.boot.BootOutcome
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
@@ -21,11 +19,16 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+private class NumberedSong(val id: Int) : MusicSource {
+    override val ended = false
+    override fun next(): Short = 0
+}
+
 /** Notes what a [MusicPlayer] asks of its output. */
 internal class RecordingOutput : MusicOutput {
     private val calls = mutableListOf<String>()
 
-    override fun start(track: TrackInfo) { calls += "start ${track.song}" }
+    override fun start(song: MusicSource) { calls += "start ${(song as NumberedSong).id}" }
     override fun stop() { calls += "stop" }
     override fun setPaused(on: Boolean) { calls += "paused $on" }
     override fun setGain(gain: Float) { calls += "gain $gain" }
@@ -34,7 +37,7 @@ internal class RecordingOutput : MusicOutput {
     /** The calls since the last time. */
     fun take() = calls.toList().also { calls.clear() }
 
-    fun player() = MusicPlayer(MusicStatus.Ready, MusicManifest(SONGS.map { TrackInfo(it.id, "${it.name}.wav", 1, null) }), this)
+    fun player() = MusicPlayer({ id -> NumberedSong(id).takeIf { id in SONGS.indices } }, this)
 }
 
 class SessionMusicTest {

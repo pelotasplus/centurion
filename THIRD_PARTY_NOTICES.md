@@ -2,7 +2,7 @@
 
 ## ymfm
 
-`audioPrep/src/main/kotlin/pl/pelotasplus/centurion/audioprep/Opl2.kt` is a Kotlin port of the
+`sharedLogic/src/commonMain/kotlin/pl/pelotasplus/centurion/audio/Opl2.kt` is a Kotlin port of the
 YM3812 (OPL2) part of [ymfm](https://github.com/aaronsgiles/ymfm), commit
 `7c14828549bcfc0fde5347aa32518eb25386d68b`.
 

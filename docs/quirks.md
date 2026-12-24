@@ -1184,7 +1184,7 @@ Note, an enemy fleet of mixed kinds: once a flagship has sunk or the enemy has f
 ### Q-AUDIO-05 Sound off mutes the song, it does not stop it
 - Subsystem: audio / Ctrl+S (`017f:0428`, `DS:3EE9`)
 - Proof: Ctrl+S flips `DS:3EE9` and cuts all notes, but the song runs on silently. In DOS a note held over the return stays silent until its next strike
-- Observed: the port plays a recording of the song, which has the held note in it
+- Observed: the port turns the sound down; the driver and its chip run on, with the held note
 - Test vector: mute 48,000 frames, unmute → the sample heard is the one at that position, not at the pause
 - Differs from DOS: a note held over the return is heard at once, so the sound returns a moment earlier. Off and on fade over 240 frames (5 ms) from the level reached
 - Decision: deterministic-default
@@ -1200,7 +1200,7 @@ Note, an enemy fleet of mixed kinds: once a flagship has sunk or the enemy has f
 - Test vector: after `bootInit`: `3EE9` = `FF`, `3EEA` = `12`, `3EEC` = `FFFF`. Armenia: `play(11)`, 432 ticks, `play(12)`; Alpes: 9 and 10. Sound off: 12 or 10 at once. Click or key on tick 100 of the wait → `play(12)` (Alpes: 10) at once and no command bar
 - Differs from DOS: a click or a key ends the wait and is used up by that; the next one opens the command bar. Without one the wait is as in DOS
 - Decision: fixed
-- Rationale: the player should not have to wait 6 seconds before each battle. The values are the same with and without music files, so music never changes the game; without them the wait is silent
+- Rationale: the player should not have to wait 6 seconds before each battle. The values are the same where the music cannot play, so music never changes the game; there the wait is silent
 - Owner discussion: 2026-12-23, Recommend value (faithful) adopted; 2026-12-24, the owner found the wait annoying, so it can be skipped
 - Tests: `InitTest.Q_AUDIO_06_soundIsOnAfterTheQuestion`, `InitTest.ctrlSTurnsItOff`, `BattleEndToEndTest.Q_AUDIO_06_theFanfareComesFirst`, `BattleEndToEndTest.Q_AUDIO_06_noFanfareWithSoundOff`, `LandBattleFlowTest.fanfareWaits432TicksWhenSoundEnabled`, `LandBattleFlowTest.Q_AUDIO_06_aPressEndsTheFanfare`, `LandBattleFlowTest.Q_AUDIO_06_onlyAPressEndsTheFanfare`, `BattleInputTest.Q_AUDIO_06_aTapOnlyEndsTheFanfare`, `LandBattleFlowTest.Q_AUDIO_06_theTacticMenuClickDoesNotCount`, `LandBattleFlowTest.Q_AUDIO_06_ctrlSDuringTheFanfareKeepsTheWait`, `FullDataTest.bootInitMatchesSlice67`, `BootStateTest.dsAndRngAtHandoff`, `SongTourTest.battleAndBack`, `SongTourTest.barbarianBattleAndBack`, `SongTourSessionTest.musicFilesDoNotChangeTheGame`
 - Status: decided

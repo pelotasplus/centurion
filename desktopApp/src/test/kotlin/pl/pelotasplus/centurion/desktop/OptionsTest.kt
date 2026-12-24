@@ -1,6 +1,5 @@
 package pl.pelotasplus.centurion.desktop
 
-import pl.pelotasplus.centurion.audio.MusicStatus
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.ui.FileSettingsStore
@@ -24,7 +23,6 @@ class OptionsTest {
         for ((name, value) in listOf<Pair<String, (Options) -> String?>>(
             "--data-dir" to { it.dataDir },
             "--saves-dir" to { it.savesDir?.path },
-            "--music-dir" to { it.musicDir?.path },
             "--settings-file" to { it.settingsFile?.path },
         )) {
             assertNull(value(parse()), name)
@@ -82,14 +80,14 @@ class OptionsTest {
     fun theSettingsFollowTheSaves() {
         assertEquals(File("/a/s.txt"), parse("--settings-file", "/a/s.txt", "--saves-dir", "/b/saves").settingsInUse())
         assertEquals(File("/b/settings.txt"), parse("--saves-dir", "/b/saves").settingsInUse())
-        assertEquals(desktopSettingsFile(), parse("--data-dir", "/d", "--music-dir", "/m").settingsInUse())
+        assertEquals(desktopSettingsFile(), parse("--data-dir", "/d").settingsInUse())
     }
 
     @Test
     fun optionsAreNotStored() {
         val root = Files.createTempDirectory("centurion-options-test").toFile()
         try {
-            val options = parse("--data-dir", "/X", "--saves-dir", "$root/saves", "--music-dir", "$root/music", "--seed", "4")
+            val options = parse("--data-dir", "/X", "--saves-dir", "$root/saves", "--seed", "4")
             val file = options.settingsInUse()
             val state = ShellState(options.dataDir!!, LoadResult.Ready(emptyMap()), FileSettingsStore(file))
             state.changeMusicVolume(40)
@@ -99,25 +97,5 @@ class OptionsTest {
         } finally {
             root.deleteRecursively()
         }
-    }
-
-    @Test
-    fun missingMusicIsExplainedInOneLine() {
-        assertNull(musicNotice(MusicStatus.Ready))
-        for (status in listOf(MusicStatus.Missing, MusicStatus.Unusable)) {
-            assertEquals("No music yet: open Settings (F2).", musicNotice(status))
-        }
-    }
-
-    /** The renderer belongs to the button alone: playback must not need it. */
-    @Test
-    fun onlyTheDesktopAppUsesAudioPrep() {
-        fun users(module: String, sources: String, word: String, ignoreCase: Boolean): List<String> {
-            val files = File("../$module/$sources").walk().filter { it.extension == "kt" }.toList()
-            assertTrue(files.isNotEmpty(), module)
-            return (files + File("../$module/build.gradle.kts")).filter { it.readText().contains(word, ignoreCase) }.map { it.name }
-        }
-        for (module in listOf("sharedLogic", "sharedUI")) assertEquals(emptyList(), users(module, "src", "audioprep", ignoreCase = true), module)
-        assertEquals(listOf("AudioPrepMusicMaker.kt"), users("desktopApp", "src/main", "audioprep", ignoreCase = false))
     }
 }

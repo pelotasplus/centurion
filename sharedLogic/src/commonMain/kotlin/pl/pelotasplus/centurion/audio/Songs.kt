@@ -1,5 +1,9 @@
 package pl.pelotasplus.centurion.audio
 
+import pl.pelotasplus.centurion.archive.Archive
+import pl.pelotasplus.centurion.archive.BlockCodec
+import pl.pelotasplus.centurion.data.LoadResult
+
 /** [id] is the number `017f:5D29` takes; the data is block [name]`.LZW` of [archive]. */
 data class Song(val id: Int, val name: String, val archive: String)
 
@@ -28,90 +32,17 @@ val SONGS: List<Song> = listOf(
 
 const val MUSIC_RATE = 48_000
 
-/** A track at [MUSIC_RATE], mono. It plays from 0 to its end, then again and again from [loopStart]; null: once. */
-class Pcm(val samples: ShortArray, val loopStart: Int?)
+/** The driver and all songs out of the game's files. */
+class GameSongs(data: LoadResult.Ready) {
+    private val archives = mutableMapOf<String, Archive>()
+    private val driver = data.block("CENT", "ADLIB")
+    private val songs = SONGS.associate { it.id to data.block(it.archive, it.name) }
 
-/** WAV files with a 44-byte header: [MUSIC_RATE], mono, 16-bit. */
-object Wav {
-    private const val HEADER = 44
-
-    /** The length of a file with [frames] samples. */
-    fun sizeOf(frames: Int): Long = HEADER + 2L * frames
-
-    fun write(samples: ShortArray): ByteArray {
-        val bytes = header(samples.size).copyOf(HEADER + 2 * samples.size)
-        for (i in samples.indices) bytes.number(HEADER + 2 * i, samples[i].toInt(), 2)
-        return bytes
+    private fun LoadResult.Ready.block(archive: String, name: String): ByteArray {
+        val parsed = archives.getOrPut(archive) { Archive.parse(files.getValue("$archive.DIR"), files.getValue("$archive.DAT")) }
+        return BlockCodec.decodePacked(parsed.stored("$name.LZW"))
     }
 
-    /** Null for any other format, and for a file cut short or too long. */
-    fun read(bytes: ByteArray): ShortArray? {
-        val length = bytes.size - HEADER
-        if (length < 0 || length % 2 != 0) return null
-        if (!bytes.copyOf(HEADER).contentEquals(header(length / 2))) return null
-        return ShortArray(length / 2) { i ->
-            val at = HEADER + 2 * i
-            ((bytes[at].toInt() and 0xFF) or (bytes[at + 1].toInt() shl 8)).toShort()
-        }
-    }
-
-    private fun header(samples: Int) = ByteArray(HEADER).apply {
-        text(0, "RIFF")
-        number(4, HEADER - 8 + 2 * samples, 4)
-        text(8, "WAVEfmt ")
-        number(16, 16, 4) // length of the format block
-        number(20, 1, 2) // PCM
-        number(22, 1, 2) // channels
-        number(24, MUSIC_RATE, 4)
-        number(28, 2 * MUSIC_RATE, 4) // bytes a second
-        number(32, 2, 2) // bytes a frame
-        number(34, 16, 2) // bits a sample
-        text(36, "data")
-        number(40, 2 * samples, 4)
-    }
-
-    private fun ByteArray.text(at: Int, text: String) = text.forEachIndexed { i, c -> this[at + i] = c.code.toByte() }
-
-    private fun ByteArray.number(at: Int, value: Int, bytes: Int) =
-        repeat(bytes) { this[at + it] = (value shr (8 * it)).toByte() }
-}
-
-/** [song] is a [Song.id], [file] a plain name in the music folder, [loopStart] null for a song that ends. */
-data class TrackInfo(val song: Int, val file: String, val frames: Int, val loopStart: Int?)
-
-/** The list of prepared songs. It is written last: without it the music folder is not complete. */
-class MusicManifest(val tracks: List<TrackInfo>) {
-    fun format(): String = buildString {
-        append(HEAD).append('\n')
-        for (t in tracks) append("song ${t.song} ${t.file} ${t.frames} ${t.loopStart ?: NO_LOOP}\n")
-    }
-
-    companion object {
-        const val FILE = "music.txt"
-        const val VERSION = 1
-
-        private const val HEAD = "centurion-music $VERSION"
-        private const val NO_LOOP = "-"
-        private val FILE_NAME = Regex("[A-Za-z0-9_-][A-Za-z0-9_.-]*")
-
-        /** Null unless [text] is of this [VERSION] and names each song once. The tracks are in song order. */
-        fun parse(text: String): MusicManifest? {
-            // One line more than there should be is enough to see that there are too many.
-            val lines = text.removeSuffix("\n").removeSuffix("\r").lineSequence().take(SONGS.size + 2).toList()
-            if (lines.size != SONGS.size + 1 || lines[0] != HEAD) return null
-            val tracks = lines.drop(1).map { parseTrack(it) ?: return null }.sortedBy { it.song }
-            return if (tracks.map { it.song } == SONGS.map { it.id }) MusicManifest(tracks) else null
-        }
-
-        private fun parseTrack(line: String): TrackInfo? {
-            val words = line.split(' ', limit = 6)
-            if (words.size != 5 || words[0] != "song") return null
-            val song = words[1].toIntOrNull() ?: return null
-            val file = words[2].takeIf(FILE_NAME::matches) ?: return null
-            val frames = words[3].toIntOrNull()?.takeIf { it > 0 } ?: return null
-            if (words[4] == NO_LOOP) return TrackInfo(song, file, frames, null)
-            val loopStart = words[4].toIntOrNull()?.takeIf { it in 0 until frames } ?: return null
-            return TrackInfo(song, file, frames, loopStart)
-        }
-    }
+    /** [Song.id] from its beginning; null: there is no such song. With a new driver: in one, instruments stay loaded. */
+    fun song(id: Int): MusicSource? = songs[id]?.let { LiveSong(driver, it) }
 }

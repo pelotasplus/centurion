@@ -16,7 +16,6 @@ kotlin {
 
 dependencies {
     implementation(projects.sharedUI)
-    implementation(projects.audioPrep)
     implementation(compose.desktop.currentOs)
     implementation(libs.kotlinx.coroutinesSwing)
     testImplementation(libs.kotlin.test)
@@ -96,11 +95,6 @@ val centurionDataDir = providers.environmentVariable("CENTURION_DATA_DIR").orEls
 tasks.withType<Test>().configureEach {
     systemProperty("apple.awt.UIElement", "true") // no Dock icon: a Quit there ends the run, and Gradle calls it a success
     inputs.property("centurionDataDir", centurionDataDir)
-    // OptionsTest looks at who uses :audioPrep.
-    for (module in listOf("sharedLogic", "sharedUI")) {
-        inputs.files(rootProject.fileTree(module) { include("build.gradle.kts", "src/**/*.kt") })
-            .withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("${module}Sources")
-    }
     centurionDataDir.get().takeIf { it.isNotBlank() }?.let {
         inputs.files(it).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("centurionData")
     }

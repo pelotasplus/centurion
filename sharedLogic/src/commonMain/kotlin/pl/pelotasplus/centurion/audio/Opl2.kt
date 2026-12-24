@@ -31,34 +31,10 @@
  * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
-package pl.pelotasplus.centurion.audioprep
-
-/** One register write, [tick] driver ticks after the start. */
-data class OplWrite(val tick: Int, val reg: Int, val value: Int)
-
-/** Chip samples in [ticks] driver ticks: 16383 timer clocks of 1193182 Hz each, 72 chip clocks of 3579545 Hz a sample. */
-fun samplesFor(ticks: Int): Int = (ticks * 16383L * 3579545L / (1193182L * 72L)).toInt()
-
-/**
- * Plays [writes] (in tick order) on a fresh chip. At most one write goes in per sample: a stolen voice
- * is keyed off and on in the same tick, and the chip only sees that with a sample in between.
- * Writes at or after tick [ticks], or still waiting at the end, are not played.
- */
-fun renderRaw(writes: List<OplWrite>, ticks: Int): ShortArray {
-    val chip = Opl2()
-    var written = 0
-    return ShortArray(samplesFor(ticks)) { sample ->
-        val write = writes.getOrNull(written)
-        if (write != null && sample >= samplesFor(write.tick)) {
-            chip.write(write.reg, write.value)
-            written++
-        }
-        chip.next().toShort()
-    }
-}
+package pl.pelotasplus.centurion.audio
 
 /** The YM3812 (OPL2) without rhythm mode, timers and CSM. Names follow ymfm. */
-class Opl2 {
+internal class Opl2 {
     private val regs = Registers()
     private val lfo = Lfo(regs)
     private val channels = List(CHANNELS) { FmChannel(regs, it) }

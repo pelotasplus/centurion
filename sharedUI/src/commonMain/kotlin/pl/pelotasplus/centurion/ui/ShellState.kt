@@ -3,24 +3,17 @@ package pl.pelotasplus.centurion.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import pl.pelotasplus.centurion.audio.MusicPlayer
-import pl.pelotasplus.centurion.audio.MusicStatus
-import pl.pelotasplus.centurion.audio.SONGS
 import pl.pelotasplus.centurion.data.LoadResult
 
 /**
  * Shell UI state. [load]: what the check of the game data gave. [settings]: read here, told of every change.
- * [maker] makes the music that is missing, in [scope], which is the UI's: Settings offers it only with both.
  */
 class ShellState(
     val dataLocationLabel: String,
     val load: LoadResult,
     private val settings: SettingsStore = MemorySettingsStore(),
     private val music: MusicPlayer = MusicPlayer.silent(),
-    private val maker: MusicMaker? = null,
-    private val scope: CoroutineScope? = null,
 ) {
     init { music.volume = settings.current.volume }
 
@@ -35,19 +28,8 @@ class ShellState(
     /** [SettingsStore.problem] */
     val settingsProblem: String? get() = settings.problem
 
-    var musicStatus by mutableStateOf(music.status)
-        private set
-
-    /** Null: nothing is being made, and the last run did not fail. */
-    var musicWork by mutableStateOf<MusicWork?>(null)
-        private set
-
-    /** The button in Settings. */
-    val offersMusic: Boolean
-        get() = canMakeMusic && musicWork !is MusicWork.Running &&
-            (musicStatus == MusicStatus.Missing || musicStatus == MusicStatus.Unusable)
-
-    val canMakeMusic: Boolean = maker != null && scope != null
+    /** False: this platform cannot play it. */
+    val hasMusic: Boolean = music.canPlay
 
     /** 0..100, the player's own. */
     var musicVolume by mutableStateOf(music.volume)
@@ -74,44 +56,14 @@ class ShellState(
         musicVolume = music.volume
         settings.update { it.copy(volume = musicVolume) }
     }
-
-    /** Only on the game's thread, as [MusicPlayer] asks; [scope] must run there too. */
-    fun makeMusic() {
-        if (!offersMusic || maker == null || load !is LoadResult.Ready) return
-        musicWork = MusicWork.Running(0, SONGS.size)
-        scope?.launch {
-            var failed: MusicWork.Failed? = null
-            try {
-                when (val made = maker.make(load) { done, of -> musicWork = MusicWork.Running(done, of) }) {
-                    is MadeMusic.Ready -> {
-                        music.reload(made.manifest, made.output)
-                        musicStatus = music.status
-                    }
-                    is MadeMusic.Failed -> failed = MusicWork.Failed(made.message)
-                }
-            } finally {
-                musicWork = failed
-            }
-        }
-    }
 }
 
-/** What Settings says about the music. [soundOn]: the game's own switch, Ctrl+S. [canMake]: there is a [MusicMaker]. */
-fun musicLine(
-    status: MusicStatus, soundOn: Boolean, volume: Int, work: MusicWork? = null, canMake: Boolean = false,
-): String = when {
-    status == MusicStatus.Ready -> when {
-        !soundOn -> "Music: off (Ctrl+S turns it on)"
-        volume == 0 -> "Music: off"
-        else -> "Music volume: $volume%"
-    }
-    work is MusicWork.Running -> "Making the music: ${work.done} of ${work.of}"
-    work is MusicWork.Failed -> work.message
-    status == MusicStatus.Missing ->
-        if (canMake) "No music yet. It is made from your game files and takes 55 MB." else "Music is not prepared."
-    status == MusicStatus.Unusable ->
-        if (canMake) "The music files cannot be used." else "The prepared music is incomplete or from another version."
-    else -> "No music on this platform yet."
+/** What Settings says about the music. [soundOn]: the game's own switch, Ctrl+S. */
+fun musicLine(hasMusic: Boolean, soundOn: Boolean, volume: Int): String = when {
+    !hasMusic -> "No music on this platform yet."
+    !soundOn -> "Music: off (Ctrl+S turns it on)"
+    volume == 0 -> "Music: off"
+    else -> "Music volume: $volume%"
 }
 
 /** Why a game that starts now is paused. */

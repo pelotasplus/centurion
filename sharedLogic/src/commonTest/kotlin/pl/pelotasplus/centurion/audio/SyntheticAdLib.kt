@@ -1,4 +1,4 @@
-package pl.pelotasplus.centurion.audioprep
+package pl.pelotasplus.centurion.audio
 
 /** A driver file and songs with invented values, at the offsets the real driver uses. */
 object SyntheticAdLib {

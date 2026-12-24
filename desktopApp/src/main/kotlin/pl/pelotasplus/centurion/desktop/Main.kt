@@ -10,7 +10,8 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import kotlinx.coroutines.launch
 import org.jetbrains.skiko.GraphicsApi
-import pl.pelotasplus.centurion.audio.MusicStatus
+import pl.pelotasplus.centurion.audio.MusicPlayer
+import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.state.SaveStorage
 import pl.pelotasplus.centurion.ui.CenturionApp
 import pl.pelotasplus.centurion.ui.FileSaveStorage
@@ -20,7 +21,6 @@ import pl.pelotasplus.centurion.ui.SearchScreen
 import pl.pelotasplus.centurion.ui.SettingsStore
 import pl.pelotasplus.centurion.ui.SetupScreen
 import pl.pelotasplus.centurion.ui.desktopMusic
-import pl.pelotasplus.centurion.ui.desktopMusicDir
 import pl.pelotasplus.centurion.ui.platformSaveStorage
 import java.awt.Dimension
 import java.awt.Point
@@ -39,7 +39,6 @@ fun main(args: Array<String>) {
     }
     val saves = options.savesDir?.let(::FileSaveStorage) ?: platformSaveStorage()
     val settings = FileSettingsStore(options.settingsInUse())
-    val musicDir = options.musicDir ?: desktopMusicDir()
     val setup = GameFolderSetup(options.dataDir, settings, cwd = File("").absoluteFile)
     val blank = PointerIcon(
         Toolkit.getDefaultToolkit().createCustomCursor(BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB), Point(0, 0), "blank"),
@@ -59,7 +58,7 @@ fun main(args: Array<String>) {
             val reason = setup.reason
             if (data != null) {
                 CompositionLocalProvider(LocalDrawsOnGpu provides { window.renderApi !in NO_GPU }) {
-                    Game(data, options, saves, musicDir, settings, blank, fullScreen::toggle, onClose = ::exitApplication)
+                    Game(data, options, saves, settings, blank, fullScreen::toggle, onClose = ::exitApplication)
                 }
             } else if (reason != null) {
                 val scope = rememberCoroutineScope()
@@ -83,7 +82,6 @@ private fun Game(
     data: FoundData,
     options: Options,
     saves: SaveStorage,
-    musicDir: File,
     settings: SettingsStore,
     pointer: PointerIcon,
     onToggleFullScreen: () -> Unit,
@@ -91,8 +89,7 @@ private fun Game(
 ) {
     val path = data.folder.path
     val boot = remember { options.boot() }
-    val music = remember { desktopMusic(musicDir).also { musicNotice(it.status)?.let(::println) } }
-    val maker = remember { AudioPrepMusicMaker(musicDir, data.folder) }
+    val music = remember { (data.load as? LoadResult.Ready)?.let(::desktopMusic) ?: MusicPlayer.silent() }
     // Restart: same seed if pinned, else the clock again (Q-EXIT-01).
     CenturionApp(
         path,
@@ -103,12 +100,7 @@ private fun Game(
         onClose = onClose,
         saves = saves,
         music = music,
-        musicMaker = maker,
         settings = settings,
         onToggleFullScreen = onToggleFullScreen,
     )
 }
-
-/** For the console; null: there is music. */
-internal fun musicNotice(status: MusicStatus): String? =
-    if (status == MusicStatus.Ready) null else "No music yet: open Settings (F2)."

@@ -46,7 +46,7 @@ class DebugPanelTest {
         test: ShellWiringTest.Host.() -> Unit,
     ) {
         val settings = MemorySettingsStore(Settings(volume = 100, touchControls = touch))
-        val host = ShellWiringTest.Host(w, h, 1f, MusicPlayer.silent(), null, settings, window, session = session)
+        val host = ShellWiringTest.Host(w, h, 1f, MusicPlayer.silent(), settings, window, session = session)
         try {
             host.frames()
             host.test()

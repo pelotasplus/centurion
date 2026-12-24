@@ -1,4 +1,4 @@
-package pl.pelotasplus.centurion.audioprep
+package pl.pelotasplus.centurion.audio
 
 import java.security.MessageDigest
 import kotlin.test.Test
@@ -48,6 +48,20 @@ class Opl2Test {
     @Test
     fun rhythmModeIsRefused() {
         assertFailsWith<IllegalStateException> { Opl2().write(0xBD, 0x20) }
+    }
+
+    /** Plays [writes] at most one a sample, as [SongChip] does. */
+    private fun renderRaw(writes: List<OplWrite>, ticks: Int): ShortArray {
+        val chip = Opl2()
+        var written = 0
+        return ShortArray(samplesFor(ticks.toLong()).toInt()) { sample ->
+            val write = writes.getOrNull(written)
+            if (write != null && sample >= samplesFor(write.tick.toLong())) {
+                chip.write(write.reg, write.value)
+                written++
+            }
+            chip.next().toShort()
+        }
     }
 
     private fun assertRender(stream: String, ticks: Int, samples: Int, sha256: String) {

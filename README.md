@@ -14,9 +14,8 @@ newer and an internet connection; the first build fetches the rest.
 On a Mac the app is then `desktopApp/build/compose/binaries/main/app/Centurion.app`.
 Copy it where you like and open it. The app itself needs no Java and nothing from this repo.
 
-1. At the first start the game asks for the folder of the original game. Choose
-   it; the game remembers it.
-2. For the music open Settings (F2) and press "Make the music".
+At the first start the game asks for the folder of the original game. Choose it; the
+game remembers it.
 
 No original game data is included. Supply your own copy (GOG or an original
 release). The files stay where they are and are only read.
@@ -58,8 +57,7 @@ asking. That directory is gitignored and must never be committed.
 Options, for `run` as `--args="..."`, for the app after
 `Centurion.app/Contents/MacOS/Centurion`: `--data-dir DIR`, `--seed N` (BIOS ticks,
 pins the copy-protection question), `--no-mouse`, `--saves-dir DIR`,
-`--music-dir DIR`, `--settings-file FILE`. They hold for that run only and are never
-stored.
+`--settings-file FILE`. They hold for that run only and are never stored.
 
 The version is `centurion` in `gradle/libs.versions.toml`. A new or updated library
 must be added to `licenses/libraries.txt`; the build of the app and a test check that.
@@ -71,25 +69,9 @@ copy that was downloaded until you allow it.
 
 ## Music
 
-The songs are made once from your own game data, on your computer: open Settings
-(F2) in the desktop app and press "Make the music". It takes a few seconds, and
-the music starts by itself.
-
-The same from the command line, for the next start of the game:
-
-    ./gradlew :audioPrep:run --args="--data-dir '<game folder>' --out '<folder>'"
-
-`<folder>` is the game's music folder, beside its saves:
-
-- macOS: `$HOME/Library/Application Support/Centurion/music`
-- Windows: `%APPDATA%\Centurion\music` (in PowerShell `$env:APPDATA\Centurion\music`)
-- Linux: `$HOME/.local/share/centurion/music` (`$XDG_DATA_HOME/centurion/music` if that is set)
-
-To keep the music elsewhere, give the game that folder with `--music-dir`.
-Without music the game is silent and otherwise the same.
-
-It takes 55 MB. The files contain the original music: they are for you only, and
-both ways refuse a folder inside a git checkout.
+The game plays the original songs from your own game data, as an AdLib card did: the
+original's AdLib driver and the card's sound chip are part of the game. Nothing is
+prepared or stored. The volume is in Settings (F2); Ctrl+S turns the sound off and on.
 
 ## Fidelity
 

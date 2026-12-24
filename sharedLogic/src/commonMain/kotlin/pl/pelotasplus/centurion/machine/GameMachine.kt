@@ -167,7 +167,7 @@ class GameMachine(
 
     fun start(script: suspend GameScheduler.() -> Unit) = scheduler.start(script)
 
-    /** The sound switch, set by `bootInit` whether or not there are music files (Q-AUDIO-06). */
+    /** The sound switch, set by `bootInit` also where the music cannot play (Q-AUDIO-06). */
     val soundOn: Boolean get() = ds.u8(SOUND_ON_DS) == 0xFF
 
     /**

@@ -3,10 +3,10 @@ package pl.pelotasplus.centurion.audio
 import kotlin.math.roundToInt
 
 /**
- * Plays one track at a time, at [MUSIC_RATE]. Not thread-safe: all calls come from one thread, the output's.
+ * Plays one song at a time, at [MUSIC_RATE]. Not thread-safe: all calls come from one thread, the output's.
  *
  * Every change of [gain], [paused] and song fades over [FADE] frames. A change during a fade goes on from the
- * level reached. A new song waits until the old one is silent, then starts with its frame 0 at the full level;
+ * level reached. A new song waits until the old one is silent, then starts from its beginning at the full level;
  * the two never overlap. Another [start] or [stop] during that fade does not lengthen it, and only the last
  * one counts: the song that was waiting is never heard.
  *
@@ -14,14 +14,14 @@ import kotlin.math.roundToInt
  * and a song started while paused begins at the full level on resume.
  */
 class TrackMixer {
-    private var current: Pcm? = null
+    private var current: MusicSource? = null
 
-    /** The next frame of [current]. 0: it has not begun, as a loop goes back only when its next frame is due. */
-    private var position = 0
+    /** A frame of [current] was played. */
+    private var begun = false
 
     /** [current] fades out to give way to [next], or to silence. */
     private var cutting = false
-    private var next: Pcm? = null
+    private var next: MusicSource? = null
 
     /** The level of the next frame. It goes from [fadeFrom] to [target] in the [fadeLeft] frames to come. */
     private var level = 1f
@@ -51,7 +51,7 @@ class TrackMixer {
 
     private val silent get() = level == 0f && fadeLeft == 0
 
-    fun start(track: Pcm) = change(track)
+    fun start(song: MusicSource) = change(song)
 
     fun stop() = change(null)
 
@@ -61,24 +61,24 @@ class TrackMixer {
         out.fill(0, count, out.size)
     }
 
-    private fun change(track: Pcm?) {
-        if (current == null || position == 0 || level == 0f) return begin(track)
+    private fun change(song: MusicSource?) {
+        if (current == null || !begun || level == 0f) return begin(song)
         cutting = true
-        next = track
+        next = song
         retarget()
     }
 
-    private fun begin(track: Pcm?) {
-        current = track?.takeIf { it.samples.isNotEmpty() }
+    private fun begin(song: MusicSource?) {
+        current = song?.takeUnless { it.ended }
         next = null
         cutting = false
-        position = 0
+        begun = false
         retarget()
     }
 
     private fun retarget() {
         val wanted = if (paused || cutting) 0f else gain
-        if (current == null || position == 0) {
+        if (current == null || !begun) {
             level = wanted
             fadeLeft = 0
         } else if (wanted != target) {
@@ -89,18 +89,15 @@ class TrackMixer {
     }
 
     private fun frame(): Short {
-        val track = current ?: return 0
+        val song = current ?: return 0
         if (paused && silent) return 0
-        val samples = track.samples
-        val loopStart = track.loopStart ?: -1
-        if (position == samples.size) position = loopStart
-        val sample = (samples[position++] * level).roundToInt().toShort()
+        val sample = (song.next() * level).roundToInt().toShort()
+        begun = true
         if (fadeLeft > 0) {
             fadeLeft--
             level = target + (fadeFrom - target) * fadeLeft / FADE
         }
-        val ended = position == samples.size && loopStart !in samples.indices
-        if (ended || cutting && fadeLeft == 0) begin(next)
+        if (song.ended || cutting && fadeLeft == 0) begin(next)
         return sample
     }
 

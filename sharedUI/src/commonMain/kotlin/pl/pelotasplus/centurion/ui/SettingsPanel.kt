@@ -18,13 +18,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import pl.pelotasplus.centurion.audio.MusicStatus
 import kotlin.math.roundToInt
 
 @Composable
-internal fun SettingsPanel(
-    state: ShellState, onMakeMusic: () -> Unit = state::makeMusic, offerDebug: Boolean = false, soundOn: Boolean = true,
-) {
+internal fun SettingsPanel(state: ShellState, offerDebug: Boolean = false, soundOn: Boolean = true) {
     Surface(Modifier.widthIn(max = 320.dp), tonalElevation = 4.dp, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Settings", style = MaterialTheme.typography.titleMedium)
@@ -40,20 +37,17 @@ internal fun SettingsPanel(
                     }
                 }
             }
-            MusicSettings(state, onMakeMusic, soundOn)
+            MusicSettings(state, soundOn)
         }
     }
 }
 
 /** The slider stays while the music is off: at 0 it is the way back, and after Ctrl+S it sets the volume for later. */
 @Composable
-private fun MusicSettings(state: ShellState, onMakeMusic: () -> Unit, soundOn: Boolean) {
+private fun MusicSettings(state: ShellState, soundOn: Boolean) {
     val volume = state.musicVolume
-    Text(musicLine(state.musicStatus, soundOn, volume, state.musicWork, state.canMakeMusic))
-    if (state.offersMusic) {
-        Button(onMakeMusic) { Text(if (state.musicStatus == MusicStatus.Unusable) "Make the music again" else "Make the music") }
-    }
-    if (state.musicStatus == MusicStatus.Ready) {
+    Text(musicLine(state.hasMusic, soundOn, volume))
+    if (state.hasMusic) {
         Slider(
             value = volume.toFloat(),
             onValueChange = { state.changeMusicVolume(it.roundToInt()) },

@@ -25,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
@@ -77,7 +76,6 @@ fun App() {
  * [canvasPointerIcon]: shown over the canvas (desktop passes a blank one). [settings]: read at the start, kept up to date.
  * Q-EXIT-01: Restart boots a new [GameSession] with [newOptions]; [onClose] null hides Close.
  * [music] belongs to the app from here on, for all its games: it is closed when the app leaves the composition.
- * [musicMaker]: for the button in Settings that makes the music when it is missing. The work ends with the app.
  * [onToggleFullScreen]: null where there is no window; then nothing offers it. [about]: null hides its button.
  */
 @Composable
@@ -90,16 +88,11 @@ fun CenturionApp(
     onClose: (() -> Unit)? = null,
     saves: SaveStorage? = null,
     music: MusicPlayer = remember { MusicPlayer.silent() },
-    musicMaker: MusicMaker? = null,
     settings: SettingsStore = remember { MemorySettingsStore() },
     onToggleFullScreen: (() -> Unit)? = null,
 ) {
     val saveStorage = remember(saves) { saves ?: platformSaveStorage() }
-    // Not the panel's: closing Settings must not stop the work.
-    val scope = rememberCoroutineScope()
-    val state = remember(dataLocationLabel, load, music, musicMaker, settings) {
-        ShellState(dataLocationLabel, load, settings, music = music, maker = musicMaker, scope = scope)
-    }
+    val state = remember(dataLocationLabel, load, music, settings) { ShellState(dataLocationLabel, load, settings, music) }
     DisposableEffect(music) { onDispose { music.close() } }
     var generation by remember { mutableStateOf(0) }
     MaterialTheme {
@@ -204,12 +197,6 @@ internal fun Shell(
     }
 
     // Its button leaves with the focus on it: the keys come back here.
-    fun makeMusic() {
-        state.makeMusic()
-        focus.requestFocus()
-    }
-
-    // Its button leaves with the focus on it too.
     fun inspect(open: Boolean) {
         inspector.show(open)
         focus.requestFocus()
@@ -250,7 +237,7 @@ internal fun Shell(
 
     val settingsPanel: @Composable () -> Unit = {
         if (state.settingsOpen) {
-            SettingsPanel(state, ::makeMusic, offerDebug = debugInSettings(context), soundOn = soundOn)
+            SettingsPanel(state, offerDebug = debugInSettings(context), soundOn = soundOn)
         }
     }
 

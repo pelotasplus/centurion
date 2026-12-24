@@ -1,36 +1,11 @@
-package pl.pelotasplus.centurion.audioprep
-
-/** [ticks] from the start to the tick that reads the end mark. */
-data class SongLength(val ticks: Int, val loops: Boolean) {
-    /** The end mark and the restart share a tick. */
-    val loopTicks: Int get() = ticks - 1
-}
-
-fun songLength(song: ByteArray): SongLength {
-    var end: Boolean? = null
-    val stream = SongStream(object : SongEvents {
-        override fun end(loops: Boolean) {
-            end = end ?: loops
-        }
-    })
-    stream.start(song)
-    var ticks = 0
-    while (true) {
-        stream.tick()
-        ticks++
-        end?.let { return SongLength(ticks, it) }
-    }
-}
-
-/** Ticks to render: a loop twice, else the song and 60 ticks for the last notes to fade. */
-fun streamTicks(l: SongLength): Int = if (l.loops) 2 * l.loopTicks + 2 else l.ticks + 60
+package pl.pelotasplus.centurion.audio
 
 /**
  * The game's AdLib driver (`ADLIB.LZW`, `+` offsets are in it): turns a song into register writes.
  * [blob] is the unpacked file; the code uses only its tables. Mute and stop are left out.
  * As in the original, instruments stay loaded from one song to the next.
  */
-class AdLibDriver(private val blob: ByteArray) {
+internal class AdLibDriver(private val blob: ByteArray, private val write: (reg: Int, value: Int) -> Unit) {
     private class Voice(
         val number: Int,
         val op1: Int,
@@ -60,17 +35,13 @@ class AdLibDriver(private val blob: ByteArray) {
         )
     }
     private val stream = SongStream(Events())
-    private var playing = false
-    private var tick = 0
-    private var log = mutableListOf<OplWrite>()
 
-    /** Since the last [play], in order. */
-    val writes: List<OplWrite> get() = log
+    /** False once the song has reached its end; one that loops never does. */
+    var playing = false
+        private set
 
-    /** Resets the chip and starts [song]; its writes are at tick 0. */
+    /** Resets the chip and starts [song]. */
     fun play(song: ByteArray) {
-        log = mutableListOf()
-        tick = 0
         stream.start(song)
         reset()
         for (voice in voices) {
@@ -83,9 +54,8 @@ class AdLibDriver(private val blob: ByteArray) {
         playing = true
     }
 
-    /** The timer's call; the first one after [play] is tick 1. */
+    /** The timer's call. */
     fun tick() {
-        tick++
         if (!playing) return
         for (voice in voices) if (voice.active) voice.age = (voice.age + 1) and 0xFFFF
         stream.tick()
@@ -182,10 +152,6 @@ class AdLibDriver(private val blob: ByteArray) {
         voice.transpose = blob[at + 9].toInt()
         write(0xE0 + voice.op1, blob.u8(at + 10))
         write(0xE0 + voice.op2, blob.u8(at + 11))
-    }
-
-    private fun write(reg: Int, value: Int) {
-        log += OplWrite(tick, reg, value)
     }
 
     private companion object {

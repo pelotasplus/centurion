@@ -1,7 +1,6 @@
 package pl.pelotasplus.centurion.ui
 
 import pl.pelotasplus.centurion.audio.MusicPlayer
-import pl.pelotasplus.centurion.audio.MusicStatus
 import pl.pelotasplus.centurion.data.LoadResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -46,9 +45,10 @@ class ShellStateTest {
 
     @Test
     fun volumeReachesThePlayer() {
-        val music = MusicPlayer(MusicStatus.Ready, null, null)
+        val music = RecordingOutput().player()
         val settings = MemorySettingsStore(Settings(volume = 40))
         val state = ShellState("x", ready, settings, music = music)
+        assertTrue(state.hasMusic)
         assertEquals(listOf(40, 40), listOf(music.volume, state.musicVolume), "the remembered one at first")
         for ((asked, heard) in listOf(70 to 70, 130 to 100, -5 to 0)) {
             state.changeMusicVolume(asked)
@@ -59,17 +59,14 @@ class ShellStateTest {
     }
 
     @Test
-    fun eachMusicStatusHasItsText() {
-        fun line(status: MusicStatus, soundOn: Boolean = true, volume: Int = 70) = musicLine(status, soundOn, volume)
-        assertEquals("Music volume: 70%", line(MusicStatus.Ready))
-        assertEquals("Music: off", line(MusicStatus.Ready, volume = 0))
+    fun theMusicHasItsText() {
+        assertEquals("Music volume: 70%", musicLine(hasMusic = true, soundOn = true, volume = 70))
+        assertEquals("Music: off", musicLine(hasMusic = true, soundOn = true, volume = 0))
         for (volume in listOf(70, 0)) {
-            assertEquals("Music: off (Ctrl+S turns it on)", line(MusicStatus.Ready, soundOn = false, volume = volume))
+            assertEquals("Music: off (Ctrl+S turns it on)", musicLine(hasMusic = true, soundOn = false, volume = volume))
         }
         for (soundOn in listOf(true, false)) {
-            assertEquals("Music is not prepared.", line(MusicStatus.Missing, soundOn))
-            assertEquals("The prepared music is incomplete or from another version.", line(MusicStatus.Unusable, soundOn))
-            assertEquals("No music on this platform yet.", line(MusicStatus.Unsupported, soundOn))
+            assertEquals("No music on this platform yet.", musicLine(hasMusic = false, soundOn = soundOn, volume = 70))
         }
     }
 }
