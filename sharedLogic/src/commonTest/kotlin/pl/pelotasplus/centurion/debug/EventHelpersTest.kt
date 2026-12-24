@@ -1,5 +1,12 @@
 package pl.pelotasplus.centurion.debug
 
+import pl.pelotasplus.centurion.arena.ARENA_CROWD
+import pl.pelotasplus.centurion.arena.ARENA_O
+import pl.pelotasplus.centurion.arena.ARENA_P
+import pl.pelotasplus.centurion.arena.FIGHTER_HP
+import pl.pelotasplus.centurion.arena.fighterHp
+import pl.pelotasplus.centurion.arena.setFighterHp
+import pl.pelotasplus.centurion.arena.setFighterLevel
 import pl.pelotasplus.centurion.battle.BATTLE_COUNT
 import pl.pelotasplus.centurion.battle.BATTLE_GRID
 import pl.pelotasplus.centurion.battle.BATTLE_PENDING
@@ -49,11 +56,43 @@ import pl.pelotasplus.centurion.naval.NAVAL_KIND
 import pl.pelotasplus.centurion.naval.navalCrew
 import pl.pelotasplus.centurion.naval.navalHull
 import pl.pelotasplus.centurion.naval.navalHullSigned
+import pl.pelotasplus.centurion.race.CHARIOT_SIZE
+import pl.pelotasplus.centurion.race.CH_CDMG
+import pl.pelotasplus.centurion.race.CH_HORSE
+import pl.pelotasplus.centurion.race.CH_TOP
+import pl.pelotasplus.centurion.race.CRASH
+import pl.pelotasplus.centurion.race.DOWN
+import pl.pelotasplus.centurion.race.F_CDMG
+import pl.pelotasplus.centurion.race.F_HORSE
+import pl.pelotasplus.centurion.race.PLAYER
+import pl.pelotasplus.centurion.race.RACE_CHARIOTS
+import pl.pelotasplus.centurion.race.RACE_OVER
+import pl.pelotasplus.centurion.race.T_C
+import pl.pelotasplus.centurion.race.T_HORSE
+import pl.pelotasplus.centurion.race.raceCdmg
+import pl.pelotasplus.centurion.race.raceHorse
+import pl.pelotasplus.centurion.race.raceTop
+import pl.pelotasplus.centurion.race.setRaceAct
+import pl.pelotasplus.centurion.race.setRaceCdmg
+import pl.pelotasplus.centurion.race.setRaceHorse
+import pl.pelotasplus.centurion.race.setRaceOrder
+import pl.pelotasplus.centurion.race.setRaceState
+import pl.pelotasplus.centurion.race.setRaceTop
+import pl.pelotasplus.centurion.race.setRaceType
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.strategic.LEVELS
+import pl.pelotasplus.centurion.strategic.LOW
+import pl.pelotasplus.centurion.strategic.NEGO_ACCEPT
+import pl.pelotasplus.centurion.strategic.NEGO_ACTIONS
+import pl.pelotasplus.centurion.strategic.NEGO_COLUMNS
+import pl.pelotasplus.centurion.strategic.NEGO_LABELS
+import pl.pelotasplus.centurion.strategic.NEGO_MATRIX
+import pl.pelotasplus.centurion.strategic.NEGO_OPTIONS
+import pl.pelotasplus.centurion.strategic.NEGO_ROW
 import pl.pelotasplus.centurion.strategic.NONE
 import pl.pelotasplus.centurion.strategic.SHIP_MEN
+import pl.pelotasplus.centurion.strategic.TWO_ITEMS
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -166,9 +205,101 @@ class EventHelpersTest {
         }
     }
 
+    /** The player in a medium chariot, both conditions low, against three at the start's top speed. */
+    private class Race : World(DebugPoint.Race, RACE_HELPERS) {
+        init {
+            for ((type, most) in listOf(10 to 40, 15 to 30, 20 to 20).withIndex()) {
+                ds.w8(T_C + type, most.first)
+                ds.w8(T_HORSE + type, most.second)
+            }
+            for (i in 0..PLAYER) {
+                ds.setRaceTop(i, if (i == PLAYER) 100 else 110)
+                ds.setRaceAct(i, 0xFFFF)
+                ds.setRaceState(i, 0)
+                ds.setRaceOrder(i, 0)
+            }
+            ds.setRaceType(PLAYER, 1)
+            ds.setRaceCdmg(PLAYER, 4)
+            ds.setRaceHorse(PLAYER, 0)
+            for (at in listOf(RACE_OVER, F_CDMG, F_HORSE)) ds.w16(at, 0)
+        }
+
+        fun at(i: Int, field: Int) = RACE_CHARIOTS + CHARIOT_SIZE * i + field
+        fun tops() = (0..PLAYER).map(ds::raceTop)
+    }
+
+    /** A man of level 1 against one of level 3. */
+    private class Bout : World(DebugPoint.Bout, BOUT_HELPERS) {
+        init {
+            ds.setFighterLevel(ARENA_P, 1)
+            ds.setFighterLevel(ARENA_O, 3)
+            hp(8, 30)
+            ds.w16(ARENA_CROWD, 6)
+        }
+
+        fun hp(player: Int, opponent: Int) {
+            ds.setFighterHp(ARENA_P, player)
+            ds.setFighterHp(ARENA_O, opponent)
+        }
+
+        fun hp() = listOf(ARENA_P, ARENA_O).map(ds::fighterHp)
+    }
+
+    /** The talk of legion 1 with [province] in state 1. [codes]: what each of its three answers leads to, see [setUp]. */
+    private class Talk(val province: Int, codes: List<Int>) : World(DebugPoint.Talk(province, 1, 1), TALK_HELPERS) {
+        init {
+            ds.w16(NEGO_OPTIONS + 2 * province, OPTIONS)
+            ds.w16(NEGO_MATRIX + 2 * province, MATRIX)
+            codes.forEachIndexed { i, code -> ds.w8(OPTIONS + 3 + i, code) }
+            // Codes 0 leave, 1 war, 2.. an action with column code - 2; LOW_CODE offers a low tribute.
+            for (code in 0..9) {
+                ds.w8(NEGO_ACTIONS + code, minOf(code, 2))
+                ds.w8(NEGO_COLUMNS + code, maxOf(code - 2, 0))
+            }
+            ds.w8(NEGO_ACTIONS + LOW_CODE, LOW)
+            for ((action, label) in listOf(0 to "Withdraw", 1 to "Go to War", 2 to "Friendly", LOW to "Low")) {
+                val at = LABELS + 16 * action
+                ds.w16(NEGO_LABELS + 2 * action, at)
+                "$label\u0000".forEachIndexed { i, c -> ds.w8(at + i, c.code) }
+            }
+            ds.w8(NEGO_ROW + province, ROW)
+            ds.w8(NEGO_ACCEPT + province, 1)
+            s.popularity = 0
+            s.setUnrest(province, 0)
+            men(2000, 1000)
+        }
+
+        fun men(legion: Int, natives: Int) {
+            s.setInfantry(1, legion)
+            s.setCavalry(1, 0)
+            s.setNativeInfantry(province, natives)
+            s.setNativeCavalry(province, 0)
+        }
+
+        /** The state that column [column] leads to in [band]. */
+        fun leads(column: Int, state: Int, band: Int = 0, weaker: Boolean = false) =
+            ds.w8(MATRIX + 2 * ROW * band + (if (weaker) ROW else 0) + column, state)
+
+        fun hint() = value("hint").lines()
+
+        companion object {
+            const val OPTIONS = 0xE000
+            const val MATRIX = 0xE100
+            const val LABELS = 0xE800
+            const val ROW = 7
+            const val LOW_CODE = 20
+        }
+    }
+
     private fun land(test: Land.() -> Unit) = Land().test()
 
     private fun sea(test: Sea.() -> Unit) = Sea().test()
+
+    private fun race(test: Race.() -> Unit) = Race().test()
+
+    private fun bout(test: Bout.() -> Unit) = Bout().test()
+
+    private fun talk(province: Int, vararg codes: Int, test: Talk.() -> Unit) = Talk(province, codes.toList()).test()
 
     @Test
     fun steadyTheLegion() = land {
@@ -306,7 +437,7 @@ class EventHelpersTest {
 
     @Test
     fun repair() = sea {
-        assertEquals("20 of 45", value("repair"))
+        assertEquals("hull 20 of 45", value("repair"))
         writes("repair", ROME + NAVAL_HULL to (20 to 30))
         repeat(2) { click("repair") }
         assertEquals(45, ds.navalHull(1))
@@ -337,7 +468,7 @@ class EventHelpersTest {
 
     @Test
     fun damageTheEnemy() = sea {
-        assertEquals("50", value("damage"))
+        assertEquals("hull 50", value("damage"))
         writes("damage", NAVAL_HULL to (50 to 45))
         hulls(20, 4)
         click("damage")
@@ -377,6 +508,20 @@ class EventHelpersTest {
             ds.w16(NAVAL_CREW + 2, 150)
             refuses("crew")
         }
+        // The gods give more horses than the type has.
+        race {
+            ds.setRaceHorse(PLAYER, 47)
+            ds.setRaceTop(0, 92)
+            refuses("rest")
+            assertEquals("47 of 30", value("rest"))
+            click("slow")
+            assertEquals(listOf(92, 105, 105, 100), tops())
+        }
+        bout {
+            hp(25, 1)
+            ds.w16(ARENA_CROWD, 40)
+            for (h in helpers) refuses(h.id)
+        }
     }
 
     @Test
@@ -389,6 +534,18 @@ class EventHelpersTest {
             }
         }
         sea { clickAll(100) { assertTrue(ds.navalHullSigned(0) > 0 && ds.navalHullSigned(1) > 0, it) } }
+        race {
+            clickAll(100) { assertTrue(ds.raceCdmg(PLAYER) in 4..15 && ds.raceHorse(PLAYER) in 0..30 && ds.u16(RACE_OVER) == 0, it) }
+        }
+        race {
+            ds.w16(RACE_OVER, 0xFFFF)
+            for (h in helpers) assertEquals("The race is over.", why(h.id), h.id)
+        }
+        bout { clickAll(100) { assertTrue(hp().all { hp -> hp > 0 } && ds.u16(ARENA_CROWD) in 6..30, it) } }
+        for (hp in listOf(0, -5)) bout {
+            hp(hp, 30)
+            clickAll(100) { assertEquals(listOf(hp, 30), hp(), it) }
+        }
         for ((running, win) in listOf(1..7 to false, 1..3 to false, 5..7 to true)) {
             fun result(clicks: Int) = Land().run {
                 states(STATE_PANICKED, *running.toList().toIntArray())
@@ -398,6 +555,168 @@ class EventHelpersTest {
             assertEquals(listOf(win, win), listOf(0, 100).map { result(it).win }, "$running run")
             assertTrue(result(100).romanCasualties in 0..1200)
         }
+    }
+
+    @Test
+    fun mendTheChariot() = race {
+        assertEquals("4 of 15", value("mend"))
+        writes("mend", at(PLAYER, CH_CDMG) to (4 to 14), F_CDMG to (0 to 0xFF), F_CDMG + 1 to (0 to 0xFF))
+        click("mend")
+        assertEquals("15 of 15", value("mend"))
+        refuses("mend")
+    }
+
+    @Test
+    fun restTheHorses() = race {
+        assertEquals("0 of 30", value("rest"))
+        writes("rest", at(PLAYER, CH_HORSE) to (0 to 10), F_HORSE to (0 to 0xFF), F_HORSE + 1 to (0 to 0xFF))
+        repeat(2) { click("rest") }
+        assertEquals("30 of 30", value("rest"))
+        refuses("rest")
+    }
+
+    @Test
+    fun slowTheOthers() = race {
+        ds.setRaceTop(1, 103)
+        ds.setRaceTop(2, 97)
+        assertEquals("top speed 110, 103, 97", value("slow"))
+        writes("slow", at(0, CH_TOP) to (110 to 105), at(1, CH_TOP) to (103 to 98), at(2, CH_TOP) to (97 to 95))
+        repeat(2) { click("slow") }
+        assertEquals(listOf(95, 95, 95, 100), tops())
+        refuses("slow")
+    }
+
+    /** The bars are not drawn while the player is down, and nothing may save him then. */
+    @Test
+    fun aWreckIsNotMended() {
+        val wrecks = mapOf<String, Race.() -> Unit>(
+            "will crash" to { ds.setRaceOrder(PLAYER, CRASH) },
+            "crashes" to { ds.setRaceState(PLAYER, CRASH) },
+            "is down" to { ds.setRaceState(PLAYER, DOWN) },
+            "is out" to { ds.setRaceAct(PLAYER, 0) },
+        )
+        for ((what, wreck) in wrecks) race {
+            wreck()
+            for (id in listOf("mend", "rest")) assertEquals("You are out of the race.", why(id), "$id: $what")
+            assertNull(why("slow"), what)
+        }
+        // Another's wreck is not the player's.
+        race {
+            ds.setRaceState(0, DOWN)
+            click("mend")
+        }
+    }
+
+    @Test
+    fun heal() = bout {
+        assertEquals("health 8 of 19", value("heal"))
+        writes("heal", ARENA_P + FIGHTER_HP to (8 to 13))
+        repeat(2) { click("heal") }
+        assertEquals(19, ds.fighterHp(ARENA_P))
+        refuses("heal")
+        for ((level, most) in listOf(10, 19, 28, 37).withIndex()) {
+            ds.setFighterLevel(ARENA_P, level)
+            hp(1, 30)
+            repeat(20) { if (why("heal") == null) click("heal") }
+            assertEquals(most, ds.fighterHp(ARENA_P), "level $level")
+        }
+    }
+
+    @Test
+    fun weakenTheOpponent() = bout {
+        assertEquals("health 30", value("weaken"))
+        writes("weaken", ARENA_O + FIGHTER_HP to (30 to 25))
+        hp(8, 3)
+        click("weaken")
+        assertEquals(listOf(8, 1), hp())
+        refuses("weaken")
+    }
+
+    @Test
+    fun pleaseTheCrowd() = bout {
+        assertEquals("6 of 30", value("crowd"))
+        writes("crowd", ARENA_CROWD to (6 to 11))
+        repeat(4) { click("crowd") }
+        assertEquals(30, ds.u16(ARENA_CROWD))
+        refuses("crowd")
+    }
+
+    @Test
+    fun aDecidedBoutStaysDecided() {
+        for ((player, opponent) in listOf(0 to 20, -3 to 20, 8 to 0, 8 to -4, 0 to 0)) bout {
+            hp(player, opponent)
+            for (id in listOf("heal", "weaken")) assertEquals("The bout is decided.", why(id), "$id at $player, $opponent")
+            assertNull(why("crowd"))
+        }
+    }
+
+    @Test
+    fun whatWillTheySay() {
+        talk(11, 0, 1, 2) {
+            leads(0, 5)
+            assertEquals(listOf("Withdraw: leave", "Go to War: war", "Friendly: they go on talking"), hint())
+            assertNull(helper("hint").apply)
+            leads(0, 2)
+            assertEquals("Friendly: alliance", hint().last())
+            leads(0, 17)
+            assertEquals("Friendly: they go on talking", hint().last(), "only Cleopatra has guards")
+        }
+        talk(11, Talk.LOW_CODE, 3, 4) {
+            assertEquals("Low: alliance", hint().first())
+            ds.w8(NEGO_ACCEPT + 11, 0)
+            assertEquals("Low: they go on talking", hint().first())
+        }
+    }
+
+    @Test
+    fun theQueenHasMoreToSay() = talk(2, 2, 3, 4) {
+        leads(0, 2)
+        assertEquals("Friendly: alliance, and a banquet", hint().first())
+        for (state in 0..24) {
+            leads(1, state)
+            val says = when (state) {
+                2 -> "alliance, and a banquet"
+                17, 18, 19, 21, 22 -> "the talk ends, the alliance stays"
+                else -> "they go on talking"
+            }
+            assertEquals("Friendly: $says", hint()[1], "state $state")
+        }
+    }
+
+    @Test
+    fun theHintKnowsPopularityUnrestAndMen() = talk(11, 2, 3, 4) {
+        leads(0, 5)
+        leads(0, 2, band = 1)
+        leads(0, 2, band = 2, weaker = true)
+        leads(0, 5, band = 2)
+        leads(0, 5, weaker = true)
+        val talking = "Friendly: they go on talking"
+        val alliance = "Friendly: alliance"
+        assertEquals(talking, hint().first())
+        s.popularity = 40
+        assertEquals(alliance, hint().first())
+        s.setUnrest(11, 80)
+        assertEquals(talking, hint().first(), "unrest takes a band")
+        s.popularity = 100
+        assertEquals(alliance, hint().first())
+        s.setUnrest(11, 0)
+        assertEquals(talking, hint().first())
+        men(1000, 2000)
+        assertEquals(alliance, hint().first())
+    }
+
+    @Test
+    fun aLeftOverThirdAnswerIsNotShown() = talk(11, 0, TWO_ITEMS, 1) {
+        ds.w8(NEGO_ACTIONS + TWO_ITEMS, 1)
+        assertEquals(listOf("Withdraw: leave", "Go to War: war"), hint())
+    }
+
+    @Test
+    fun theHintWritesNothing() = talk(2, 0, 3, Talk.LOW_CODE) {
+        val before = ds.bytes.copyOf()
+        hint()
+        assertNull(why("hint"))
+        assertTrue(before.contentEquals(ds.bytes))
     }
 
     private companion object {

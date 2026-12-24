@@ -109,7 +109,7 @@ private const val GONE = 7
 private const val BRAKE = 8
 private const val STEER_IN = 9
 private const val STEER_OUT = 10
-private const val CRASH = 11
+internal const val CRASH = 11
 
 // Contact rects, and the bits of a contact byte.
 private const val OUT_HORSES = 0

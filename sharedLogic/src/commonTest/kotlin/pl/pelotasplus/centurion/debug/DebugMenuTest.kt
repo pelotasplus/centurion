@@ -186,8 +186,16 @@ class DebugMenuTest {
         give()
         menu.edit("Money", { "" }) { it.w16(0x634A, 1) }
         assertUntouched()
-        m.debugPoint = DebugPoint.Race
-        assertEquals(emptyList(), menu.helpers())
+    }
+
+    @Test
+    fun everyPointHasItsHelpers() = with(Game()) {
+        val points = listOf(
+            DebugPoint.Map, DebugPoint.Battle(0), DebugPoint.Sea(0), DebugPoint.Race, DebugPoint.Bout, DebugPoint.Talk(0, 0, 0),
+        )
+        val groups = points.map { m.debugPoint = it; menu.helpers().map(Helper::group).distinct() }
+        assertEquals(listOf("Land battle", "Sea duel", "Chariot race", "Gladiators", "Talk"), groups.drop(1).map { it.single() })
+        assertTrue(groups.first().size > 1)
     }
 
     @Test

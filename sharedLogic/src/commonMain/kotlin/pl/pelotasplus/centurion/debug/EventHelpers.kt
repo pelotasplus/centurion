@@ -1,5 +1,11 @@
 package pl.pelotasplus.centurion.debug
 
+import pl.pelotasplus.centurion.arena.ARENA_CROWD
+import pl.pelotasplus.centurion.arena.ARENA_O
+import pl.pelotasplus.centurion.arena.ARENA_P
+import pl.pelotasplus.centurion.arena.fighterHp
+import pl.pelotasplus.centurion.arena.fighterLevel
+import pl.pelotasplus.centurion.arena.setFighterHp
 import pl.pelotasplus.centurion.battle.BattleSim
 import pl.pelotasplus.centurion.battle.CAV
 import pl.pelotasplus.centurion.battle.GEN
@@ -30,6 +36,24 @@ import pl.pelotasplus.centurion.naval.navalKind
 import pl.pelotasplus.centurion.naval.setNavalBurning
 import pl.pelotasplus.centurion.naval.setNavalCrew
 import pl.pelotasplus.centurion.naval.setNavalHull
+import pl.pelotasplus.centurion.race.CRASH
+import pl.pelotasplus.centurion.race.DOWN
+import pl.pelotasplus.centurion.race.F_CDMG
+import pl.pelotasplus.centurion.race.F_HORSE
+import pl.pelotasplus.centurion.race.PLAYER
+import pl.pelotasplus.centurion.race.RACE_OVER
+import pl.pelotasplus.centurion.race.T_C
+import pl.pelotasplus.centurion.race.T_HORSE
+import pl.pelotasplus.centurion.race.raceAct
+import pl.pelotasplus.centurion.race.raceCdmg
+import pl.pelotasplus.centurion.race.raceHorse
+import pl.pelotasplus.centurion.race.raceOrder
+import pl.pelotasplus.centurion.race.raceState
+import pl.pelotasplus.centurion.race.raceTop
+import pl.pelotasplus.centurion.race.raceType
+import pl.pelotasplus.centurion.race.setRaceCdmg
+import pl.pelotasplus.centurion.race.setRaceHorse
+import pl.pelotasplus.centurion.race.setRaceTop
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.strategic.NONE
@@ -40,6 +64,14 @@ private const val LESS_MORALE = 20
 private const val CAVALRY_UNIT = 150
 private const val MORE_HULL = 10
 private const val DAMAGE = 5
+private const val MORE_CONDITION = 10
+private const val LESS_SPEED = 5
+
+/** The player's own is 100 at the start, the others' 110. */
+private const val LEAST_SPEED = 95
+private const val HEALTH = 5
+private const val APPLAUSE = 5
+private const val MOST_APPLAUSE = 30
 
 /** Sides of the land battle. */
 private const val ROMANS = 0
@@ -111,7 +143,7 @@ internal val BATTLE_HELPERS: List<Helper> = listOf(
 internal val SEA_HELPERS: List<Helper> = listOf(
     sea(
         "repair", "Repair",
-        value = { "${navalHull(ROME)} of ${baseHull()}" },
+        value = { "hull ${navalHull(ROME)} of ${baseHull()}" },
         why = { if (navalHull(ROME) >= baseHull()) "The hull is whole." else null },
     ) { setNavalHull(ROME, minOf(navalHull(ROME) + MORE_HULL, baseHull())) },
     sea(
@@ -126,9 +158,55 @@ internal val SEA_HELPERS: List<Helper> = listOf(
     ) { setNavalCrew(ROME, fullCrew(it)) },
     sea(
         "damage", "Damage the enemy",
-        value = { "${navalHull(FOE)}" },
+        value = { "hull ${navalHull(FOE)}" },
         why = { if (navalHull(FOE) <= 1) "Sinking it is up to you." else null },
     ) { setNavalHull(FOE, maxOf(navalHull(FOE) - DAMAGE, 1)) },
+)
+
+/** The helpers at [DebugPoint.Race]. */
+internal val RACE_HELPERS: List<Helper> = listOf(
+    race(
+        "mend", "Mend the chariot",
+        value = { "${raceCdmg(PLAYER)} of ${wholeChariot()}" },
+        why = { outOfTheRace() ?: if (raceCdmg(PLAYER) >= wholeChariot()) "It is whole." else null },
+    ) {
+        setRaceCdmg(PLAYER, minOf(raceCdmg(PLAYER) + MORE_CONDITION, wholeChariot()))
+        w16(F_CDMG, 0xFFFF)
+    },
+    race(
+        "rest", "Rest the horses",
+        value = { "${raceHorse(PLAYER)} of ${freshHorses()}" },
+        why = { outOfTheRace() ?: if (raceHorse(PLAYER) >= freshHorses()) "They are fresh." else null },
+    ) {
+        setRaceHorse(PLAYER, minOf(raceHorse(PLAYER) + MORE_CONDITION, freshHorses()))
+        w16(F_HORSE, 0xFFFF)
+    },
+    race(
+        "slow", "Slow the others",
+        value = { "top speed ${(0 until PLAYER).joinToString { "${raceTop(it)}" }}" },
+        why = { if ((0 until PLAYER).all { raceTop(it) <= LEAST_SPEED }) "$LEAST_SPEED is the least." else null },
+    ) {
+        for (i in 0 until PLAYER) if (raceTop(i) > LEAST_SPEED) setRaceTop(i, maxOf(raceTop(i) - LESS_SPEED, LEAST_SPEED))
+    },
+)
+
+/** The helpers at [DebugPoint.Bout]. */
+internal val BOUT_HELPERS: List<Helper> = listOf(
+    bout(
+        "heal", "Heal",
+        value = { "health ${fighterHp(ARENA_P)} of ${fullHealth()}" },
+        why = { decidedBout() ?: if (fighterHp(ARENA_P) >= fullHealth()) "He is well." else null },
+    ) { setFighterHp(ARENA_P, minOf(fighterHp(ARENA_P) + HEALTH, fullHealth())) },
+    bout(
+        "weaken", "Weaken the opponent",
+        value = { "health ${fighterHp(ARENA_O)}" },
+        why = { decidedBout() ?: if (fighterHp(ARENA_O) <= 1) "Beating him is up to you." else null },
+    ) { setFighterHp(ARENA_O, maxOf(fighterHp(ARENA_O) - HEALTH, 1)) },
+    bout(
+        "crowd", "Please the crowd",
+        value = { "${s16(ARENA_CROWD)} of $MOST_APPLAUSE" },
+        why = { if (s16(ARENA_CROWD) >= MOST_APPLAUSE) "They love it." else null },
+    ) { w16(ARENA_CROWD, minOf(s16(ARENA_CROWD) + APPLAUSE, MOST_APPLAUSE)) },
 )
 
 /** The Int is the legion. */
@@ -154,6 +232,20 @@ private fun sea(
         else ds.why((point as DebugPoint.Sea).player)
     },
     apply = { ds, point, _ -> ds.apply((point as DebugPoint.Sea).player) },
+)
+
+private fun race(id: String, label: String, value: DsImage.() -> String, why: DsImage.() -> String?, apply: DsImage.() -> Unit) = Helper(
+    id, label, "Chariot race", Pick.None,
+    value = { ds, _, _ -> ds.value() },
+    why = { ds, _, _ -> if (ds.u16(RACE_OVER) != 0) "The race is over." else ds.why() },
+    apply = { ds, _, _ -> ds.apply() },
+)
+
+private fun bout(id: String, label: String, value: DsImage.() -> String, why: DsImage.() -> String?, apply: DsImage.() -> Unit) = Helper(
+    id, label, "Gladiators", Pick.None,
+    value = { ds, _, _ -> ds.value() },
+    why = { ds, _, _ -> ds.why() },
+    apply = { ds, _, _ -> ds.apply() },
 )
 
 /** Those of [side] with men, also if they run or have left. */
@@ -203,3 +295,19 @@ private fun DsImage.fullCrew(fleet: Int): Int {
     val men = u8(SHIP_MEN + navalKind(ROME))
     return if (GameState(this).fleetLegion(fleet) == NONE) men / 2 else men
 }
+
+private fun DsImage.wholeChariot() = u8(T_C + raceType(PLAYER))
+
+private fun DsImage.freshHorses() = u8(T_HORSE + raceType(PLAYER))
+
+/** From the order to crash on nothing may save him; and while he is down, his bars are not drawn. */
+private fun DsImage.outOfTheRace(): String? {
+    val falls = listOf(raceState(PLAYER), raceOrder(PLAYER)).any { it == CRASH || it == DOWN }
+    return if (falls || raceAct(PLAYER) == 0) "You are out of the race." else null
+}
+
+/** The most a man of his level can start with (`ov3:B834`). */
+private fun DsImage.fullHealth() = 10 + 9 * fighterLevel(ARENA_P)
+
+private fun DsImage.decidedBout() =
+    if (fighterHp(ARENA_P) <= 0 || fighterHp(ARENA_O) <= 0) "The bout is decided." else null

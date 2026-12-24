@@ -36,7 +36,8 @@ import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.state.GameState
 
 internal const val NO_DEBUG_POINT =
-    "The helpers work on the map, in a land battle and in a sea duel, while no menu or message is open."
+    "The helpers work on the map, in battles on land and at sea, in the race, in the gladiators' bout " +
+        "and while you choose an answer in a talk. No other menu or message may be open."
 internal const val GAME_CHANGED = "This game was changed with the debug menu"
 private const val LOG_LINES = 20
 
@@ -89,7 +90,9 @@ internal fun DebugPanel(menu: DebugMenu, machine: GameMachine, frame: Long, onFo
                 } else if (group.pick != Pick.None) {
                     Chooser(group.chosen) { step -> use({ menu.choose(group.pick, step) }) { true } }
                 }
-                for (row in group.cells.chunked(COLUMNS)) {
+                val (toRead, toUse) = group.cells.partition { it.helper.apply == null }
+                for (cell in toRead) Text("${cell.helper.label}\n${cell.value}")
+                for (row in toUse.chunked(COLUMNS)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (cell in row) key(cell.helper.id) {
                             HelperButton(cell, Modifier.weight(1f)) {
@@ -122,13 +125,8 @@ private fun Chooser(name: String, onStep: (Int) -> Unit) {
 /** The label with the value below it, and under the button why it is grey. */
 @Composable
 private fun HelperButton(cell: HelperCell, modifier: Modifier, onClick: () -> Unit) {
-    val label = cell.helper.label
-    if (cell.helper.apply == null) {
-        Text("$label: ${cell.value}", modifier)
-        return
-    }
     Column(modifier) {
-        DebugButton(label, Modifier.fillMaxWidth(), "now ${cell.value}", enabled = cell.why == null, onClick)
+        DebugButton(cell.helper.label, Modifier.fillMaxWidth(), "now ${cell.value}", enabled = cell.why == null, onClick)
         cell.why?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
 }

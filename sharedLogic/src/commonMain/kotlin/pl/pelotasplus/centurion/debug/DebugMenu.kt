@@ -55,7 +55,10 @@ class DebugMenu(private val machine: GameMachine) {
         DebugPoint.Map -> MAP_HELPERS
         is DebugPoint.Battle -> BATTLE_HELPERS
         is DebugPoint.Sea -> SEA_HELPERS
-        else -> emptyList()
+        DebugPoint.Race -> RACE_HELPERS
+        DebugPoint.Bout -> BOUT_HELPERS
+        is DebugPoint.Talk -> TALK_HELPERS
+        null -> emptyList()
     }
 
     /** The record chosen for the helpers with [pick]; if it is gone, the next one there is. Null: there is none. */

@@ -22,6 +22,7 @@ import pl.pelotasplus.centurion.state.SaveReadResult
 import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.StrategicHooks
 import pl.pelotasplus.centurion.strategic.strategicLoop
+import pl.pelotasplus.centurion.timing.GameScheduler
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,7 +30,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/** The debug panel in the [Shell], over the map, a land battle and a sea duel. */
+/** The debug panel in the [Shell], over the map and in every event. */
 class DebugPanelTest {
     private val ShellWiringTest.Host.m get() = s.machine
     private val ShellWiringTest.Host.money get() = GameState(m.ds).treasury
@@ -100,18 +101,70 @@ class DebugPanelTest {
 
     /** The fight of [entry], from its first wait with a [DebugPoint]; null without the game data. */
     private fun realEvent(
-        entry: StrategicEntry, keys: String, w: Int = 640, h: Int = 360, test: ShellWiringTest.Host.() -> Unit,
+        entry: StrategicEntry, keys: String, w: Int = 640, h: Int = 360,
+        contexts: Set<InputContext> = setOf(InputContext.LandBattle, InputContext.SeaDuel), test: ShellWiringTest.Host.() -> Unit,
     ) {
         val ready = readyOrSkip() ?: return
         host(GameSession(ready, BootOptions(biosTicks = 4), entry = entry), w, h) {
             var n = 0
-            while (m.context != InputContext.LandBattle && m.context != InputContext.SeaDuel) {
+            while (m.context !in contexts) {
                 assertTrue(n++ < 100, "no event")
                 s.post(GameAction.Confirm)
                 frames(20)
             }
-            for (key in keys) { s.post(GameAction.Char(key.code)); frames(6) }
+            for (key in keys) if (key in CARDS) CARDS.indexOf(key).let { click(106 * (it % 3) + 52, 100 * (it / 3) + 47) } else { s.post(GameAction.Char(key.code)); frames(6) }
             while (m.debugPoint == null) { assertTrue(n++ < 900, "no debug point"); frames(1) }
+            test()
+        }
+    }
+
+    private fun ShellWiringTest.Host.click(x: Int, y: Int) {
+        s.hostPointer(GameAction.PointerMove(x, y))
+        for (down in listOf(true, false)) { s.hostPointer(GameAction.PointerButton(1, down)); frames(6) }
+    }
+
+    private fun games(event: suspend GameScheduler.(GameMachine) -> Unit) = StrategicEntry { m ->
+        m.context = InputContext.StrategicMap
+        GameState(m.ds).treasury = 200
+        m.cursor.push(false)
+        event(m)
+    }
+
+    /** A light chariot, some way on, damaged and with tired horses. */
+    private fun realRace(w: Int = 640, h: Int = 360, test: ShellWiringTest.Host.() -> Unit) = realEvent(
+        games { m -> with(GameHooks()) { race(m) } }, "lxry ", w, h, setOf(InputContext.ChariotRace),
+    ) {
+        frames(60)
+        m.ds.w8(CHARIOT, 3)
+        m.ds.w8(HORSES, 17)
+        test()
+    }
+
+    /** A man of level 1 against one of level 3, the player's hurt. */
+    private fun realBout(w: Int = 640, h: Int = 360, test: ShellWiringTest.Host.() -> Unit) = realEvent(
+        games { m -> with(GameHooks()) { gladiatorShow(m) } }, "xx${CARDS[0]}2x${CARDS[4]}4x", w, h, setOf(InputContext.Arena),
+    ) {
+        frames(60)
+        m.ds.w8(HEALTH, 4)
+        m.ds.w8(OPPONENT, 20)
+        test()
+    }
+
+    /** Legion 0 with Alpes, or with the queen. */
+    private fun realTalk(province: Int = 11, w: Int = 640, h: Int = 360, test: ShellWiringTest.Host.() -> Unit) {
+        val ready = readyOrSkip() ?: return
+        val entry = games { m ->
+            GameState(m.ds).run { rank = 7; popularity = 100 }
+            with(GameHooks()) { parley(m, province, 0) }
+        }
+        host(GameSession(ready, BootOptions(biosTicks = 4), entry = entry), w, h) {
+            var n = 0
+            while (m.debugPoint == null) {
+                assertTrue(n++ < 200, "no talk")
+                // The scouts' report wants a click.
+                if (m.context == InputContext.StrategicMap) click(159, 99) else s.post(GameAction.Confirm)
+                frames(20)
+            }
             test()
         }
     }
@@ -122,7 +175,7 @@ class DebugPanelTest {
             m.context = InputContext.StrategicMap
             with(GameHooks()) { landBattle(m, 11, 0, 0xFF) }
         },
-        "b1", w, h, test,
+        "b1", w, h, test = test,
     )
 
     /** Fleet 0 without a legion, one galleon and more, hit and burning. */
@@ -247,24 +300,92 @@ class DebugPanelTest {
         assertHelpers(DUEL)
         for (name in DUEL) tapScrolled(name)
         val log = listOf(
-            "Damage the enemy: 60 → 55", "Full crew: 61 of 100 → 100 of 100",
-            "Put out the fire: burning → no fire", "Repair: 23 of 60 → 33 of 60",
+            "Damage the enemy: hull 60 → hull 55", "Full crew: 61 of 100 → 100 of 100",
+            "Put out the fire: burning → no fire", "Repair: hull 23 of 60 → hull 33 of 60",
         )
         assertEquals(log, texts().filter { "→" in it })
         goesOn()
     }
 
+    private fun ShellWiringTest.Host.openInSettings() {
+        tap("Settings")
+        tap("Debug")
+        assertTrue(state.debugOpen)
+    }
+
+    @Test
+    fun aFingerCanPressTheHelpersOfARace() = realRace {
+        openInSettings()
+        assertTrue("Chariot race" in texts(), "${texts()}")
+        assertHelpers(RACE)
+        for (name in RACE) tapScrolled(name)
+        assertEquals(
+            listOf(
+                "Slow the others: top speed 110, 110, 110 → top speed 105, 105, 105",
+                "Rest the horses: 17 of 40 → 27 of 40", "Mend the chariot: 3 of 10 → 10 of 10",
+            ),
+            texts().filter { "→" in it },
+        )
+        assertFalse(enabled("Mend the chariot"))
+        assertTrue("It is whole." in texts())
+        goesOn { key(Key.F12) }
+    }
+
+    @Test
+    fun aFingerCanPressTheHelpersOfABout() = realBout {
+        openInSettings()
+        assertTrue("Gladiators" in texts(), "${texts()}")
+        assertHelpers(BOUT)
+        for (name in BOUT) tapScrolled(name)
+        assertEquals(9, m.ds.u8(HEALTH))
+        assertEquals(15, m.ds.u8(OPPONENT))
+        assertEquals(3, texts().count { "→" in it }, "${texts()}")
+        goesOn { key(Key.F12) }
+    }
+
+    @Test
+    fun theHintHasNoButton() {
+        for (province in listOf(11, 2)) realTalk(province) {
+            val before = buttons().keys
+            tap("Debug")
+            assertEquals(before, buttons().keys, "no button of its own")
+            val hint = texts().single { it.startsWith("What will they say?\n") }.lines().drop(1)
+            assertTrue(hint.size in 2..3 && hint.all { ": " in it }, "$hint")
+        }
+    }
+
+    @Test
+    fun theHintDoesNotMarkTheGame() = realTalk {
+        val ds = m.ds.bytes.copyOf()
+        val rng = m.rng.state()
+        val tick = m.ticks
+        tap("Debug")
+        val at = nodes().single { text(it).startsWith("What will they say?") }.boundsInRoot.center
+        press(6, at)
+        lift(6)
+        tap("Debug")
+        assertFalse(m.debugModified || state.debugOpen)
+        assertEquals(rng, m.rng.state())
+        assertTrue(m.debugPoint is DebugPoint.Talk && m.ticks >= tick)
+        frames(20)
+        tap("Debug")
+        assertFalse(GAME_CHANGED in texts())
+        // The pointer, the timers and the keyboard live on; the game's own data do not change.
+        for (at2 in GameState.PROVINCES until GameState.PROVINCES + 27 * 32) assertEquals(ds[at2], m.ds.bytes[at2])
+    }
+
     /** The panel closes, no key gets into the fight, and it runs on. */
-    private fun ShellWiringTest.Host.goesOn() {
+    private fun ShellWiringTest.Host.goesOn(close: ShellWiringTest.Host.() -> Unit = { tap("Debug") }) {
         val at = m.debugPoint
         val tick = m.ticks
         frames(10)
         assertEquals(tick, m.ticks, "paused")
-        tap("Debug")
+        close()
         assertTrue(m.inputIdle)
         frames(60)
         assertTrue(m.ticks > tick)
-        assertEquals(at, m.debugPoint)
+        var n = 0
+        while (m.debugPoint != at) { assertTrue(n++ < 20, "it does not go on"); frames(1) }
         assertTrue(m.debugModified)
     }
 
@@ -533,6 +654,32 @@ class DebugPanelTest {
         }
     }
 
+    /** For the eye: `task8b-debug-<race|bout|talk>-<size>.png`. */
+    @Test
+    fun gamesAndTalkPictures() {
+        val dir = System.getenv("CENTURION_EVIDENCE_DIR")?.takeIf { it.isNotBlank() }?.let(::File) ?: return
+        for ((w, h) in listOf(960 to 720, 640 to 360)) {
+            fun ShellWiringTest.Host.picture(what: String) {
+                frames(40)
+                File(dir, "task8b-debug-$what-${w}x$h.png").writeBytes(picture())
+            }
+            realRace(w, h) {
+                openInSettings()
+                tapScrolled("Mend the chariot")
+                picture("race")
+            }
+            realBout(w, h) {
+                openInSettings()
+                tapScrolled("Heal")
+                picture("bout")
+            }
+            realTalk(w = w, h = h) {
+                tap("Debug")
+                picture("talk")
+            }
+        }
+    }
+
     private fun ShellWiringTest.Host.tapScrolled(start: String) {
         scrollTo(start)
         tapHelper(start)
@@ -544,6 +691,16 @@ class DebugPanelTest {
         val BATTLE = listOf("Steady the legion", "Bring back the runaways", "Reinforce", "Shake the enemy")
         val DUEL = listOf("Repair", "Put out the fire", "Full crew", "Damage the enemy")
 
+        val RACE = listOf("Mend the chariot", "Rest the horses", "Slow the others")
+        val BOUT = listOf("Heal", "Weaken the opponent", "Please the crowd")
+
+        /** In the keys of an event: a click on one of the six gladiators. */
+        const val CARDS = "ABCDEF"
+
+        const val CHARIOT = 0xC303
+        const val HORSES = 0xC304
+        const val HEALTH = 0xAA5C
+        const val OPPONENT = 0xAA74
         const val ROME_CREW = 0xC380
         const val ROME_HULL = 0xC38F
         const val ROME_FIRE = 0xC3A1

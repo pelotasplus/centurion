@@ -133,7 +133,9 @@ class SongTourSessionTest {
             s.setPaused(GameSession.Pause.DebugOpen, true)
             for (later in listOf(0, 500, 1000)) s.onFrame(now + later)
             DebugMenu(s.machine).run {
-                assertEquals(s.machine.debugPoint == DebugPoint.Map, helpers().isNotEmpty())
+                val point = s.machine.debugPoint
+                assertEquals(point != null, helpers().isNotEmpty())
+                if (point != null) for (h in helpers()) { h.value(s.machine.ds, point, 0); h.why(s.machine.ds, point, 0) }
                 assertEquals(emptyList(), log)
                 undo()
                 closed()
