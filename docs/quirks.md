@@ -1230,6 +1230,20 @@ Note, an enemy fleet of mixed kinds: once a flagship has sunk or the enemy has f
 - Tests: `GameCanvasTest.everyRowHasTheSameWeightAt960x720`, `GameCanvasTest.exactMultiplesStaySharp`, `GameCanvasTest.prescaleRoundsUpToWholeMultiples`, `GameCanvasTest.thePictureFillsItsPlaceToTheEdge`, `GameCanvasTest.everyFrameShowsItsPictureAndPalette`, `GameCanvasTest.theShaderDrawsWhatTheBitmapWouldGive`
 - Status: decided
 
+## Debug menu (modern layer)
+
+### Q-DEBUG-01 A menu that changes the running game
+- Subsystem: debug menu (modern layer): map, land battle, sea duel, chariot race, gladiator show, negotiation
+- Proof: n/a (modern layer)
+- Observed: the original has no such menu
+- Test vector: open the menu, look through it, close it → the game goes on exactly as without it. Use a helper on the map, save, load → the change and the mark are there
+- Differs from DOS: (1) The helpers write to DS and the raw memory page also to the RNG, only while the game waits at a safe place, and each write is logged and marks the game; the mark is kept in `<slot>.csv.meta` beside the save, the save itself keeps its format. (2) On the map all changes can be undone until the menu closes; the map is then drawn again. (3) The helpers keep the records consistent and within the game's own limits; the raw memory page does not and may break the game. (4) No helper wins, loses or ends anything: the last province is refused, nobody becomes Caesar by a click, the dead stay dead. A strengthened game can still win by its own rules. (5) In a talk the menu only shows what the answers lead to
+- Decision: fixed
+- Rationale: for testing and for trying things out; a game in which no helper is used is byte for byte the same
+- Owner discussion: 2026-12-23, list of helpers and raw memory page approved
+- Tests: `SongTourSessionTest.openingTheDebugMenuDoesNotChangeTheGame`, `InspectorTest.lookingChangesNothing`, `MapHelpersTest.lookingChangesNothing`, `DebugPanelTest.lookingWithTheInspectorChangesNothing`, `DebugPanelTest.theInspectorOnlyLooksWithoutAPoint`, `InspectorTest.noPointNoWrite`, `InspectorTest.aWriteIsLoggedMarkedAndUndone`, `DebugMenuTest.undoIsGoneOnceThePanelCloses`, `DebugPanelTest.savedAndLoadedGamesStayMarked`, `DebugMenuTest.aMarkedSaveStaysMarked`, `MapHelpersPlayTest.anEditedGameSavesAndLoads`, `MapHelpersPlayTest.anEditedGamePlaysTenTurns`, `MapHelpersPlayTest.noHelperWinsOrLosesTheGame`, `MapHelpersTest.aHundredClicksStayLegal`, `EventHelpersTest.aHundredClicksNeverEndAnEvent`, `EventHelpersTest.theHintWritesNothing`, `EventHelpersPlayTest.theHintIsRight`, `InspectorTest.badHexIsRefused`
+- Status: decided
+
 ## Pending
 
 None. A stub goes here until its entry is completed with the owner, before the subsystem is implemented.
