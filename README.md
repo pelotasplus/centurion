@@ -20,13 +20,13 @@ game remembers it.
 No original game data is included. Supply your own copy (GOG or an original
 release). The files stay where they are and are only read.
 
-F1 lists the keys, F2 opens the settings, and F11 or Ctrl+Cmd+F (on a Mac) turns
+F1 lists the keys and the folder of the game data, and F11 or Ctrl+Cmd+F (on a Mac) turns
 full screen on and off.
 
 The game shows touch buttons on phones and tablets, also in their browsers.
 
-The game remembers the chosen folder and full screen in `settings.txt` beside the folder of its saves, also of the one given with
-`--saves-dir`.
+The game remembers the chosen folder and full screen in `settings.txt` beside the
+folder of its saves, also of the one given with `--saves-dir`.
 
 On the desktop the whole game can be played: the map and its turns, negotiation,
 land battles, sea duels, the chariot race, the gladiator show, saving and
@@ -34,8 +34,7 @@ loading. Web and Android still show a placeholder; iOS has no app yet.
 
 ## Debug menu
 
-F12 or "Debug" at the bottom right (in a race and in the arena it is in Settings)
-opens a menu that is not in the original. The game waits while it is open. On the
+F12 or "Debug" at the bottom right opens a menu that is not in the original. The game waits while it is open. On the
 map it gives money, fame, provinces, men and ships; in a battle, race or arena it
 heals, repairs or encourages your side a little or weakens the other; in a talk it
 shows what each answer leads to. No button wins or ends anything. On the map the

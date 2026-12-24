@@ -86,7 +86,7 @@ class ShellWiringTest {
         fun fieldFocused(): Boolean? =
             nodes().firstOrNull { SemanticsProperties.EditableText in it.config }?.config?.getOrNull(SemanticsProperties.Focused)
 
-        fun touchButtons() = buttons().keys - setOf("Help", "Debug", "Settings")
+        fun touchButtons() = buttons().keys - setOf("Help", "Debug")
 
         private val fingers = LinkedHashMap<Long, Offset>()
 
@@ -225,25 +225,25 @@ class ShellWiringTest {
         }
     }
 
-    /** Each of the three opens its own panel, with its own content, and closes it again. */
+    /** Each of the two opens its own panel, with its own content, and closes it again. */
     @Test
     fun shellButtonsOpenTheirPanels() {
         for ((w, h) in sizes) host(w, h) {
             s.machine.context = InputContext.StrategicMap
             frames()
-            fun open() = listOf(state.helpOpen, state.debugOpen, state.settingsOpen)
+            fun open() = listOf(state.helpOpen, state.debugOpen)
             assertEquals(emptyList(), texts(), "no panel")
             for ((i, panel) in listOf(
-                "Help" to listOf("Keys: Strategic map") + helpBindings(InputContext.StrategicMap).flatMap { listOf(it.keys, it.action) },
+                "Help" to listOf("Keys: Strategic map", NO_MUSIC) +
+                    helpBindings(InputContext.StrategicMap).flatMap { listOf(it.keys, it.action) } + "Game data: test-data",
                 "Debug" to listOf("Debug", NO_DEBUG_POINT, "tick N\ncontext StrategicMap"),
-                "Settings" to listOf("Settings", "Game data: test-data", NO_MUSIC),
             ).withIndex()) {
                 val (button, content) = panel
                 tap(button)
-                assertEquals(List(3) { it == i }, open(), "${w}x$h: $button")
+                assertEquals(List(2) { it == i }, open(), "${w}x$h: $button")
                 assertEquals(content, texts().map { it.replace(Regex("^tick \\d+"), "tick N") }, "${w}x$h: $button")
                 tap(button)
-                assertEquals(List(3) { false }, open(), "${w}x$h: $button again")
+                assertEquals(List(2) { false }, open(), "${w}x$h: $button again")
                 assertEquals(emptyList(), texts(), "${w}x$h: $button closed")
             }
         }
@@ -251,56 +251,23 @@ class ShellWiringTest {
 
     /** In the race and the arena: in and out by touch, before the action and in it, in every layout. */
     @Test
-    fun debugOpensThroughSettings() {
+    fun debugOpensByTouchInTheRaceAndTheArena() {
         for (context in listOf(InputContext.ChariotRace, InputContext.Arena)) for ((w, h) in sizes + (640 to 300)) for (on in listOf(false, true)) host(w, h) {
             val label = "$context ${w}x$h live $on"
             s.machine.context = context
             live = on
             frames()
-            assertFalse("Debug" in buttons(), "$label: no Debug in the row")
             if (on) {
                 press(1, touchButtons().first { it != CANCEL })
                 assertNotEquals(0, held, label)
             }
-            tap("Settings")
-            assertEquals(listOf("Settings", "Game data: test-data", NO_MUSIC), texts(), label)
-            assertEquals(setOf(GameSession.Pause.SettingsOpen), s.pauses, label)
             tap("Debug")
             assertEquals(listOf("Debug", NO_DEBUG_POINT, "tick N\ncontext $context"), texts().map { it.replace(Regex("^tick \\d+"), "tick N") }, label)
             assertEquals(setOf(GameSession.Pause.DebugOpen), s.pauses, label)
-            tap("Settings")
-            tap("Close debug")
+            tap("Debug")
             assertEquals(emptyList(), texts(), "$label: closed")
             assertFalse(s.paused, label)
             assertEquals(0, held, "$label: let go with the finger still down")
-        }
-    }
-
-    @Test
-    fun debugShowsWholeInTheRaceAndTheArena() {
-        for (context in listOf(InputContext.ChariotRace, InputContext.Arena)) for (on in listOf(true, false)) for (touch in listOf(true, false)) {
-            host(640, 360, music = music(), touchControls = touch) {
-                val label = "$context live $on touch $touch"
-                live = on
-                openSettings(context)
-                fun whole(node: SemanticsNode, name: String) = assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, "$label: $name")
-                whole(nodes().single { text(it) == "Debug" }, "Debug")
-                tap("Debug")
-                assertTrue(state.debugOpen, label)
-            }
-        }
-    }
-
-    /** Settings is the only way to Debug by touch there: the long help must not push it out of sight. */
-    @Test
-    fun settingsStandAboveAnOpenHelp() {
-        for (context in listOf(InputContext.ChariotRace, InputContext.Arena)) for ((w, h) in sizes) host(w, h) {
-            s.machine.context = context
-            frames()
-            tap("Help")
-            tap("Settings")
-            tap("Debug")
-            assertTrue(state.debugOpen, "$context ${w}x$h")
         }
     }
 
@@ -315,16 +282,6 @@ class ShellWiringTest {
                 assertEquals(open, state.debugOpen, "$context")
             }
         }
-    }
-
-    /** Elsewhere the Settings panel is as it was. */
-    @Test
-    fun settingsOfferNoDebugElsewhere() = host(640, 360) {
-        s.machine.context = InputContext.StrategicMap
-        frames()
-        val before = buttons().keys
-        tap("Settings")
-        assertEquals(before, buttons().keys)
     }
 
     @Test
@@ -381,12 +338,12 @@ class ShellWiringTest {
 
     private fun music() = RecordingOutput().player()
 
-    private fun Host.openSettings(context: InputContext = InputContext.StrategicMap, soundOn: Boolean = true) {
+    private fun Host.openHelp(context: InputContext = InputContext.StrategicMap, soundOn: Boolean = true) {
         s.machine.context = context
         s.machine.ds.w8(GameMachine.SOUND_ON_DS, if (soundOn) 0xFF else 0)
         frames()
-        key(Key.F2)
-        assertEquals(setOf(GameSession.Pause.SettingsOpen), s.pauses)
+        key(Key.F1)
+        assertEquals(setOf(GameSession.Pause.HelpOpen), s.pauses)
     }
 
     /** All that a player can press in the game's place: nothing of it may arrive there. */
@@ -400,15 +357,15 @@ class ShellWiringTest {
     }
 
     @Test
-    fun musicThatPlaysTakesNoRoomInSettings() {
+    fun musicThatPlaysTakesNoRoomInHelp() {
         for (touch in listOf(true, false)) for ((w, h) in sizes) host(w, h, music = music(), touchControls = touch) {
-            openSettings()
-            assertEquals(listOf("Settings", "Game data: test-data"), texts(), "${w}x$h touch $touch")
+            openHelp()
+            assertEquals(helpBindings(InputContext.StrategicMap).first().keys, texts()[1], "${w}x$h touch $touch: right after the title")
         }
     }
 
     @Test
-    fun settingsSayWhenTheyCannotBeSaved() {
+    fun helpSaysWhenSettingsCannotBeSaved() {
         val settings = object : SettingsStore {
             override var current = Settings()
             override var problem by mutableStateOf<String?>(null)
@@ -418,48 +375,36 @@ class ShellWiringTest {
             }
         }
         host(640, 360, music = music(), settings = settings) {
-            openSettings()
+            openHelp()
             assertFalse("Settings cannot be saved in /x" in texts())
             settings.update { it.copy(fullScreen = true) }
             frames()
             assertTrue("Settings cannot be saved in /x" in texts(), "${texts()}")
         }
         host(640, 360, settings = settings) {
-            openSettings()
+            openHelp()
             assertTrue("Settings cannot be saved in /x" in texts(), "from the start")
         }
     }
 
-    /** The button leaves with the focus on it: the shell's keys must live on. */
     @Test
-    fun theDebugButtonByKeyboardKeepsTheKeys() = host(640, 360, music = music()) {
-        openSettings(InputContext.ChariotRace)
-        tabTo { nodes().singleOrNull { text(it) == "Debug" } }
-        key(Key.Spacebar)
-        assertTrue(state.debugOpen)
-        assertFalse(state.settingsOpen)
-        key(Key.F12)
-        assertFalse(state.debugOpen)
-    }
-
-    @Test
-    fun ctrlSShowsInSettings() {
+    fun ctrlSShowsInHelp() {
         for (context in listOf(InputContext.StrategicMap, InputContext.ChariotRace, InputContext.Arena)) {
-            ctrlSShowsInSettings(context)
+            ctrlSShowsInHelp(context)
         }
     }
 
-    private fun ctrlSShowsInSettings(context: InputContext) = host(640, 360, music = music()) {
+    private fun ctrlSShowsInHelp(context: InputContext) = host(640, 360, music = music()) {
         s.machine.context = context
         s.machine.ds.w8(GameMachine.SOUND_ON_DS, 0xFF)
         frames()
         for (off in listOf(true, false)) {
             key(Key.S, ctrl = true)
-            key(Key.F2)
+            key(Key.F1)
             assertEquals(off, MUSIC_OFF in texts(), "$context")
             key(Key.S, ctrl = true)
             assertEquals(off, MUSIC_OFF in texts(), "the paused game does not take it, so the text stays true")
-            key(Key.F2)
+            key(Key.F1)
         }
     }
 
@@ -468,36 +413,32 @@ class ShellWiringTest {
     fun theQuestionDoesNotBlameCtrlS() {
         for ((context, blamed) in listOf(InputContext.CopyProtection to false, InputContext.Attract to true)) {
             host(640, 360, music = music(), touchControls = false) {
-                openSettings(context, soundOn = false)
+                openHelp(context, soundOn = false)
                 assertEquals(blamed, MUSIC_OFF in texts(), "$context")
             }
         }
     }
 
     @Test
-    fun withoutMusicSettingsSaySo() = host(640, 360) {
-        openSettings()
-        assertEquals(NO_MUSIC, texts().last())
+    fun withoutMusicHelpSaysSo() = host(640, 360) {
+        openHelp()
+        assertEquals(NO_MUSIC, texts()[1])
     }
 
-    /** Every control and the end of the text can be brought into view, by finger and by wheel; the shell's buttons stay. */
+    /** The start and the end of the text can be brought into view, by finger and by wheel; the shell's buttons stay. */
     @Test
-    fun settingsStillFitOnAPhoneInLandscape() {
+    fun helpStillFitsOnAPhoneInLandscape() {
         for (fontScale in listOf(1f, 2f)) for (touch in listOf(true, false)) {
-            for (context in listOf(InputContext.StrategicMap, InputContext.ChariotRace)) for (help in listOf(false, true)) {
+            for (context in listOf(InputContext.StrategicMap, InputContext.ChariotRace)) {
                 host(640, 320, fontScale, music(), touch) {
-                    val label = "font $fontScale touch $touch $context help $help"
-                    openSettings(context)
-                    if (help) key(Key.F1)
-                    val shell = listOf("Help", "Settings").map { assertNotNull(buttons()[it], "$label: $it") }
+                    val label = "font $fontScale touch $touch $context"
+                    openHelp(context)
+                    val shell = listOf("Help", "Debug").map { assertNotNull(buttons()[it], "$label: $it") }
                     assertTrue(shell.all { it.y in 0f..320f }, "$label: $shell")
-                    val controls = buildList<Pair<String, () -> SemanticsNode?>> {
-                        add("title" to { nodes().firstOrNull { text(it) == "Settings" && it.config.getOrNull(SemanticsProperties.Role) != Role.Button } })
-                        add("data" to { nodes().singleOrNull { text(it) == "Game data: test-data" } })
-                        if (context == InputContext.ChariotRace) add("debug" to { nodes().singleOrNull { text(it) == "Debug" } })
+                    for (line in listOf("Game data: test-data", "Keys: ${contextLabel(context)}")) {
+                        assertTrue(scrollTo { nodes().singleOrNull { text(it) == line } }, "$label: $line")
                     }
-                    for ((name, node) in controls) assertTrue(scrollTo(node), "$label: $name")
-                    assertEquals(shell, listOf("Help", "Settings").map { buttons()[it] }, "$label: the shell's buttons stay")
+                    assertEquals(shell, listOf("Help", "Debug").map { buttons()[it] }, "$label: the shell's buttons stay")
                 }
             }
         }
@@ -524,7 +465,7 @@ class ShellWiringTest {
     fun helpNamesTheShellKeys() = host(960, 720, touchControls = false, window = true) {
         key(Key.F1)
         val texts = texts()
-        for (name in listOf("F1", "F2", "F11", "Ctrl+Cmd+F", "F12", "Pause")) {
+        for (name in listOf("F1", "F11", "Ctrl+Cmd+F", "F12", "Pause")) {
             assertTrue(texts.any { it.split(", ").contains(name) }, "$name: $texts")
         }
     }
@@ -539,12 +480,11 @@ class ShellWiringTest {
     /** In the game, over each panel and in the text field; held, it counts once, and nothing of it reaches the game. */
     @Test
     fun theFullScreenKeysWorkEverywhereOnce() {
-        for (place in listOf("game", "help", "settings", "debug", "field")) host(640, 360, window = true) {
+        for (place in listOf("game", "help", "debug", "field")) host(640, 360, window = true) {
             s.machine.context = if (place == "field") InputContext.CopyProtection else InputContext.StrategicMap
             frames()
             when (place) {
                 "help" -> key(Key.F1)
-                "settings" -> key(Key.F2)
                 "debug" -> key(Key.F12)
                 "field" -> { tap(TYPE_ANSWER); assertEquals(true, fieldFocused()) }
             }
@@ -604,12 +544,12 @@ class ShellWiringTest {
     }
 
     @Test
-    fun settingsSayThatFullScreenIsNotKept() {
+    fun helpSaysThatFullScreenIsNotKept() {
         val notAFolder = File.createTempFile("centurion-settings-test", null)
         try {
             val settings = FileSettingsStore(File(notAFolder, "settings.txt"), say = {})
             host(640, 360, settings = settings) {
-                openSettings()
+                openHelp()
                 assertFalse("Settings cannot be saved in $notAFolder" in texts())
                 settings.update { it.copy(fullScreen = true) } // by the window, while the panel is open
                 frames()

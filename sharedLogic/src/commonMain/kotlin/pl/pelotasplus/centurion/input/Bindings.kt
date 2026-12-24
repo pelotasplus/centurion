@@ -6,7 +6,6 @@ data class Binding(val keys: String, val action: String)
 object Bindings {
     val shell = listOf(
         Binding("F1", "help"),
-        Binding("F2", "settings"),
         Binding("F12", "debug"),
         Binding("Pause", "pause"),
     )

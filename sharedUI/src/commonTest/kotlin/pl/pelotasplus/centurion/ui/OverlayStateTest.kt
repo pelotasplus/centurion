@@ -76,12 +76,12 @@ class OverlayStateTest {
     }
 
     @Test
-    fun settingsAndDebugPauseToo() {
+    fun debugPausesToo() {
         val state = shell()
         val s = session()
-        state.toggleSettings(); state.toggleDebug()
+        state.toggleDebug()
         s.syncOverlays(state)
-        assertEquals(setOf(GameSession.Pause.SettingsOpen, GameSession.Pause.DebugOpen), s.pauses)
+        assertEquals(setOf(GameSession.Pause.DebugOpen), s.pauses)
     }
 
     @Test

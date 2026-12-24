@@ -28,14 +28,21 @@ class JavaSoundOutputTest {
         private val blocks = LinkedBlockingQueue<ShortArray>(1)
         private val closed = CountDownLatch(1)
         @Volatile private var released = false
+        @Volatile private var full = false
 
         override fun write(bytes: ByteArray, count: Int): Int {
             val block = ShortArray(count / 2) { i -> ((bytes[2 * i].toInt() and 0xFF) or (bytes[2 * i + 1].toInt() shl 8)).toShort() }
-            while (!released && !blocks.offer(block, 10, MILLISECONDS)) { /* full: again */ }
+            while (!released && !blocks.offer(block, 10, MILLISECONDS)) full = true
             return count
         }
 
         override fun close() = closed.countDown()
+
+        /** Until the writer is held up; good as long as nothing is taken. */
+        fun awaitFull() {
+            val inTime = deadline("the line is never full")
+            while (!full) { inTime(); Thread.sleep(1) }
+        }
 
         fun block(): ShortArray = blocks.poll(5, SECONDS) ?: fail("no block")
 
@@ -219,7 +226,7 @@ class JavaSoundOutputTest {
         val all = (1..5).map { track(1000, it * 2000, loopStart = 0) }
         out.start(all[0])
         val line = line()
-        line.block()
+        line.awaitFull()
         // The thread is held up by the line while these come.
         all.drop(1).forEach { out.start(it) }
         line.blockWhere("the last song") { it.max() >= 10_000 }

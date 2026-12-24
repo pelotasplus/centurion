@@ -69,10 +69,10 @@ class SessionMusicTest {
     )
 
     @Test
-    fun focusLossHelpAndDebugPauseTheMusic() {
+    fun everyPauseSilencesTheMusic() {
         val s = session()
         assertEquals(listOf("stop", "start 1"), output.take())
-        for (reason in GameSession.Pause.entries - GameSession.Pause.SettingsOpen) {
+        for (reason in GameSession.Pause.entries) {
             s.setPaused(reason, true)
             assertEquals(listOf("paused true"), output.take(), "$reason")
             s.setPaused(reason, false)
@@ -84,68 +84,6 @@ class SessionMusicTest {
         assertEquals(listOf("paused true"), output.take(), "one reason is left")
         s.setPaused(GameSession.Pause.HelpOpen, false)
         assertEquals(listOf("paused false"), output.take())
-    }
-
-    @Test
-    fun theMusicPlaysOnUnderSettings() {
-        val s = session()
-        s.onFrame(0); s.onFrame(14)
-        output.take()
-        val ticks = s.machine.ticks
-        s.setPaused(GameSession.Pause.SettingsOpen, true)
-        s.onFrame(28); s.onFrame(1000)
-        assertTrue(s.paused)
-        assertEquals(ticks, s.machine.ticks, "the game stands still")
-        s.setPaused(GameSession.Pause.SettingsOpen, false)
-        assertEquals(emptyList(), output.take())
-        s.onFrame(2000); s.onFrame(2014)
-        assertEquals(ticks + 1, s.machine.ticks)
-    }
-
-    @Test
-    fun anyOtherPauseSilencesTheMusicUnderSettings() {
-        val s = session()
-        output.take()
-        for (reason in GameSession.Pause.entries - GameSession.Pause.SettingsOpen) {
-            s.setPaused(GameSession.Pause.SettingsOpen, true)
-            assertEquals(emptyList(), output.take(), "$reason: only Settings")
-            s.setPaused(reason, true)
-            assertEquals(listOf("paused true"), output.take(), "$reason over Settings")
-            s.setPaused(reason, false)
-            assertEquals(listOf("paused false"), output.take(), "$reason over, Settings left")
-            s.setPaused(reason, true)
-            assertEquals(listOf("paused true"), output.take(), "$reason again")
-            s.setPaused(GameSession.Pause.SettingsOpen, false)
-            assertEquals(emptyList(), output.take(), "$reason left")
-            s.setPaused(reason, false)
-            assertEquals(listOf("paused false"), output.take(), "$reason over")
-        }
-    }
-
-    @Test
-    fun fromSettingsToDebugTheMusicStopsOnce() {
-        val s = session()
-        output.take()
-        val state = ShellState("x", LoadResult.Ready(emptyMap()))
-        state.toggleSettings()
-        s.syncOverlays(state)
-        assertEquals(emptyList(), output.take())
-        state.debugFromSettings()
-        s.syncOverlays(state)
-        assertEquals(setOf(GameSession.Pause.DebugOpen), s.pauses)
-        assertEquals(listOf("paused true"), output.take())
-        state.toggleDebug()
-        s.syncOverlays(state)
-        assertEquals(listOf("paused false"), output.take())
-    }
-
-    /** As after a restart with the panel open. */
-    @Test
-    fun aSessionThatStartsUnderSettingsPlaysAtOnce() {
-        val s = session(startPaused = setOf(GameSession.Pause.SettingsOpen))
-        s.onFrame(0); s.onFrame(1000)
-        assertEquals(0, s.machine.ticks)
-        assertEquals(listOf("stop", "start 1"), output.take())
     }
 
     @Test

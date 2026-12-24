@@ -540,10 +540,10 @@ class ArenaInputTest {
             toThumbs()
             val all = buttonRects()
             val columns = all.getValue(ADVANCE).left == all.getValue(BACK).left
-            val rects = (fighting.keys + CANCEL + if (columns) setOf("Help", "Settings") else emptySet()).map(all::getValue)
+            val rects = (fighting.keys + CANCEL + if (columns) setOf("Help", "Debug") else emptySet()).map(all::getValue)
             val gaps = if (columns) {
                 rects.groupBy { it.left }.values.flatMap { c -> c.sortedBy { it.top }.zipWithNext { a, b -> Offset(a.center.x, (a.bottom + b.top) / 2) } } +
-                    all.getValue("Settings").let { Offset(it.center.x, it.bottom + 4) }
+                    all.getValue("Debug").let { Offset(it.center.x, it.bottom + 4) }
             } else {
                 val rows = rects.groupBy { it.center.y }.toSortedMap().values.toList()
                 rows.flatMap { row -> row.sortedBy { it.left }.zipWithNext { a, b -> Offset((a.right + b.left) / 2, a.center.y) } } +
@@ -601,12 +601,12 @@ class ArenaInputTest {
         for ((w, h) in phoneSizes) for (slot in 0..5) ui(w, h) {
             fun cancel() = buttonRects().getValue(CANCEL)
             val place = cancel()
-            fun shell() = listOf("Help", "Settings").map(buttonRects()::getValue)
+            fun shell() = listOf("Help", "Debug").map(buttonRects()::getValue)
             val shellPlaces = shell()
             fun assertOnlyCancel(label: String) {
                 assertEquals(setOf(CANCEL), touchButtons(), "${w}x$h: $label")
                 assertEquals(place, cancel(), "${w}x$h: $label")
-                assertEquals(shellPlaces, shell(), "${w}x$h: $label: Help and Settings")
+                assertEquals(shellPlaces, shell(), "${w}x$h: $label: Help and Debug")
                 val picture = CanvasMapping.destRect(w.toFloat(), h.toFloat())
                 for ((name, rect) in buttonRects()) assertFalse(rect.overlaps(picture), "${w}x$h: $label: $name over the picture")
             }
@@ -644,7 +644,7 @@ class ArenaInputTest {
             assertTrue(s.live)
             assertEquals(fighting.keys + CANCEL, touchButtons(), "${w}x$h: bout")
             if (w > h) assertEquals(place, cancel(), "${w}x$h: Cancel does not move")
-            assertEquals(shellPlaces, shell(), "${w}x$h: nor do Help and Settings")
+            assertEquals(shellPlaces, shell(), "${w}x$h: nor do Help and Debug")
         }
     }
 
@@ -729,7 +729,7 @@ class ArenaInputTest {
         ui(640, 360) {
             toBout()
             ticks(60)
-            shellPicture(s, "Settings", File(dir, "arena-settings-640x360-after.png"))
+            shellPicture(s, "Help", File(dir, "arena-help-640x360-after.png"))
         }
         for ((w, h, fontScale) in listOf(Triple(568, 320, 1f), Triple(640, 360, 1.3f))) ui(w, h, density = 2f, fontScale) {
             ticks(2)
@@ -758,7 +758,7 @@ class ArenaInputTest {
                 scene.sendPointerEvent(type, at, timeMillis = now, type = PointerType.Touch)
                 frames(4)
             }
-            assertTrue(state.settingsOpen)
+            assertTrue(state.helpOpen)
             frames(40) // the ripple
             file.writeBytes(assertNotNull(scene.render(now * 1_000_000).encodeToData(EncodedImageFormat.PNG)).bytes)
         } finally {

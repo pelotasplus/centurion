@@ -188,11 +188,11 @@ class GameSessionTest {
         val f = KeyRepeatFilter()
         assertTrue(f.firstPress(Key.F1, true))
         assertFalse(f.firstPress(Key.F1, true))
-        assertTrue(f.firstPress(Key.F2, true))
+        assertTrue(f.firstPress(Key.F12, true))
         assertFalse(f.firstPress(Key.F1, false))
         assertTrue(f.firstPress(Key.F1, true))
         f.clear()
-        assertTrue(f.firstPress(Key.F2, true))
+        assertTrue(f.firstPress(Key.F12, true))
     }
 
     /** Held, a taken key repeats; if its release was lost, the next press comes later and counts. */
@@ -288,7 +288,7 @@ class GameSessionTest {
         assertEquals(HostInput.Game(GameAction.Key(0x4A, '-'.code, true)), HostKeys.map(Key.NumPadSubtract, '-'.code, true))
         assertEquals(HostInput.Game(GameAction.Key(0x1E, 0, false)), HostKeys.map(Key.A, 0, false))
         assertEquals(HostInput.Shell(ShellAction.Help), HostKeys.map(Key.F1, 0, true))
-        assertEquals(HostInput.Shell(ShellAction.Settings), HostKeys.map(Key.F2, 0, true))
+        assertEquals(HostInput.Game(GameAction.Key(0x3C, 0, true)), HostKeys.map(Key.F2, 0, true))
         assertEquals(HostInput.Shell(ShellAction.Debug), HostKeys.map(Key.F12, 0, true))
         assertNull(HostKeys.map(Key.F1, 0, false))
     }

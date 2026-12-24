@@ -97,9 +97,6 @@ internal fun columnActions(context: InputContext): Pair<List<String>, List<Strin
     else -> null
 }
 
-/** The race and the arena keep Debug in the Settings panel: their bars are at the bottom of the picture. */
-internal fun debugInSettings(context: InputContext): Boolean = context.rules.sideColumns
-
 /** Semantic [GameAction] emitted by a LandBattle touch button, or null for non-battle buttons. */
 internal fun landBattleTouchAction(action: String): GameAction? = when (action) {
     COMMAND -> GameAction.Char(' '.code)

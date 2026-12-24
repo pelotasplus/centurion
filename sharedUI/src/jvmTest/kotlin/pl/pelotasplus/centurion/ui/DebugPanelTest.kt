@@ -264,7 +264,7 @@ class DebugPanelTest {
         repeat(25) { scrollTo(MONEY); tapHelper(MONEY) }
         assertEquals(2620, money)
         assertEquals(20, texts().count { "→" in it }, "the last lines of the log")
-        val shell = setOf("Help", "Debug", "Settings", RIGHT_CLICK, MENU)
+        val shell = setOf("Help", "Debug", RIGHT_CLICK, MENU)
         val own = buttons().keys - shell
         assertEquals(MAP_BUTTONS, own.size, "$own")
         for (label in own) {
@@ -317,15 +317,9 @@ class DebugPanelTest {
         goesOn()
     }
 
-    private fun ShellWiringTest.Host.openInSettings() {
-        tap("Settings")
-        tap("Debug")
-        assertTrue(state.debugOpen)
-    }
-
     @Test
     fun aFingerCanPressTheHelpersOfARace() = realRace {
-        openInSettings()
+        tap("Debug")
         assertTrue("Chariot race" in texts(), "${texts()}")
         assertHelpers(RACE)
         for (name in RACE) tapScrolled(name)
@@ -343,7 +337,7 @@ class DebugPanelTest {
 
     @Test
     fun aFingerCanPressTheHelpersOfABout() = realBout {
-        openInSettings()
+        tap("Debug")
         assertTrue("Gladiators" in texts(), "${texts()}")
         assertHelpers(BOUT)
         for (name in BOUT) tapScrolled(name)
@@ -562,7 +556,6 @@ class DebugPanelTest {
         val ways = mapOf<String, ShellWiringTest.Host.() -> Unit>(
             "F12" to { key(Key.F12) },
             "the button" to { tap("Debug") },
-            "Settings" to { state.debugFromSettings(); frames() },
         )
         for ((way, close) in ways) realMap {
             tap("Debug")
@@ -691,7 +684,7 @@ class DebugPanelTest {
     @Test
     fun aFingerCanUseTheInspector() = mapHost {
         openInspector()
-        val shell = setOf("Help", "Debug", "Settings", RIGHT_CLICK, MENU)
+        val shell = setOf("Help", "Debug", RIGHT_CLICK, MENU)
         assertEquals((0 until 16).map { name(PROVINCES + it) }, bytes().keys.toList())
         for (cell in nodes().filter { SemanticsProperties.Selected in it.config }) assertTrue(cell.size.height >= 48 && cell.size.width >= 48)
         val own = nodes().filter { SemanticsProperties.Role in it.config && SemanticsProperties.Selected !in it.config }.map { text(it).lines().first() } - shell
@@ -783,7 +776,7 @@ class DebugPanelTest {
         key(Key.Enter)
         assertEquals("Byte 526C: 00 → 2A", texts().single { "→" in it })
         assertFalse(texts().any { it.startsWith("A byte is") }, "Enter in an empty field does nothing")
-        assertTrue(state.debugOpen && !state.helpOpen && !state.settingsOpen)
+        assertTrue(state.debugOpen && !state.helpOpen)
         assertTrue(m.inputIdle)
         assertEquals(0, mapKey)
     }
@@ -801,8 +794,6 @@ class DebugPanelTest {
         assertEquals(2, toggled)
         type("2")
         assertEquals("12", fieldText(), "typing goes on")
-        key(Key.F2)
-        assertTrue(state.settingsOpen)
         assertEquals(0, mapKey)
     }
 
@@ -862,7 +853,7 @@ class DebugPanelTest {
 
     @Test
     fun theInspectorKnowsTheEvent() = realRace {
-        openInSettings()
+        tap("Debug")
         tapScrolled(INSPECTOR)
         tapScrolled("Race")
         assertEquals("C2BE", chosenByte())
@@ -967,12 +958,12 @@ class DebugPanelTest {
                 File(dir, "task8b-debug-$what-${w}x$h.png").writeBytes(picture())
             }
             realRace(w, h) {
-                openInSettings()
+                tap("Debug")
                 tapScrolled("Mend the chariot")
                 picture("race")
             }
             realBout(w, h) {
-                openInSettings()
+                tap("Debug")
                 tapScrolled("Heal")
                 picture("bout")
             }

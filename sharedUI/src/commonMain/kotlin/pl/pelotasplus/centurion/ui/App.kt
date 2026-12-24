@@ -150,7 +150,7 @@ internal fun Shell(
     val debugMenu = remember(session) { DebugMenu(machine) }
     val inspector = remember(session) { InspectorState() }
     val shellKeys = remember(session) { KeyRepeatFilter() }
-    LaunchedEffect(session, state.helpOpen, state.debugOpen, state.settingsOpen) {
+    LaunchedEffect(session, state.helpOpen, state.debugOpen) {
         // However it was closed, and before the game runs on.
         if (!state.debugOpen) {
             debugMenu.closed()
@@ -190,8 +190,8 @@ internal fun Shell(
             focus.requestFocus()
         }
     }
-    // A control in Settings or Debug may hold the focus when the panel closes: the keys come back here.
-    LaunchedEffect(session, state.settingsOpen, state.debugOpen) {
+    // A control in Debug may hold the focus when the panel closes: the keys come back here.
+    LaunchedEffect(session, state.debugOpen) {
         focus.requestFocus()
     }
     // Entering a direct-drag context drops any pending map long-press so it cannot fire into LandBattle.
@@ -219,7 +219,7 @@ internal fun Shell(
             is HostInput.Game -> {
                 session.hostKey(r.key)
                 // The game is paused and drops them: Tab, arrows and the rest work the panel.
-                if (state.settingsOpen || state.debugOpen) return false
+                if (state.debugOpen) return false
             }
             is HostInput.Shell -> {
                 if (r.action == ShellAction.FullScreen) {
@@ -228,7 +228,6 @@ internal fun Shell(
                 }
                 if (firstPress) when (r.action) {
                     ShellAction.Help -> state.toggleHelp()
-                    ShellAction.Settings -> state.toggleSettings()
                     ShellAction.Debug -> state.toggleDebug()
                     ShellAction.Pause -> session.togglePaused(GameSession.Pause.UserPaused)
                     ShellAction.FullScreen -> onToggleFullScreen?.invoke()
@@ -236,12 +235,6 @@ internal fun Shell(
             }
         }
         return true
-    }
-
-    val settingsPanel: @Composable () -> Unit = {
-        if (state.settingsOpen) {
-            SettingsPanel(state, offerDebug = debugInSettings(context), soundOn = soundOn)
-        }
     }
 
     val palette = remember(session, frame) { machine.display.dac.toPalette() }
@@ -266,13 +259,17 @@ internal fun Shell(
             onTypeAnswer = { textFocus.requestFocus() },
             onToggleHelp = state::toggleHelp,
             onToggleDebug = state::toggleDebug,
-            onToggleSettings = state::toggleSettings,
             pinned = { if (state.debugOpen && inspector.open) InspectorHeader(inspector.problem, onBack = { inspect(false) }) },
             panels = {
                 if (GameSession.Pause.UserPaused in session.pauses) Panel("Paused", "Press Pause to continue.")
-                // Above the help and the debug panel: by touch, only its button opens and closes Debug.
-                if (debugInSettings(context)) settingsPanel()
-                if (state.helpOpen) KeyboardHelpOverlay(context, helpBindings(context, window = onToggleFullScreen != null))
+                if (state.helpOpen) {
+                    KeyboardHelpOverlay(
+                        context,
+                        helpBindings(context, window = onToggleFullScreen != null),
+                        notes = listOfNotNull(state.settingsProblem, musicLine(state.hasMusic, soundOn)),
+                        dataLocation = state.dataLocationLabel,
+                    )
+                }
                 if (state.debugOpen) {
                     if (inspector.open) {
                         InspectorPanel(debugMenu, machine, inspector, frame, onFocusLost = focus::requestFocus)
@@ -280,7 +277,6 @@ internal fun Shell(
                         DebugPanel(debugMenu, machine, frame, onInspect = { inspect(true) }, onFocusLost = focus::requestFocus)
                     }
                 }
-                if (!debugInSettings(context)) settingsPanel()
             },
             textEntry = { TextEntryOverlay(session, frame, textFocus, onFocused = { textFocused = it }) },
         )
@@ -299,16 +295,11 @@ internal fun BoxScope.ShellChrome(
     onTypeAnswer: () -> Unit,
     onToggleHelp: () -> Unit,
     onToggleDebug: () -> Unit,
-    onToggleSettings: () -> Unit,
     pinned: @Composable () -> Unit = {},
     panels: @Composable () -> Unit = {},
     textEntry: @Composable () -> Unit = {},
 ) {
-    val shellButtons = buildList {
-        add("Help" to onToggleHelp)
-        if (!debugInSettings(context)) add("Debug" to onToggleDebug)
-        add("Settings" to onToggleSettings)
-    }
+    val shellButtons = listOf("Help" to onToggleHelp, "Debug" to onToggleDebug)
     val shellBar: @Composable () -> Unit = {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((label, onClick) in shellButtons) Button(onClick) { Text(label, maxLines = 1, softWrap = false) }

@@ -18,19 +18,19 @@ import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** Pictures of the Settings panel over the game, for the eye. */
+/** Pictures of the Help panel over the game, for the eye. */
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
-class SettingsPicturesTest {
+class HelpPicturesTest {
     @Test
-    fun settingsPictures() {
+    fun helpPictures() {
         val dir = System.getenv("CENTURION_EVIDENCE_DIR")?.takeIf { it.isNotBlank() }?.let(::File) ?: return
         val ready = readyOrSkip() ?: return
         dir.mkdirs()
         for ((w, h) in listOf(960 to 720, 640 to 360)) for (state in listOf("ready", "ctrl-s")) {
-            picture(ready, w, h, state, InputContext.StrategicMap, File(dir, "settings-map-${w}x$h-$state.png"))
+            picture(ready, w, h, state, InputContext.StrategicMap, File(dir, "help-map-${w}x$h-$state.png"))
         }
         for ((name, context) in listOf("race" to InputContext.ChariotRace, "arena" to InputContext.Arena)) {
-            picture(ready, 640, 360, "ready", context, File(dir, "settings-$name-640x360-ready.png"))
+            picture(ready, 640, 360, "ready", context, File(dir, "help-$name-640x360-ready.png"))
         }
     }
 
@@ -57,8 +57,8 @@ class SettingsPicturesTest {
             }
             frames(4)
             if (state == "ctrl-s") key(Key.S, ctrl = true)
-            key(Key.F2)
-            assertTrue(shell.settingsOpen)
+            key(Key.F1)
+            assertTrue(shell.helpOpen)
             frames(40)
             file.writeBytes(assertNotNull(scene.render(now * 1_000_000).encodeToData(EncodedImageFormat.PNG)).bytes)
         } finally {

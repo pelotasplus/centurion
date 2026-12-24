@@ -45,7 +45,7 @@ class GameSession(
     private val music: MusicPlayer = MusicPlayer.silent(),
     startPaused: Set<Pause> = emptySet(),
 ) {
-    enum class Pause { HelpOpen, DebugOpen, SettingsOpen, UserPaused }
+    enum class Pause { HelpOpen, DebugOpen, UserPaused }
 
     /** The script's result; declared before [machine], whose start may finish the script at once. */
     var outcome by mutableStateOf<BootOutcome?>(null)
@@ -173,9 +173,8 @@ class GameSession(
         spentKeys.clear()
     }
 
-    /** Settings alone does not silence it. */
     private fun pauseMusic() {
-        music.paused = pauses.any { it != Pause.SettingsOpen }
+        music.paused = paused
     }
 
     fun togglePaused(reason: Pause) = setPaused(reason, reason !in pauses)

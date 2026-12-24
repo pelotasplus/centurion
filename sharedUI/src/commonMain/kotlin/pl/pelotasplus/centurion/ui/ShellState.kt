@@ -20,8 +20,6 @@ class ShellState(
         private set
     var debugOpen by mutableStateOf(false)
         private set
-    var settingsOpen by mutableStateOf(false)
-        private set
     /** [SettingsStore.problem] */
     val settingsProblem: String? get() = settings.problem
 
@@ -30,16 +28,9 @@ class ShellState(
 
     fun toggleHelp() { helpOpen = !helpOpen }
     fun toggleDebug() { debugOpen = !debugOpen }
-    fun toggleSettings() { settingsOpen = !settingsOpen }
-
-    /** The Settings panel's Debug button, in the contexts whose Help row has none; it closes the debug panel too. */
-    fun debugFromSettings() {
-        settingsOpen = false
-        toggleDebug()
-    }
 }
 
-/** What Settings says about the music; null: it plays. [soundOn]: the game's own switch, Ctrl+S. */
+/** What Help says about the music; null: it plays. [soundOn]: the game's own switch, Ctrl+S. */
 fun musicLine(hasMusic: Boolean, soundOn: Boolean): String? = when {
     !hasMusic -> "No music on this platform yet."
     !soundOn -> "Music: off (Ctrl+S turns it on)"
@@ -50,12 +41,10 @@ fun musicLine(hasMusic: Boolean, soundOn: Boolean): String? = when {
 internal fun ShellState.pauses(): Set<GameSession.Pause> = buildSet {
     if (helpOpen) add(GameSession.Pause.HelpOpen)
     if (debugOpen) add(GameSession.Pause.DebugOpen)
-    if (settingsOpen) add(GameSession.Pause.SettingsOpen)
 }
 
-/** Help, debug and settings panels pause the game; touch controls and text entry do not. */
+/** The help and debug panels pause the game; touch controls and text entry do not. */
 fun GameSession.syncOverlays(state: ShellState) {
     setPaused(GameSession.Pause.HelpOpen, state.helpOpen)
     setPaused(GameSession.Pause.DebugOpen, state.debugOpen)
-    setPaused(GameSession.Pause.SettingsOpen, state.settingsOpen)
 }

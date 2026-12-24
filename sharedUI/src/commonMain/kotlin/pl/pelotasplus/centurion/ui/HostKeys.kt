@@ -7,7 +7,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
-enum class ShellAction { Help, Settings, Debug, Pause, FullScreen }
+enum class ShellAction { Help, Debug, Pause, FullScreen }
 
 sealed interface HostInput {
     data class Game(val key: GameAction.Key) : HostInput
@@ -71,7 +71,6 @@ object HostKeys {
 
     private val SHELL = mapOf(
         Key.F1 to ShellAction.Help,
-        Key.F2 to ShellAction.Settings,
         Key.F11 to ShellAction.FullScreen,
         Key.F12 to ShellAction.Debug,
         Key.Break to ShellAction.Pause,
@@ -125,7 +124,7 @@ object HostKeys {
         Key.MoveHome to ScanCodes.KP7_HOME, Key.PageUp to ScanCodes.KP9_PGUP,
         Key.MoveEnd to ScanCodes.KP1_END, Key.PageDown to ScanCodes.KP3_PGDN,
         Key.Clear to ScanCodes.KP5, Key.Insert to ScanCodes.INSERT, Key.Delete to ScanCodes.DELETE,
-        Key.F3 to 0x3D, Key.F4 to 0x3E, Key.F5 to 0x3F, Key.F6 to 0x40,
+        Key.F2 to 0x3C, Key.F3 to 0x3D, Key.F4 to 0x3E, Key.F5 to 0x3F, Key.F6 to 0x40,
         Key.F7 to 0x41, Key.F8 to 0x42, Key.F9 to 0x43, Key.F10 to ScanCodes.F10,
         Key.ShiftLeft to ScanCodes.LSHIFT, Key.ShiftRight to ScanCodes.RSHIFT,
         Key.CtrlLeft to ScanCodes.CTRL, Key.CtrlRight to ScanCodes.CTRL,

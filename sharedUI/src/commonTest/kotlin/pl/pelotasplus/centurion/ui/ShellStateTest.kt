@@ -13,17 +13,15 @@ class ShellStateTest {
     @Test
     fun overlaysToggleIndependently() {
         val state = ShellState("x", ready)
-        assertFalse(state.helpOpen || state.debugOpen || state.settingsOpen)
+        assertFalse(state.helpOpen || state.debugOpen)
         state.toggleHelp()
         assertTrue(state.helpOpen)
-        assertFalse(state.debugOpen || state.settingsOpen)
+        assertFalse(state.debugOpen)
         state.toggleDebug()
-        state.toggleSettings()
-        assertTrue(state.helpOpen && state.debugOpen && state.settingsOpen)
+        assertTrue(state.helpOpen && state.debugOpen)
         state.toggleHelp()
         state.toggleDebug()
-        state.toggleSettings()
-        assertFalse(state.helpOpen || state.debugOpen || state.settingsOpen)
+        assertFalse(state.helpOpen || state.debugOpen)
     }
 
     @Test
@@ -33,7 +31,6 @@ class ShellStateTest {
         for ((toggle, pause) in listOf(
             state::toggleHelp to GameSession.Pause.HelpOpen,
             state::toggleDebug to GameSession.Pause.DebugOpen,
-            state::toggleSettings to GameSession.Pause.SettingsOpen,
         )) {
             toggle()
             assertEquals(setOf(pause), state.pauses())

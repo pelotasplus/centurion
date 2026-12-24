@@ -2,9 +2,11 @@ package pl.pelotasplus.centurion.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,6 +28,13 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.File
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
@@ -35,13 +44,6 @@ import org.jetbrains.skia.ImageInfo
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
-import java.io.File
-import kotlin.math.abs
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 
 class TouchControlsLayoutTest {
     private val phoneSizes = listOf(
@@ -53,9 +55,8 @@ class TouchControlsLayoutTest {
     /** Where the buttons of the race and the arena stand beside the picture. */
     private val columnSizes = listOf(640 to 360, 800 to 360)
 
-    /** The shell's own buttons; in the race and the arena Debug is in the Settings panel. */
-    private fun shellLabels(context: InputContext) =
-        if (context in columnContexts) listOf("Help", "Settings") else listOf("Help", "Debug", "Settings")
+    /** The shell's own buttons. */
+    private val shellLabels = listOf("Help", "Debug")
 
     private fun collectNodes(root: SemanticsNode, out: MutableList<SemanticsNode> = mutableListOf()): List<SemanticsNode> {
         out += root
@@ -141,7 +142,7 @@ class TouchControlsLayoutTest {
         density: Float,
         ctx: String,
     ) {
-        assertInsideViewport("Help/Debug/Settings", shellRowRect, widthPx, heightPx, ctx)
+        assertInsideViewport("Help/Debug", shellRowRect, widthPx, heightPx, ctx)
         assertTrue(
             shellRowRect.bottom >= heightPx - 24f * density,
             "$ctx: shell row should stay at bottom ($shellRowRect, height=$heightPx)",
@@ -218,7 +219,6 @@ class TouchControlsLayoutTest {
                         onTypeAnswer = {},
                         onToggleHelp = {},
                         onToggleDebug = {},
-                        onToggleSettings = {},
                         panels = panels,
                         textEntry = {
                             Surface(
@@ -268,7 +268,7 @@ class TouchControlsLayoutTest {
                 val widthPx = widthDp * density
                 val heightPx = heightDp * density
 
-                val shellBounds = shellLabels(context).map { label ->
+                val shellBounds = shellLabels.map { label ->
                     val node = assertNotNull(findByText(scene, label), "$ctx: missing shell button '$label'")
                     val rect = node.boundsInRoot
                     assertInsideViewport(label, rect, widthPx, heightPx, ctx)
@@ -293,7 +293,7 @@ class TouchControlsLayoutTest {
                         )
                     }
 
-                    assertAbove(label, rect, "Help/Debug/Settings", shellRowRect, ctx)
+                    assertAbove(label, rect, "Help/Debug", shellRowRect, ctx)
                     label to rect
                 }
 
@@ -375,7 +375,7 @@ class TouchControlsLayoutTest {
             val ctx = "$context x$density ${w}x$h"
             val widthPx = w * density
             val picture = CanvasMapping.destRect(widthPx, h * density)
-            val shell = unionRect(shellLabels(context).map { rectOf(scene, it, ctx) })
+            val shell = unionRect(shellLabels.map { rectOf(scene, it, ctx) })
             assertShellRowBottomRight(shell, widthPx, h * density, density, ctx)
             val columns = listOf(left, right).map { column -> column.map { rectOf(scene, it, ctx) } }
             for ((labels, rects) in listOf(left, right).zip(columns)) for ((label, rect) in labels.zip(rects)) {
@@ -385,7 +385,7 @@ class TouchControlsLayoutTest {
                 else assertTrue(rect.left >= picture.right, "$ctx: '$label' $rect in the right bar")
                 assertTrue(rect.width >= 48 * density && rect.height >= 48 * density, "$ctx: '$label' $rect < 48 dp")
                 assertEquals(picture.left - 8 * density, rect.width, 1f, "$ctx: '$label' fills the column")
-                assertAbove(label, rect, "Help/Debug/Settings", shell, ctx)
+                assertAbove(label, rect, "Help/Debug", shell, ctx)
             }
             for (rects in columns) rects.zipWithNext { a, b -> assertTrue(a.bottom < b.top, "$ctx: $a above $b") }
             val (l, r) = columns
@@ -465,23 +465,16 @@ class TouchControlsLayoutTest {
                 val ctx = "$context x$density font x$fontScale 900x${limit - 1}"
                 assertColumns(scene, ctx, context)
                 assertWholeButtons(scene, 900 * density, (limit - 1) * density, density, ctx, context)
-                assertEquals(rectOf(scene, "Help", ctx).top, rectOf(scene, "Settings", ctx).top, "$ctx: Help and Settings in a row")
+                assertEquals(rectOf(scene, "Help", ctx).top, rectOf(scene, "Debug", ctx).top, "$ctx: Help and Debug in a row")
             }
         }
     }
 
-    /** At the font scale of 1.5 Settings is too wide for the bar of 80 dp, but the race's own labels are not. */
-    @Test
-    fun aSettingsLabelTooWideForTheBarKeepsTheHelpRow() = withActionScene(640, 360, fontScale = 1.5f) { scene ->
-        assertColumns(scene, "font x1.5")
-        assertEquals(rectOf(scene, "Help", "font x1.5").top, rectOf(scene, "Settings", "font x1.5").top)
-    }
-
-    /** Help over Settings under the right column, whole, beside the picture. */
+    /** Help over Debug under the right column, whole, beside the picture. */
     private fun assertShellInTheBar(scene: ImageComposeScene, widthPx: Float, heightPx: Float, density: Float, ctx: String, context: InputContext) {
         val picture = CanvasMapping.destRect(widthPx, heightPx)
         val last = rectOf(scene, columnsOf(context).second.last(), ctx)
-        val shell = shellLabels(context).map { label ->
+        val shell = shellLabels.map { label ->
             val rect = rectOf(scene, label, ctx)
             assertInsideViewport(label, rect, widthPx, heightPx, ctx)
             assertSingleLineFits(scene, label, rect, ctx)
@@ -494,13 +487,11 @@ class TouchControlsLayoutTest {
         assertEquals(heightPx - 8 * density, shell.last().bottom, 1f, "$ctx: at the bottom")
     }
 
-    /** Debug is a button of the row everywhere but in the race and the arena, whatever the layout. */
     @Test
-    fun onlyTheRaceAndTheArenaHideDebug() {
+    fun helpAndDebugStandInEveryContext() {
         for (context in InputContext.entries) for ((w, h) in phoneSizes + (640 to 300)) for (touch in listOf(true, false)) for (started in listOf(true, false)) {
             withChromeScene(w, h, context = context, touchControls = touch, actionStarted = { started }) { scene, _ ->
-                val shown = listOf("Help", "Debug", "Settings").filter { findButtonByText(scene, it) != null }
-                assertEquals(shellLabels(context), shown, "$context ${w}x$h touch $touch started $started")
+                for (label in shellLabels) assertNotNull(findButtonByText(scene, label), "$context ${w}x$h touch $touch started $started: $label")
             }
         }
     }
@@ -518,12 +509,12 @@ class TouchControlsLayoutTest {
 
     /** Every button whole, in the window, above the Help row and clear of the others. */
     private fun assertWholeButtons(scene: ImageComposeScene, widthPx: Float, heightPx: Float, density: Float, ctx: String, context: InputContext = InputContext.ChariotRace) {
-        val shell = unionRect(shellLabels(context).map { rectOf(scene, it, ctx) })
+        val shell = unionRect(shellLabels.map { rectOf(scene, it, ctx) })
         val rects = columnsOf(context).toList().flatten().associateWith { rectOf(scene, it, ctx) }
         for ((label, rect) in rects) {
             assertInsideViewport(label, rect, widthPx, heightPx, ctx)
             assertSingleLineFits(scene, label, rect, ctx)
-            assertAbove(label, rect, "Help/Debug/Settings", shell, ctx)
+            assertAbove(label, rect, "Help/Debug", shell, ctx)
             // In the rows Cancel is a Material button: 40 dp to see, 48 to touch.
             val min = if (label == CANCEL) 40 else 48
             assertTrue(rect.height >= min * density && rect.width >= 48 * density, "$ctx: '$label' $rect is squeezed")
@@ -607,7 +598,7 @@ class TouchControlsLayoutTest {
                     val widthPx = widthDp.toFloat()
                     val heightPx = heightDp.toFloat()
                     val shellRowRect = unionRect(
-                        shellLabels(inputContext).map { label ->
+                        shellLabels.map { label ->
                             val rect = assertNotNull(
                                 findByText(scene, label),
                                 "$ctx: missing shell button '$label'",
@@ -622,7 +613,7 @@ class TouchControlsLayoutTest {
                         val node = assertNotNull(findByText(scene, label), "$ctx: missing touch button '$label'")
                         val rect = node.boundsInRoot
                         assertInsideViewport(label, rect, widthPx, heightPx, ctx)
-                        assertAbove(label, rect, "Help/Debug/Settings", shellRowRect, ctx)
+                        assertAbove(label, rect, "Help/Debug", shellRowRect, ctx)
                         rect
                     }
                     val touchGroupRect = unionRect(touchRects)
@@ -639,7 +630,7 @@ class TouchControlsLayoutTest {
                         ).boundsInRoot
                         assertInsideViewport(fieldLabel, fieldRect, widthPx, heightPx, ctx)
                         assertHorizontallyCentered(fieldLabel, fieldRect, widthPx, density = 1f, ctx)
-                        assertAbove(fieldLabel, fieldRect, "Help/Debug/Settings", shellRowRect, ctx)
+                        assertAbove(fieldLabel, fieldRect, "Help/Debug", shellRowRect, ctx)
                         assertAbove(fieldLabel, fieldRect, "touch buttons", touchGroupRect, ctx)
                     }
                 }
@@ -703,14 +694,14 @@ class TouchControlsLayoutTest {
                     assertEquals(null, findByText(scene, label), "$ctx: must not show touch button '$label'")
                 }
                 val shellRect = unionRect(
-                    shellLabels(InputContext.SeaDuel).map { label ->
+                    shellLabels.map { label ->
                         assertNotNull(findButtonByText(scene, label), "$ctx: missing shell button '$label'").boundsInRoot
                     },
                 )
                 assertShellRowBottomRight(shellRect, widthDp.toFloat(), heightDp.toFloat(), density = 1f, ctx)
                 val pausedRect = assertNotNull(findByText(scene, "Paused"), "$ctx: missing Paused panel").boundsInRoot
                 assertInsideViewport("Paused", pausedRect, widthDp.toFloat(), heightDp.toFloat(), ctx)
-                assertAbove("Paused", pausedRect, "Help/Debug/Settings", shellRect, ctx)
+                assertAbove("Paused", pausedRect, "Help/Debug", shellRect, ctx)
             }
         }
     }
@@ -736,7 +727,7 @@ class TouchControlsLayoutTest {
             val widthPx = widthDp.toFloat()
             val heightPx = heightDp.toFloat()
 
-            // Verify all four real panels (Paused, Help, Debug, Settings) keep shell bar at BottomEnd and sit above it.
+            // Verify the panels (Paused, Help, Debug) keep shell bar at BottomEnd and sit above it.
             val panelSpecs = listOf<Pair<String, @Composable () -> Unit>>(
                 "Paused" to { Panel("Paused", "Press Pause to continue.") },
                 "Keys: ${contextLabel(context)}" to { KeyboardHelpOverlay(context) },
@@ -753,17 +744,17 @@ class TouchControlsLayoutTest {
                     panels = panelContent,
                 ) { scene, _ ->
                     val shellRect = unionRect(
-                        shellLabels(context).map { label ->
+                        shellLabels.map { label ->
                             assertNotNull(findButtonByText(scene, label), "$ctx: missing shell button '$label'").boundsInRoot
                         },
                     )
                     assertShellRowBottomRight(shellRect, widthPx, heightPx, density = 1f, ctx)
                     val titleRect = assertNotNull(findByText(scene, title), "$ctx: missing panel '$title'").boundsInRoot
-                    assertAbove(title, titleRect, "Help/Debug/Settings", shellRect, ctx)
+                    assertAbove(title, titleRect, "Help/Debug", shellRect, ctx)
                 }
             }
 
-            // Real SettingsPanel covering the touch buttons: draws on top, and its button
+            // A panel with a button of its own, covering the touch buttons: draws on top, and its button
             // stays usable without triggering covered touch buttons.
             var baselineImg: Image? = null
             var coveredRect = Rect.Zero
@@ -817,9 +808,9 @@ class TouchControlsLayoutTest {
                 }
             }
 
-            val state = ShellState("test-data", LoadResult.Ready(emptyMap())).also { it.toggleDebug() }
+            var pressed = 0
             val posted = mutableListOf<GameAction>()
-            val settingsCtx = "$context+Settings ${widthDp}x${heightDp}dp"
+            val panelCtx = "$context+Panel ${widthDp}x${heightDp}dp"
             withChromeScene(
                 widthDp = widthDp,
                 heightDp = heightDp,
@@ -827,42 +818,49 @@ class TouchControlsLayoutTest {
                 touchControls = true,
                 actionStarted = { true },
                 post = { posted += it },
-                panels = { SettingsPanel(state, offerDebug = true) },
+                panels = {
+                    Surface(Modifier.width(320.dp).height(120.dp)) {
+                        Column {
+                            Text("Panel")
+                            Button({ pressed++ }) { Text("Press") }
+                        }
+                    }
+                },
             ) { scene, img ->
                 val shellRect = unionRect(
-                    shellLabels(context).map { label ->
-                        assertNotNull(findButtonByText(scene, label), "$settingsCtx: missing shell button '$label'").boundsInRoot
+                    shellLabels.map { label ->
+                        assertNotNull(findButtonByText(scene, label), "$panelCtx: missing shell button '$label'").boundsInRoot
                     },
                 )
-                assertShellRowBottomRight(shellRect, widthPx, heightPx, density = 1f, settingsCtx)
+                assertShellRowBottomRight(shellRect, widthPx, heightPx, density = 1f, panelCtx)
 
-                val settingsPanelRect = assertNotNull(
-                    findByText(scene, "Settings", merged = false)?.parent,
-                    "$settingsCtx: missing Settings panel node",
+                val panelRect = assertNotNull(
+                    findByText(scene, "Panel", merged = false)?.parent,
+                    "$panelCtx: missing panel node",
                 ).boundsInRoot
-                assertInsideViewport("Settings", settingsPanelRect, widthPx, heightPx, settingsCtx)
-                assertAbove("Settings", settingsPanelRect, "Help/Debug/Settings", shellRect, settingsCtx)
+                assertInsideViewport("Panel", panelRect, widthPx, heightPx, panelCtx)
+                assertAbove("Panel", panelRect, "Help/Debug", shellRect, panelCtx)
 
-                assertTrue(overlaps(settingsPanelRect, coveredRect), "$settingsCtx: the panel covers '$covered'")
-                if (overlaps(settingsPanelRect, coveredRect)) {
-                    val intersection = settingsPanelRect.intersect(coveredRect)
+                assertTrue(overlaps(panelRect, coveredRect), "$panelCtx: the panel covers '$covered'")
+                if (overlaps(panelRect, coveredRect)) {
+                    val intersection = panelRect.intersect(coveredRect)
                     val coveredPixels = readRegionPixels(img, intersection)
                     val baselineIntersectionPixels = readRegionPixels(assertNotNull(baselineImg), intersection)
                     assertFalse(
                         baselineIntersectionPixels.contentEquals(coveredPixels),
-                        "$settingsCtx: Settings panel must draw on top of covered '$covered' region $intersection",
+                        "$panelCtx: the panel must draw on top of covered '$covered' region $intersection",
                     )
                 }
 
-                // Tapping the button inside SettingsPanel works and does not trigger touch buttons underneath.
-                val button = assertNotNull(findButtonByText(scene, "Close debug"), "$settingsCtx: missing Close debug").boundsInRoot
-                assertInsideViewport("Close debug", button, widthPx, heightPx, settingsCtx)
-                assertAbove("Close debug", button, "Help/Debug/Settings", shellRect, settingsCtx)
+                // Tapping the button inside the panel works and does not trigger touch buttons underneath.
+                val button = assertNotNull(findButtonByText(scene, "Press"), "$panelCtx: missing Press").boundsInRoot
+                assertInsideViewport("Press", button, widthPx, heightPx, panelCtx)
+                assertAbove("Press", button, "Help/Debug", shellRect, panelCtx)
                 scene.sendPointerEvent(PointerEventType.Press, button.center, timeMillis = 100L)
                 scene.sendPointerEvent(PointerEventType.Release, button.center, timeMillis = 130L)
                 scene.render(150_000_000L)
-                assertFalse(state.debugOpen, "$settingsCtx: tapping Close debug must close it")
-                assertEquals(emptyList(), posted, "$settingsCtx: tapping Close debug must not trigger touch buttons")
+                assertEquals(1, pressed, "$panelCtx: the panel's button takes the tap")
+                assertEquals(emptyList(), posted, "$panelCtx: tapping Press must not trigger touch buttons")
             }
         }
     }

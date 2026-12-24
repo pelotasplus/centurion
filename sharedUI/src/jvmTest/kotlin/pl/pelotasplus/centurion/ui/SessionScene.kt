@@ -80,7 +80,7 @@ internal class SessionScene(
     fun button(label: String): Offset = buttonRects().getValue(label).center
 
     /** The touch buttons in view, without the shell's own three. */
-    fun touchButtons() = buttonRects().keys - setOf("Help", "Debug", "Settings")
+    fun touchButtons() = buttonRects().keys - setOf("Help", "Debug")
 
     /** Game pixels [x1],[y1] up to [x2],[y2] on the canvas. */
     fun gameRect(x1: Int, y1: Int, x2: Int, y2: Int): Rect {

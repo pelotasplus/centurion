@@ -551,14 +551,14 @@ class RaceInputTest {
             toTrack()
             val rects = buttonRects()
             val (left, right) = assertNotNull(columnActions(InputContext.ChariotRace))
-            val gaps = listOf(left, right + listOf("Help", "Settings")).flatMap { column ->
+            val gaps = listOf(left, right + listOf("Help", "Debug")).flatMap { column ->
                 val places = column.map(rects::getValue)
                 val between = places.zipWithNext { a, b ->
                     assertTrue(b.top > a.bottom, "a gap between $a and $b")
                     Offset(a.center.x, (a.bottom + b.top) / 2)
                 }
                 between + Offset(places[0].left - 2, places[0].center.y) + Offset(places[0].right + 2, places[0].center.y)
-            } + rects.getValue("Settings").let { Offset(it.center.x, it.bottom + 4) }
+            } + rects.getValue("Debug").let { Offset(it.center.x, it.bottom + 4) }
             val above = Offset(rects.getValue(WHIP).center.x, rects.getValue(WHIP).top - 20)
             assertEquals(listOf(2, 0), drag(above), "${w}x$h: a drag in the bar above the buttons steers")
             for (gap in gaps) assertEquals(listOf(0, 0), drag(gap), "${w}x$h: a drag from $gap")
