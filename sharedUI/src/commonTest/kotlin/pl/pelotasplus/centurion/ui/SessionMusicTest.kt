@@ -7,7 +7,6 @@ import pl.pelotasplus.centurion.audio.MusicStatus
 import pl.pelotasplus.centurion.audio.SONGS
 import pl.pelotasplus.centurion.audio.TrackInfo
 import pl.pelotasplus.centurion.boot.BootOutcome
-import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.machine.BootOptions
@@ -36,11 +35,6 @@ internal class RecordingOutput : MusicOutput {
     fun take() = calls.toList().also { calls.clear() }
 
     fun player() = MusicPlayer(MusicStatus.Ready, MusicManifest(SONGS.map { TrackInfo(it.id, "${it.name}.wav", 1, null) }), this)
-}
-
-private val NO_DATA = object : DataSource {
-    override fun list() = emptyList<String>()
-    override fun read(name: String): ByteArray? = null
 }
 
 class SessionMusicTest {
@@ -130,7 +124,7 @@ class SessionMusicTest {
     fun fromSettingsToDebugTheMusicStopsOnce() {
         val s = session()
         output.take()
-        val state = ShellState(NO_DATA, "x", LoadResult.Ready(emptyMap()))
+        val state = ShellState("x", LoadResult.Ready(emptyMap()))
         state.toggleSettings()
         s.syncOverlays(state)
         assertEquals(emptyList(), output.take())

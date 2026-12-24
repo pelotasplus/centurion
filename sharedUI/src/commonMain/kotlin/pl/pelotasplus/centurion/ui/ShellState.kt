@@ -8,34 +8,21 @@ import kotlinx.coroutines.launch
 import pl.pelotasplus.centurion.audio.MusicPlayer
 import pl.pelotasplus.centurion.audio.MusicStatus
 import pl.pelotasplus.centurion.audio.SONGS
-import pl.pelotasplus.centurion.data.DataSource
-import pl.pelotasplus.centurion.data.GameDataManifest
 import pl.pelotasplus.centurion.data.LoadResult
-import pl.pelotasplus.centurion.state.MemorySaveStorage
-import pl.pelotasplus.centurion.state.SaveStorage
-import pl.pelotasplus.centurion.state.importShippedSaves
-import pl.pelotasplus.centurion.util.findCaseInsensitive
 
 /**
- * Shell UI state. [load]: what the check of [dataSource] gave. [settings]: read here, told of every change.
+ * Shell UI state. [load]: what the check of the game data gave. [settings]: read here, told of every change.
  * [maker] makes the music that is missing, in [scope], which is the UI's: Settings offers it only with both.
  */
 class ShellState(
-    private val dataSource: DataSource,
     val dataLocationLabel: String,
     val load: LoadResult,
     private val settings: SettingsStore = MemorySettingsStore(),
-    val saves: SaveStorage = MemorySaveStorage(),
     private val music: MusicPlayer = MusicPlayer.silent(),
     private val maker: MusicMaker? = null,
     private val scope: CoroutineScope? = null,
 ) {
     init { music.volume = settings.current.volume }
-
-    private val shippedSavesPresent: Boolean by lazy {
-        val names = dataSource.list()
-        GameDataManifest.optionalSaves.any { findCaseInsensitive(names, it) != null }
-    }
 
     var helpOpen by mutableStateOf(false)
         private set
@@ -50,8 +37,6 @@ class ShellState(
         private set
     /** [SettingsStore.problem] */
     val settingsProblem: String? get() = settings.problem
-    var importStatus by mutableStateOf<String?>(null)
-        private set
 
     var musicStatus by mutableStateOf(music.status)
         private set
@@ -119,17 +104,6 @@ class ShellState(
             }
         }
     }
-
-    fun hasShippedSaves(): Boolean = shippedSavesPresent
-
-    fun importShipped(): List<Int> =
-        importShippedSaves(dataSource, saves).also { slots ->
-            importStatus = if (slots.isEmpty()) {
-                "No empty slots to import (1–3 already exist or missing)."
-            } else {
-                "Imported slots ${slots.joinToString { (it + 1).toString() }}."
-            }
-        }
 }
 
 /** What Settings says about the music. [soundOn]: the game's own switch, Ctrl+S. [canMake]: there is a [MusicMaker]. */

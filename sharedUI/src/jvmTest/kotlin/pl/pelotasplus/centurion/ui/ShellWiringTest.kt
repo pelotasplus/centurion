@@ -29,7 +29,6 @@ import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.EncodedImageFormat
 import pl.pelotasplus.centurion.audio.MusicPlayer
 import pl.pelotasplus.centurion.audio.MusicStatus
-import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.GameMachine
@@ -57,12 +56,8 @@ class ShellWiringTest {
             it.machine.context = InputContext.ChariotRace
             it.liveProvider = { live }
         }
-        private val noData = object : DataSource {
-            override fun list() = emptyList<String>()
-            override fun read(name: String): ByteArray? = null
-        }
         val state = ShellState(
-            noData, "test-data", LoadResult.Ready(emptyMap()), settings, music = music,
+            "test-data", LoadResult.Ready(emptyMap()), settings, music = music,
             maker = maker, scope = CoroutineScope(Dispatchers.Unconfined),
         )
         val scene = ImageComposeScene(w, h, Density(1f, fontScale)) {

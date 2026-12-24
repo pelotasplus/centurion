@@ -21,14 +21,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import pl.pelotasplus.centurion.audio.MusicPlayer
 import pl.pelotasplus.centurion.audio.MusicStatus
-import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.state.MemorySaveStorage
-import pl.pelotasplus.centurion.util.findCaseInsensitive
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
@@ -48,15 +45,10 @@ class AppMusicTest {
         override var isWindowFocused by mutableStateOf(false)
     }
 
-    private fun source(dir: File?) = object : DataSource {
-        override fun list() = dir?.list()?.toList().orEmpty()
-        override fun read(name: String) = findCaseInsensitive(list(), name)?.let { File(dir, it).readBytes() }
-    }
-
     @Test
     fun theAppClosesItsPlayerWhenItLeaves() {
         val scene = ImageComposeScene(320, 200, Density(1f)) {
-            CenturionApp(source(null), "none", noFiles, saves = MemorySaveStorage(), music = music)
+            CenturionApp("none", noFiles, saves = MemorySaveStorage(), music = music)
         }
         repeat(3) { scene.render(it * 14_000_000L) }
         assertEquals(emptyList(), output.take())
@@ -68,7 +60,7 @@ class AppMusicTest {
     fun theRememberedVolumeReachesThePlayer() {
         val scene = ImageComposeScene(320, 200, Density(1f)) {
             CenturionApp(
-                source(null), "none", noFiles, saves = MemorySaveStorage(), music = music, settings = MemorySettingsStore(Settings(volume = 30)),
+                "none", noFiles, saves = MemorySaveStorage(), music = music, settings = MemorySettingsStore(Settings(volume = 30)),
             )
         }
         assertEquals(30, music.volume)
@@ -79,10 +71,9 @@ class AppMusicTest {
     fun aGameInAWindowBehindOthersRuns() {
         val ready = readyOrSkip() ?: return
         val window = Window()
-        val data = source(File(System.getenv("CENTURION_DATA_DIR")))
         val scene = ImageComposeScene(320, 200, Density(1f)) {
             CompositionLocalProvider(LocalWindowInfo provides window) {
-                CenturionApp(data, "data", ready, saves = MemorySaveStorage(), music = music)
+                CenturionApp("data", ready, saves = MemorySaveStorage(), music = music)
             }
         }
         try {
@@ -103,11 +94,10 @@ class AppMusicTest {
     @Test
     fun theButtonReachesSettings() {
         val ready = readyOrSkip() ?: return
-        val data = source(File(System.getenv("CENTURION_DATA_DIR")))
         val maker = FakeMusicMaker()
         val scene = ImageComposeScene(640, 480, Density(1f)) {
             CenturionApp(
-                data, "data", ready, saves = MemorySaveStorage(), music = MusicPlayer(MusicStatus.Missing, null, null), musicMaker = maker,
+                "data", ready, saves = MemorySaveStorage(), music = MusicPlayer(MusicStatus.Missing, null, null), musicMaker = maker,
             )
         }
         try {
@@ -137,7 +127,7 @@ class AppMusicTest {
     }
 
     private fun work(maker: MusicMaker, player: MusicPlayer, ready: LoadResult.Ready) = ShellState(
-        source(null), "data", ready, music = player, maker = maker, scope = CoroutineScope(Dispatchers.Unconfined),
+        "data", ready, music = player, maker = maker, scope = CoroutineScope(Dispatchers.Unconfined),
     )
 
     /** On the map, with its own song. */

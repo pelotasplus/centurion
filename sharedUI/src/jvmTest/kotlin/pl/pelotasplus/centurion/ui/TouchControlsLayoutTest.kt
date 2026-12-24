@@ -32,7 +32,6 @@ import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
-import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
@@ -743,10 +742,6 @@ class TouchControlsLayoutTest {
 
     /** [covered]: the touch button at the bottom right, which open panels cover. */
     private fun assertPanelsOnTop(context: InputContext, covered: String, sizes: List<Pair<Int, Int>>) {
-        val noData = object : DataSource {
-            override fun read(name: String): ByteArray? = null
-            override fun list(): List<String> = emptyList()
-        }
         for ((widthDp, heightDp) in sizes) {
             val widthPx = widthDp.toFloat()
             val heightPx = heightDp.toFloat()
@@ -832,7 +827,7 @@ class TouchControlsLayoutTest {
                 }
             }
 
-            val state = ShellState(noData, "test-data", LoadResult.Ready(emptyMap()), MemorySettingsStore(Settings(touchControls = true)))
+            val state = ShellState("test-data", LoadResult.Ready(emptyMap()), MemorySettingsStore(Settings(touchControls = true)))
             val posted = mutableListOf<GameAction>()
             val settingsCtx = "$context+Settings ${widthDp}x${heightDp}dp"
             withChromeScene(

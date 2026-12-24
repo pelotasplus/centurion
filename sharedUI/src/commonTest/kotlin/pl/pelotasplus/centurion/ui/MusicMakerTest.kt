@@ -10,7 +10,6 @@ import pl.pelotasplus.centurion.audio.MusicPlayer
 import pl.pelotasplus.centurion.audio.MusicStatus
 import pl.pelotasplus.centurion.audio.SONGS
 import pl.pelotasplus.centurion.audio.TrackInfo
-import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.machine.GameMachine
@@ -51,10 +50,6 @@ internal class FakeMusicMaker : MusicMaker {
 }
 
 class MusicMakerTest {
-    private val noData = object : DataSource {
-        override fun list() = emptyList<String>()
-        override fun read(name: String): ByteArray? = null
-    }
     private val maker = FakeMusicMaker()
     private val output = RecordingOutput()
     private val music = MusicPlayer(MusicStatus.Missing, null, null)
@@ -63,7 +58,7 @@ class MusicMakerTest {
     private val scope = CoroutineScope(Dispatchers.Unconfined)
 
     private fun state(player: MusicPlayer = music, maker: MusicMaker? = this.maker, scope: CoroutineScope? = this.scope) =
-        ShellState(noData, "x", LoadResult.Ready(emptyMap()), music = player, maker = maker, scope = scope)
+        ShellState("x", LoadResult.Ready(emptyMap()), music = player, maker = maker, scope = scope)
 
     private fun session() = TestSessions.session(
         { TestSessions.keypadDs().apply { w8(GameMachine.SOUND_ON_DS, 0xFF) } }, music,

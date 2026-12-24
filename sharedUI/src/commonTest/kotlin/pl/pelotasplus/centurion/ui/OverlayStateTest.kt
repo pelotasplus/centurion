@@ -5,7 +5,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import pl.pelotasplus.centurion.boot.BootOutcome
 import pl.pelotasplus.centurion.boot.readLine
-import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.Binding
 import pl.pelotasplus.centurion.input.Bindings
@@ -28,12 +27,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class OverlayStateTest {
-    private val noData = object : DataSource {
-        override fun read(name: String): ByteArray? = null
-        override fun list(): List<String> = emptyList()
-    }
-
-    private fun shell(touch: Boolean = false) = ShellState(noData, "x", LoadResult.Ready(emptyMap()), MemorySettingsStore(Settings(touchControls = touch)))
+    private fun shell(touch: Boolean = false) = ShellState("x", LoadResult.Ready(emptyMap()), MemorySettingsStore(Settings(touchControls = touch)))
 
     private fun session() = TestSessions.session()
 

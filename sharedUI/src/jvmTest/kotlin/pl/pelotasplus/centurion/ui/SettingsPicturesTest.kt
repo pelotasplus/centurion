@@ -14,7 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.EncodedImageFormat
 import pl.pelotasplus.centurion.audio.MusicPlayer
 import pl.pelotasplus.centurion.audio.MusicStatus
-import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
@@ -26,11 +25,6 @@ import kotlin.test.assertTrue
 /** Pictures of the Settings and About panels over the game, for the eye. */
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
 class SettingsPicturesTest {
-    private val noData = object : DataSource {
-        override fun list() = emptyList<String>()
-        override fun read(name: String): ByteArray? = null
-    }
-
     /** The two licences of the repo stand for the app's own list. */
     private val about by lazy {
         AboutInfo("1.0.0", listOf("LICENSE", "THIRD_PARTY_NOTICES.md").map { it to File("..", it).readText() })
@@ -76,7 +70,7 @@ class SettingsPicturesTest {
         val settings = MemorySettingsStore(Settings(volume = 70, touchControls = h < 500))
         val maker = FakeMusicMaker()
         val shell = ShellState(
-            noData, "./game-data", ready, settings, music = music, maker = maker, scope = CoroutineScope(Dispatchers.Unconfined),
+            "./game-data", ready, settings, music = music, maker = maker, scope = CoroutineScope(Dispatchers.Unconfined),
         )
         if (work != null) shell.makeMusic()
         if (work is MusicWork.Running) maker.progress(work.done, work.of)

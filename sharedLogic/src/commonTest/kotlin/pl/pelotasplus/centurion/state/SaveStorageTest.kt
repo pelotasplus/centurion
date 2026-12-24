@@ -1,7 +1,6 @@
 package pl.pelotasplus.centurion.state
 
 import pl.pelotasplus.centurion.boot.SyntheticBoot
-import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.machine.GameMachine
 import pl.pelotasplus.centurion.strategic.StrategicAssets
 import pl.pelotasplus.centurion.strategic.newGame
@@ -19,11 +18,6 @@ class SaveStorageTest {
             magic.forEachIndexed { i, c -> if (i < size) this[i] = c.code.toByte() }
             tag.forEachIndexed { i, c -> if (4 + i < size) this[4 + i] = c.code.toByte() }
         }
-
-    private fun fakeSource(files: Map<String, ByteArray>): DataSource = object : DataSource {
-        override fun list(): List<String> = files.keys.toList()
-        override fun read(name: String): ByteArray? = files[name]?.copyOf()
-    }
 
     @Test
     fun memoryStorageRoundTripAndSorting() {
@@ -125,41 +119,6 @@ class SaveStorageTest {
         assertEquals("10A\u0000", SaveStorage.VERSION_MAGIC)
         assertEquals("0.csv", SaveStorage.fileName(0))
         assertEquals("0.csv.meta", SaveStorage.metaFileName(0))
-    }
-
-    @Test
-    fun importShippedSavesSkipsExistingAndInvalid() {
-        val playerSlot0 = makeSave(tag = "Player")
-        val shippedSlot0 = makeSave(tag = "Shipped0")
-        val wrongVersionSlot1 = makeSave(magic = "09A\u0000", tag = "OldVer")
-        val shortSlot2 = makeSave(tag = "Short", size = 100)
-
-        val storage = MemorySaveStorage(mapOf(0 to playerSlot0))
-        val firstSource = fakeSource(
-            mapOf(
-                "0.csv" to shippedSlot0,
-                "1.csv" to wrongVersionSlot1,
-                "2.CSV" to shortSlot2,
-            ),
-        )
-        assertEquals(emptyList(), importShippedSaves(firstSource, storage))
-        assertEquals(listOf(0), storage.listSlots())
-        assertContentEquals(playerSlot0, assertIs<SaveReadResult.Ok>(storage.read(0)).bytes)
-
-        val validSlot2 = makeSave(tag = "Valid2")
-        storage.writeMeta(2, SaveMeta(debugModified = true))
-        val secondSource = fakeSource(
-            mapOf(
-                "0.csv" to shippedSlot0,
-                "1.csv" to wrongVersionSlot1,
-                "2.CSV" to validSlot2,
-            ),
-        )
-        assertEquals(listOf(2), importShippedSaves(secondSource, storage))
-        assertEquals(listOf(0, 2), storage.listSlots())
-        assertContentEquals(playerSlot0, assertIs<SaveReadResult.Ok>(storage.read(0)).bytes)
-        assertContentEquals(validSlot2, assertIs<SaveReadResult.Ok>(storage.read(2)).bytes)
-        assertNull(storage.readMeta(2))
     }
 
     @Test

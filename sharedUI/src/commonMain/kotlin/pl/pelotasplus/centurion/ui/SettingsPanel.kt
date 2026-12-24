@@ -12,7 +12,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -27,7 +26,6 @@ internal fun SettingsPanel(
     state: ShellState, onMakeMusic: () -> Unit = state::makeMusic, offerDebug: Boolean = false, soundOn: Boolean = true,
     onToggleFullScreen: (() -> Unit)? = null, onAbout: (() -> Unit)? = null,
 ) {
-    val hasShipped = remember(state) { state.hasShippedSaves() }
     Surface(Modifier.widthIn(max = 320.dp), tonalElevation = 4.dp, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Settings", style = MaterialTheme.typography.titleMedium)
@@ -43,10 +41,6 @@ internal fun SettingsPanel(
                     }
                 }
             }
-            if (hasShipped) {
-                Button({ state.importShipped() }) { Text("Import shipped saves") }
-            }
-            state.importStatus?.let { Text(it) }
             MusicSettings(state, onMakeMusic, soundOn)
             // Last: on a phone the volume must show without scrolling.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

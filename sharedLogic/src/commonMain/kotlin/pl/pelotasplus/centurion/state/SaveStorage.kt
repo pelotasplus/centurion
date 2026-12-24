@@ -1,9 +1,5 @@
 package pl.pelotasplus.centurion.state
 
-import pl.pelotasplus.centurion.data.DataSource
-import pl.pelotasplus.centurion.data.GameDataManifest
-import pl.pelotasplus.centurion.util.findCaseInsensitive
-
 /** Outcome of writing a save slot: separates `766C` (`A1B9` create -> `DS:5C72`) from `7688` (`9EC5` write -> `DS:5C51`). */
 enum class SaveWriteResult {
     Ok,
@@ -118,30 +114,4 @@ class MemorySaveStorage(initial: Map<Int, ByteArray> = emptyMap()) : SaveStorage
         slots.remove(slot)
         metas.remove(slot)
     }
-}
-
-private fun hasVersionMagic(bytes: ByteArray): Boolean =
-    bytes.size >= SaveStorage.VERSION_MAGIC.length &&
-        SaveStorage.VERSION_MAGIC.indices.all { i -> (bytes[i].toInt() and 0xFF) == SaveStorage.VERSION_MAGIC[i].code }
-
-/**
- * Copies shipped optional saves (`0.CSV`, `1.CSV`, `2.CSV`) from [source] into empty slots of [storage].
- * Never overwrites an existing slot and skips missing, wrong-length, or wrong-version files.
- */
-fun importShippedSaves(source: DataSource, storage: SaveStorage): List<Int> {
-    val names = source.list()
-    val existing = storage.listSlots().toSet()
-    val imported = mutableListOf<Int>()
-    for (name in GameDataManifest.optionalSaves) {
-        val slot = SaveStorage.slotFromFileName(name) ?: continue
-        if (slot in existing) continue
-        val actual = findCaseInsensitive(names, name) ?: continue
-        val bytes = source.read(actual) ?: continue
-        if (bytes.size != SaveChunks.SIZE || !hasVersionMagic(bytes)) continue
-        if (storage.write(slot, bytes) == SaveWriteResult.Ok) {
-            storage.writeMeta(slot, null)
-            imported += slot
-        }
-    }
-    return imported
 }

@@ -14,7 +14,6 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import org.jetbrains.skia.EncodedImageFormat
 import pl.pelotasplus.centurion.boot.BootOutcome
-import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
@@ -744,11 +743,7 @@ class ArenaInputTest {
     /** The whole shell over [s] at 640x360, after a tap on [button]. */
     @OptIn(ExperimentalComposeUiApi::class)
     private fun shellPicture(s: GameSession, button: String, file: File) {
-        val noData = object : DataSource {
-            override fun list() = emptyList<String>()
-            override fun read(name: String): ByteArray? = null
-        }
-        val state = ShellState(noData, "game data", LoadResult.Ready(emptyMap()), MemorySettingsStore(Settings(touchControls = true)))
+        val state = ShellState("game data", LoadResult.Ready(emptyMap()), MemorySettingsStore(Settings(touchControls = true)))
         val scene = ImageComposeScene(1280, 720, Density(2f)) {
             MaterialTheme { Shell(state, s, PointerIcon.Default, onRestart = {}, onClose = null) }
         }

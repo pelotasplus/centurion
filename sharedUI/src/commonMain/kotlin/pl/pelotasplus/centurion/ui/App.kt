@@ -56,7 +56,6 @@ import androidx.compose.ui.unit.dp
 import pl.pelotasplus.centurion.Placeholder
 import pl.pelotasplus.centurion.archive.ArchiveFormatException
 import pl.pelotasplus.centurion.audio.MusicPlayer
-import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.debug.DebugMenu
 import pl.pelotasplus.centurion.input.GameAction
@@ -75,7 +74,7 @@ fun App() {
 }
 
 /**
- * [load]: what the check of [dataSource] gave; if it is not usable, a [SetupScreen] without a button says why.
+ * [load]: what the check of the game data gave; if it is not usable, a [SetupScreen] without a button says why.
  * [canvasPointerIcon]: shown over the canvas (desktop passes a blank one). [settings]: read at the start, kept up to date.
  * Q-EXIT-01: Restart boots a new [GameSession] with [newOptions]; [onClose] null hides Close.
  * [music] belongs to the app from here on, for all its games: it is closed when the app leaves the composition.
@@ -84,7 +83,6 @@ fun App() {
  */
 @Composable
 fun CenturionApp(
-    dataSource: DataSource,
     dataLocationLabel: String,
     load: LoadResult,
     options: BootOptions = BootOptions(biosTicks = 0),
@@ -101,8 +99,8 @@ fun CenturionApp(
     val saveStorage = remember(saves) { saves ?: platformSaveStorage() }
     // Not the panel's: closing Settings must not stop the work.
     val scope = rememberCoroutineScope()
-    val state = remember(dataSource, dataLocationLabel, load, saveStorage, music, musicMaker, settings) {
-        ShellState(dataSource, dataLocationLabel, load, settings, saves = saveStorage, music = music, maker = musicMaker, scope = scope)
+    val state = remember(dataLocationLabel, load, music, musicMaker, settings) {
+        ShellState(dataLocationLabel, load, settings, music = music, maker = musicMaker, scope = scope)
     }
     DisposableEffect(music) { onDispose { music.close() } }
     var generation by remember { mutableStateOf(0) }

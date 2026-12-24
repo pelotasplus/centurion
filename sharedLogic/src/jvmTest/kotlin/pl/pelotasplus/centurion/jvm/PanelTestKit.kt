@@ -10,7 +10,6 @@ import pl.pelotasplus.centurion.state.MemorySaveStorage
 import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.state.SaveStorage
 import pl.pelotasplus.centurion.state.cstr
-import pl.pelotasplus.centurion.state.importShippedSaves
 import pl.pelotasplus.centurion.strategic.EndTurn
 import pl.pelotasplus.centurion.strategic.GameHooks
 import pl.pelotasplus.centurion.strategic.Parley
@@ -234,7 +233,7 @@ internal fun MapRun.loadSave(file: String) = SaveChunks.scatter(m.ds, TestData.r
 
 /** Memory save storage pre-populated with the shipped `0/1/2.CSV` saves from [dir]. */
 internal fun shippedSaves(dir: File): MemorySaveStorage =
-    MemorySaveStorage().also { importShippedSaves(TestData.source(dir), it) }
+    MemorySaveStorage((0..2).associateWith { TestData.readGameFile(dir, "$it.CSV") })
 
 /** `captures/[path]` of the RE repo, or null (SKIPPED) without it. */
 internal fun capture(path: String): DsImage? =

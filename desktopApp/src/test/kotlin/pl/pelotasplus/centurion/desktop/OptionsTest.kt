@@ -91,7 +91,7 @@ class OptionsTest {
         try {
             val options = parse("--data-dir", "/X", "--saves-dir", "$root/saves", "--music-dir", "$root/music", "--seed", "4")
             val file = options.settingsInUse()
-            val state = ShellState(LocalDataDirectory(root), options.dataDir!!, LoadResult.Ready(emptyMap()), FileSettingsStore(file))
+            val state = ShellState(options.dataDir!!, LoadResult.Ready(emptyMap()), FileSettingsStore(file))
             state.changeMusicVolume(40)
             assertEquals(File(root, "settings.txt"), file)
             assertEquals(Settings(volume = 40).format(), file.readText())

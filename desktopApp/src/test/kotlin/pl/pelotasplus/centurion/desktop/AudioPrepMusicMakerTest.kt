@@ -188,7 +188,7 @@ class AudioPrepMusicMakerTest {
         val music = desktopMusic(musicDir)
         val scene = ImageComposeScene(960, 720, Density(1f), loop) {
             CenturionApp(
-                LocalDataDirectory(dataDir), "data", ready, BootOptions(biosTicks = 4), saves = MemorySaveStorage(), music = music, musicMaker = maker,
+                "data", ready, BootOptions(biosTicks = 4), saves = MemorySaveStorage(), music = music, musicMaker = maker,
             )
         }
         try {

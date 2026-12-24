@@ -10,7 +10,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import org.jetbrains.skia.EncodedImageFormat
-import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.GameDataManifest
 import pl.pelotasplus.centurion.data.LoadResult
 import pl.pelotasplus.centurion.state.MemorySaveStorage
@@ -149,16 +148,12 @@ class SetupScreenTest {
 
     @Test
     fun withoutAPickerThereIsNoButton() {
-        val noData = object : DataSource {
-            override fun list() = emptyList<String>()
-            override fun read(name: String): ByteArray? = null
-        }
         screen(SetupReason.FirstStart, onChoose = null, remembers = false) {
             assertEquals(null, it.button())
             assertFalse(notRemembered in it.texts())
         }
         val scene = ImageComposeScene(960, 760, Density(1f)) {
-            CenturionApp(noData, folder, LoadResult.Invalid(listOf("CENT.DAT"), emptyList(), ""), saves = MemorySaveStorage())
+            CenturionApp(folder, LoadResult.Invalid(listOf("CENT.DAT"), emptyList(), ""), saves = MemorySaveStorage())
         }
         try {
             assertContains(scene.texts(), "This folder is not complete: $folder")

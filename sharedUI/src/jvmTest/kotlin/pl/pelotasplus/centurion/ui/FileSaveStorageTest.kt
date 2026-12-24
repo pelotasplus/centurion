@@ -15,7 +15,6 @@ import pl.pelotasplus.centurion.state.SaveReadResult
 import pl.pelotasplus.centurion.state.SaveStorage
 import pl.pelotasplus.centurion.state.SaveWriteResult
 import pl.pelotasplus.centurion.state.cstr
-import pl.pelotasplus.centurion.state.importShippedSaves
 import pl.pelotasplus.centurion.strategic.loadGame
 import pl.pelotasplus.centurion.strategic.saveGame
 import pl.pelotasplus.centurion.util.findCaseInsensitive
@@ -31,6 +30,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -270,7 +270,7 @@ class FileSaveStorageTest {
 
         withTempDir { tempDir ->
             val saves = FileSaveStorage(tempDir)
-            assertEquals(listOf(0, 1, 2), importShippedSaves(source, saves))
+            for (slot in 0..2) saves.write(slot, assertNotNull(source.read("$slot.CSV")))
 
             var step = 0
             val session1 = GameSession(
