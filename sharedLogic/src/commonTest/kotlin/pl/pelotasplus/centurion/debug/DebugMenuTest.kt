@@ -51,7 +51,7 @@ class DebugMenuTest {
 
     @Test
     fun moneyIsLoggedAndMarked() = with(Game()) {
-        assertEquals(listOf("money"), menu.helpers().map { it.id })
+        assertEquals(MAP_HELPERS, menu.helpers())
         val before = m.ds.bytes.copyOf()
         val rng = m.rng.state()
         give()
@@ -134,6 +134,29 @@ class DebugMenuTest {
         menu.undo()
         assertEquals(200, money)
         assertEquals(1, menu.log.size)
+    }
+
+    /** Money +100 changes the low byte of 120 only, and 476 has that same low byte as 220. */
+    @Test
+    fun undoComparesWholeWords() = with(Game()) {
+        give()
+        GameState(m.ds).treasury = 476
+        assertFalse(menu.canUndo)
+        menu.undo()
+        assertEquals(476, money)
+        GameState(m.ds).treasury = 220
+        assertTrue(menu.canUndo)
+    }
+
+    /** A byte at an odd address belongs to the word that starts before it. */
+    @Test
+    fun undoComparesTheWordOfAnOddByte() = with(Game()) {
+        menu.edit("Test", { "" }) { it.w8(0x5971, it.u8(0x5971) + 1) }
+        assertTrue(menu.canUndo)
+        m.ds.w8(0x5972, m.ds.u8(0x5972) + 1)
+        assertTrue(menu.canUndo, "the next word")
+        m.ds.w8(0x5970, m.ds.u8(0x5970) + 1)
+        assertFalse(menu.canUndo)
     }
 
     @Test

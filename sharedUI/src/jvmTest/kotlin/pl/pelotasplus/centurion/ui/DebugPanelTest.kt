@@ -13,6 +13,7 @@ import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.MemorySaveStorage
 import pl.pelotasplus.centurion.state.SaveChunks
@@ -53,6 +54,7 @@ class DebugPanelTest {
             script = { m ->
                 m.context = InputContext.StrategicMap
                 GameState(m.ds).treasury = money
+                provinceNames(m.ds)
                 strategicLoop(m, object : StrategicHooks {})
                 BootOutcome.Exit(0)
             },
@@ -60,6 +62,15 @@ class DebugPanelTest {
         host(session, w, h, touch) {
             assertEquals(DebugPoint.Map, m.debugPoint)
             test()
+        }
+    }
+
+    /** "P0" to "P26". */
+    private fun provinceNames(ds: DsImage) {
+        for (p in 0 until 27) {
+            val at = 0xF000 + 4 * p
+            ds.w16(0x5222 + 2 * p, at)
+            "P$p\u0000".forEachIndexed { i, c -> ds.w8(at + i, c.code) }
         }
     }
 
@@ -77,14 +88,15 @@ class DebugPanelTest {
         }
     }
 
+    /** By its first line, the label: a second one tells the value. */
     private fun ShellWiringTest.Host.button(start: String): SemanticsNode =
-        nodes().single { SemanticsProperties.Role in it.config && text(it).startsWith(start) }
+        nodes().single { SemanticsProperties.Role in it.config && text(it).let { t -> t == start || t.startsWith("$start\n") } }
 
     private fun ShellWiringTest.Host.enabled(start: String) = SemanticsProperties.Disabled !in button(start).config
 
     /** Drags the panel with a finger until all of the button is in view. */
     private fun ShellWiringTest.Host.scrollTo(start: String) {
-        for (step in listOf(-60f, 60f)) repeat(20) {
+        for (step in listOf(-60f, 60f)) repeat(40) {
             val node = button(start)
             if (node.boundsInRoot.height >= node.size.height - 0.5f) return
             val at = Offset(w - 100f, h / 2f)
@@ -101,15 +113,16 @@ class DebugPanelTest {
     fun aFingerCanPressEveryHelper() = mapHost {
         tap("Debug")
         // A long log, so that the panel is higher than the window.
-        repeat(25) { scrollTo("Money"); tapHelper("Money") }
+        repeat(25) { scrollTo(MONEY); tapHelper(MONEY) }
         assertEquals(2620, money)
         assertEquals(20, texts().count { "→" in it }, "the last lines of the log")
         val shell = setOf("Help", "Debug", "Settings", RIGHT_CLICK, MENU)
         val own = buttons().keys - shell
-        assertEquals(2, own.size, "$own")
+        assertEquals(MAP_BUTTONS, own.size, "$own")
         for (label in own) {
-            scrollTo(label)
-            assertTrue(button(label).size.height >= 48, label)
+            val name = label.substringBefore("\n")
+            scrollTo(name)
+            assertTrue(button(name).size.height >= 48, name)
         }
         scrollTo("Undo")
         tapHelper("Undo")
@@ -117,11 +130,59 @@ class DebugPanelTest {
     }
 
     @Test
+    fun theChooserPicksTheProvince() = mapHost {
+        fun status() = (0 until 27).map { GameState(m.ds).provinceStatus(it) }
+        val none = List(27) { 0 }
+        tap("Debug")
+        assertTrue("P0" in texts())
+        scrollTo("Next")
+        tapHelper("Next")
+        assertTrue("P1" in texts() && "P0" !in texts(), "${texts()}")
+        assertEquals(none, status(), "looking changes nothing")
+        assertFalse(m.debugModified)
+        tap("Debug")
+        tap("Debug")
+        assertTrue("P1" in texts(), "still chosen")
+        assertEquals("Make Roman\nnow not Rome's", text(button("Make Roman")))
+        scrollTo("Make Roman")
+        tapHelper("Make Roman")
+        assertEquals(none.toMutableList().also { it[1] = 1 }, status())
+        assertFalse(enabled("Make Roman"))
+        assertTrue("Rome's already." in texts())
+        scrollTo("Previous")
+        repeat(2) { tapHelper("Previous") }
+        assertTrue("P26" in texts())
+        assertTrue(enabled("Make Roman"))
+        tapHelper("Next")
+        assertTrue("P0" in texts())
+    }
+
+    @Test
+    fun theLogNamesTheProvince() = mapHost {
+        tap("Debug")
+        scrollTo("Make Roman")
+        tapHelper("Make Roman")
+        assertTrue(texts().any { it.startsWith("P0, Make Roman: ") }, "${texts()}")
+        scrollTo("Undo")
+        tapHelper("Undo")
+        assertEquals(0, GameState(m.ds).provinceStatus(0))
+        assertTrue(texts().any { it.startsWith("Undo P0, Make Roman: ") }, "${texts()}")
+    }
+
+    @Test
+    fun theNotesShow() = mapHost {
+        for (p in 0 until 27) GameState(m.ds).setProvinceStatus(p, 1)
+        tap("Debug")
+        assertTrue(texts().any { it.startsWith("You hold every province") }, "${texts()}")
+        assertTrue(texts().any { it.startsWith("The year decides") })
+    }
+
+    @Test
     fun aGreyHelperSaysWhy() = mapHost(money = 9999) {
         tap("Debug")
-        assertFalse(enabled("Money"))
+        assertFalse(enabled(MONEY))
         assertTrue("9999 is the most." in texts(), "${texts()}")
-        tapHelper("Money")
+        tapHelper(MONEY)
         assertFalse(m.debugModified)
         assertFalse(enabled("Undo"))
     }
@@ -129,16 +190,16 @@ class DebugPanelTest {
     @Test
     fun aNewValueShowsAtOnce() = mapHost {
         tap("Debug")
-        assertEquals("Money +100 (now 120)", text(button("Money")))
+        assertEquals("Money +100\nnow 120", text(button(MONEY)))
         assertFalse(GAME_CHANGED in texts())
         for (now in listOf(220, 320)) {
-            tapHelper("Money")
-            assertEquals("Money +100 (now $now)", text(button("Money")))
+            tapHelper(MONEY)
+            assertEquals("Money +100\nnow $now", text(button(MONEY)))
         }
         assertEquals(listOf("Money +100: 220 → 320", "Money +100: 120 → 220"), texts().filter { "→" in it })
         assertTrue(GAME_CHANGED in texts())
         tapHelper("Undo")
-        assertEquals("Money +100 (now 220)", text(button("Money")))
+        assertEquals("Money +100\nnow 220", text(button(MONEY)))
         assertFalse(enabled("Undo"))
         assertTrue("Undo Money +100: 320 → 220" in texts())
     }
@@ -146,7 +207,7 @@ class DebugPanelTest {
     @Test
     fun keysWorkThePanelNotTheGame() = mapHost(touch = false) {
         key(Key.F12)
-        tabTo { button("Money") }
+        tabTo { button(MONEY) }
         key(Key.Enter)
         assertEquals(220, money)
         key(Key.Enter)
@@ -161,16 +222,16 @@ class DebugPanelTest {
     /** A button that greys under the focus would take the keys with it. */
     @Test
     fun theKeysWorkOnAfterAButtonGreys() {
-        for (last in listOf("Money", "Undo")) mapHost(money = 9850, touch = false) {
+        for (last in listOf(MONEY, "Undo")) mapHost(money = 9850, touch = false) {
             key(Key.F12)
-            tabTo { button("Money") }
+            tabTo { button(MONEY) }
             key(Key.Enter)
             tabTo { button(last) }
             key(Key.Enter)
             assertFalse(enabled(last), last)
             key(Key.F1)
             assertTrue(state.helpOpen, last)
-            tabTo { button(if (last == "Money") "Undo" else "Money") }
+            tabTo { button(if (last == MONEY) "Undo" else MONEY) }
         }
     }
 
@@ -202,7 +263,7 @@ class DebugPanelTest {
             assertFalse(s.paused, way)
             assertEquals(0, mapKey, "$way: nothing changed")
             tap("Debug")
-            tapHelper("Money")
+            tapHelper(MONEY)
             assertEquals(300, money)
             assertEquals(0, mapKey)
             close()
@@ -220,7 +281,7 @@ class DebugPanelTest {
             fun type(keys: String) = keys.forEach { s.post(GameAction.Char(it.code)); frames(6) }
             fun menu(keys: String) { s.post(GameAction.Cancel); frames(6); type(keys) }
             tap("Debug")
-            tapHelper("Money")
+            tapHelper(MONEY)
             tap("Debug")
             frames(10)
             menu("s5Rich")
@@ -244,16 +305,32 @@ class DebugPanelTest {
         }
     }
 
-    /** For the eye: `task6b-debug-<size>.png`. */
+    /** For the eye: `task7a-debug-<size>.png`, and `-province` scrolled to the province's helpers. */
     @Test
     fun debugPictures() {
         val dir = System.getenv("CENTURION_EVIDENCE_DIR")?.takeIf { it.isNotBlank() }?.let(::File) ?: return
         for ((w, h) in listOf(960 to 720, 640 to 360)) realMap(w = w, h = h) {
             tap("Debug")
-            repeat(3) { tapHelper("Money") }
+            repeat(3) { tapHelper(MONEY) }
             tapHelper("Undo")
             frames(40)
-            File(dir, "task6b-debug-${w}x$h.png").writeBytes(picture())
+            File(dir, "task7a-debug-${w}x$h.png").writeBytes(picture())
+            tapScrolled("Next")
+            scrollTo("Ready for a talk")
+            frames(40)
+            File(dir, "task7a-debug-province-${w}x$h.png").writeBytes(picture())
         }
+    }
+
+    private fun ShellWiringTest.Host.tapScrolled(start: String) {
+        scrollTo(start)
+        tapHelper(start)
+    }
+
+    private companion object {
+        const val MONEY = "Money +100"
+
+        /** The helpers, Previous, Next and Undo. */
+        const val MAP_BUTTONS = 16
     }
 }

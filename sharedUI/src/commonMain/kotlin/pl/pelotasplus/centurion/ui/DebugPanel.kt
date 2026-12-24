@@ -2,6 +2,9 @@ package pl.pelotasplus.centurion.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -16,25 +19,39 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import pl.pelotasplus.centurion.debug.DebugMenu
 import pl.pelotasplus.centurion.debug.DebugPoint
 import pl.pelotasplus.centurion.debug.Helper
+import pl.pelotasplus.centurion.debug.Pick
 import pl.pelotasplus.centurion.machine.GameMachine
+import pl.pelotasplus.centurion.state.GameState
 
 internal const val NO_DEBUG_POINT = "Close the open panel and go back to the map to use the helpers."
 internal const val GAME_CHANGED = "This game was changed with the debug menu"
 private const val LOG_LINES = 20
 
-private class HelperRow(val helper: Helper, val value: String, val why: String?)
+private const val COLUMNS = 2
+
+private class HelperCell(val helper: Helper, val index: Int, val value: String, val why: String?, val note: String?)
 
 /** All that the panel shows of the game: its memory is no Compose state. */
 private class DebugValues(menu: DebugMenu, machine: GameMachine) {
     val point = machine.debugPoint
     val groups = if (point == null) emptyMap() else {
-        menu.helpers().map { HelperRow(it, it.value(machine.ds, point, 0), it.why(machine.ds, point, 0)) }.groupBy { it.helper.group }
+        menu.helpers().map {
+            val index = if (it.pick == Pick.Province) menu.province else 0
+            HelperCell(it, index, it.value(machine.ds, point, index), it.why(machine.ds, point, index), it.note(machine.ds))
+        }.groupBy { it.helper.group }
     }
+    val province = GameState(machine.ds).provinceName(menu.province)
     val canUndo = menu.canUndo
     val log = menu.log.takeLast(LOG_LINES).asReversed()
     val context = machine.context
@@ -54,15 +71,30 @@ internal fun DebugPanel(menu: DebugMenu, machine: GameMachine, frame: Long, onFo
     }
     Surface(Modifier.widthIn(max = 320.dp), tonalElevation = 4.dp, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Debug", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Debug", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                if (values.point == DebugPoint.Map) DebugButton("Undo", enabled = values.canUndo) { use(menu::undo, menu::canUndo) }
+            }
             if (values.point == null) Text(NO_DEBUG_POINT)
-            for ((group, rows) in values.groups) {
+            for ((group, cells) in values.groups) {
                 Text(group, style = MaterialTheme.typography.titleSmall)
-                for (row in rows) key(row.helper.id) {
-                    HelperLine(row) { use({ menu.run(row.helper) }) { values.point?.let { row.helper.why(machine.ds, it, 0) } == null } }
+                if (cells.any { it.helper.pick == Pick.Province }) {
+                    Chooser(values.province) { step -> use({ menu.chooseProvince(step) }) { true } }
+                }
+                for (row in cells.chunked(COLUMNS)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (cell in row) key(cell.helper.id) {
+                            HelperButton(cell, Modifier.weight(1f)) {
+                                use({ menu.run(cell.helper, cell.index) }) {
+                                    values.point?.let { cell.helper.why(machine.ds, it, cell.index) } == null
+                                }
+                            }
+                        }
+                        if (row.size < COLUMNS) Spacer(Modifier.weight(1f))
+                    }
+                    for (cell in row) cell.note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
             }
-            if (values.point == DebugPoint.Map) DebugButton("Undo", values.canUndo) { use(menu::undo, menu::canUndo) }
             for (line in values.log) Text(line, style = MaterialTheme.typography.bodySmall)
             Text("tick $frame\ncontext ${values.context}")
             if (values.changed) Text(GAME_CHANGED)
@@ -71,17 +103,37 @@ internal fun DebugPanel(menu: DebugMenu, machine: GameMachine, frame: Long, onFo
 }
 
 @Composable
-private fun HelperLine(row: HelperRow, onClick: () -> Unit) {
-    val label = row.helper.label
-    if (row.helper.apply == null) {
-        Text("$label: ${row.value}")
+private fun Chooser(name: String, onStep: (Int) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        DebugButton("Previous") { onStep(-1) }
+        Text(name, Modifier.weight(1f), textAlign = TextAlign.Center)
+        DebugButton("Next") { onStep(1) }
+    }
+}
+
+/** The label with the value below it, and under the button why it is grey. */
+@Composable
+private fun HelperButton(cell: HelperCell, modifier: Modifier, onClick: () -> Unit) {
+    val label = cell.helper.label
+    if (cell.helper.apply == null) {
+        Text("$label: ${cell.value}", modifier)
         return
     }
-    DebugButton("$label (now ${row.value})", enabled = row.why == null, onClick)
-    row.why?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    Column(modifier) {
+        DebugButton(label, Modifier.fillMaxWidth(), "now ${cell.value}", enabled = cell.why == null, onClick)
+        cell.why?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    }
 }
 
 @Composable
-private fun DebugButton(label: String, enabled: Boolean, onClick: () -> Unit) {
-    Button(onClick, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled) { Text(label) }
+private fun DebugButton(
+    label: String, modifier: Modifier = Modifier, value: String? = null, enabled: Boolean = true, onClick: () -> Unit,
+) {
+    val text = buildAnnotatedString {
+        append(label)
+        if (value != null) withStyle(SpanStyle(fontSize = MaterialTheme.typography.labelSmall.fontSize)) { append("\n$value") }
+    }
+    Button(onClick, modifier.heightIn(min = 48.dp), enabled, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+        Text(text, textAlign = TextAlign.Center, lineHeight = 16.sp)
+    }
 }
