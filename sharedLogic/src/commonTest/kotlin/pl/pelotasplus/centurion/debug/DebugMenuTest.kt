@@ -180,6 +180,22 @@ class DebugMenuTest {
         assertTrue(m.debugModified)
     }
 
+    /** Load and New Game replace the saved bytes only: another changed byte is still there. */
+    @Test
+    fun aByteThatOutlivesTheGameKeepsTheMark() {
+        val ways = mapOf<String, (GameMachine) -> Unit>(
+            "load" to { m -> m.start { loadFile(m, 0) } },
+            "new game" to { m -> newGame(m) },
+        )
+        for ((way, replace) in ways) for ((at, stays) in listOf(0x634A to false, 0x8EE2 to true)) with(Game()) {
+            Inspector(menu).write(at, 0x55)
+            assertTrue(m.debugModified)
+            replace(m)
+            assertEquals(stays, m.ds.u8(at) == 0x55, "$way $at")
+            assertEquals(stays, m.debugModified, "$way $at")
+        }
+    }
+
     @Test
     fun noPointNoHelper() = with(Game(point = null)) {
         assertEquals(emptyList(), menu.helpers())

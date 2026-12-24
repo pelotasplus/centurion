@@ -107,6 +107,8 @@ internal val BATTLE_HELPERS: List<Helper> = listOf(
                 else -> null
             }
         },
+        // After Retreat they still count as retreating, see Q-LAND-08.
+        note = "Then give them an order.",
     ) {
         for (i in runaways().filter(::onItsCells)) {
             ds.setUnitState(i, STATE_ORDERS)
@@ -212,12 +214,13 @@ internal val BOUT_HELPERS: List<Helper> = listOf(
 /** The Int is the legion. */
 private fun battle(
     id: String, label: String,
-    value: BattleSim.(Int) -> String, why: BattleSim.(Int) -> String?, apply: BattleSim.(Int) -> Unit,
+    value: BattleSim.(Int) -> String, why: BattleSim.(Int) -> String?, note: String? = null, apply: BattleSim.(Int) -> Unit,
 ) = Helper(
     id, label, "Land battle", Pick.None,
     value = { ds, point, _ -> BattleSim(ds).value((point as DebugPoint.Battle).legion) },
     why = { ds, point, _ -> BattleSim(ds).why((point as DebugPoint.Battle).legion) },
     apply = { ds, point, _ -> BattleSim(ds).apply((point as DebugPoint.Battle).legion) },
+    note = { note },
 )
 
 /** The Int is Rome's fleet. A hull can be below 0 until it is drawn next: the duel is decided then. */

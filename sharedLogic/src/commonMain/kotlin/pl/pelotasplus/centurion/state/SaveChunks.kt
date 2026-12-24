@@ -15,6 +15,9 @@ object SaveChunks {
     fun table(ds: DsImage): List<Pair<Int, Int>> =
         (TABLE until TABLE_END - 2 step 4).map { ds.u16(it) to ds.u16(it + 2) }.filter { it.second != 0 }
 
+    /** Whether a save holds the byte [at]. */
+    fun holds(ds: DsImage, at: Int): Boolean = table(ds).any { (ptr, len) -> ((at - ptr) and 0xFFFF) < len }
+
     /** `017f:75A3`: chunks concatenated in table order. */
     fun gather(ds: DsImage): ByteArray {
         val chunks = table(ds)

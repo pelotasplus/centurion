@@ -8,6 +8,7 @@ import pl.pelotasplus.centurion.race.RACE_CHARIOTS
 import pl.pelotasplus.centurion.state.DsImage
 import pl.pelotasplus.centurion.state.GameState
 import pl.pelotasplus.centurion.state.Rng
+import pl.pelotasplus.centurion.state.SaveChunks
 import pl.pelotasplus.centurion.strategic.NEGO_MENU
 
 private const val HEX = "0123456789abcdefABCDEF"
@@ -52,6 +53,7 @@ class Inspector(private val menu: DebugMenu) {
             value !in 0..0xFF -> return BAD_BYTE
             ds.u8(at) == value -> return "It is ${value.hex(2)} already."
         }
+        if (!SaveChunks.holds(ds, at)) machine.debugOutlives = true
         menu.edit("Byte ${at.hex(4)}", { it.u8(at).hex(2) }) { it.w8(at, value) }
         return null
     }

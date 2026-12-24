@@ -102,8 +102,11 @@ class GameMachine(
     var gameOver: MapOutcome? = null
         internal set
 
-    /** True once a debug edit ran or a debug-tagged save was loaded; cleared by New Game. */
+    /** True once a debug edit ran or a debug-tagged save was loaded; cleared by New Game, unless [debugOutlives]. */
     var debugModified: Boolean = false
+
+    /** A byte was changed that no save holds: New Game and Load leave it, so they must leave the mark too. */
+    internal var debugOutlives = false
 
     /** Where the script waits, if the debug menu may change the game there; else null. */
     var debugPoint: DebugPoint? = null

@@ -34,12 +34,13 @@ loading. Web and Android still show a placeholder; iOS has no app yet.
 
 ## Debug menu
 
-F12 or "Debug" at the bottom right opens a menu that is not in the original. The
-game waits while it is open. On the map it gives money, fame, provinces, men and
-ships; in a battle, race or arena it heals, repairs or encourages your side a little
-or weakens the other; in a talk it shows what each answer leads to. No button wins
-or ends anything. On the map a change can be undone until the menu is closed. The
-"Inspector" page shows and changes the raw memory, which can break the game.
+F12 or "Debug" at the bottom right (in a race and in the arena it is in Settings)
+opens a menu that is not in the original. The game waits while it is open. On the
+map it gives money, fame, provinces, men and ships; in a battle, race or arena it
+heals, repairs or encourages your side a little or weakens the other; in a talk it
+shows what each answer leads to. No button wins or ends anything. On the map the
+last change can be undone until the menu is closed. The "Inspector" page shows and
+changes the raw memory, which can break the game.
 
 A changed game is marked: the menu says so, and its saves get a file
 `<slot>.csv.meta` beside them, so the mark is still there after loading. Opening the

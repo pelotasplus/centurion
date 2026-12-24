@@ -175,5 +175,5 @@ internal suspend fun GameScheduler.loadFile(m: GameMachine, slot: Int) {
     r.bytes.copyInto(m.ds.bytes, MESSAGE)
     SaveChunks.scatter(m.ds, r.bytes)
     m.gamesReplaced++
-    m.debugModified = m.saves.readMeta(slot)?.debugModified == true
+    m.debugModified = m.debugOutlives || m.saves.readMeta(slot)?.debugModified == true
 }
