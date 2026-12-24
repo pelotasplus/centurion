@@ -24,7 +24,6 @@ import kotlin.math.roundToInt
 @Composable
 internal fun SettingsPanel(
     state: ShellState, onMakeMusic: () -> Unit = state::makeMusic, offerDebug: Boolean = false, soundOn: Boolean = true,
-    onAbout: (() -> Unit)? = null,
 ) {
     Surface(Modifier.widthIn(max = 320.dp), tonalElevation = 4.dp, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -42,8 +41,6 @@ internal fun SettingsPanel(
                 }
             }
             MusicSettings(state, onMakeMusic, soundOn)
-            // Last: on a phone the volume must show without scrolling.
-            onAbout?.let { Button(it) { Text("About", maxLines = 1, softWrap = false) } }
         }
     }
 }

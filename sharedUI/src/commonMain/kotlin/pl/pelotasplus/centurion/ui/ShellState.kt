@@ -30,9 +30,6 @@ class ShellState(
         private set
     var settingsOpen by mutableStateOf(false)
         private set
-    /** In the place of the open Settings panel, so the game is paused as by that. */
-    var aboutOpen by mutableStateOf(false)
-        private set
     var touchControls by mutableStateOf(settings.current.touchControls)
         private set
     /** [SettingsStore.problem] */
@@ -56,16 +53,9 @@ class ShellState(
     var musicVolume by mutableStateOf(music.volume)
         private set
 
-    // Not while About is open: they would change out of sight behind it.
-    fun toggleHelp() { if (!aboutOpen) helpOpen = !helpOpen }
-    fun toggleDebug() { if (!aboutOpen) debugOpen = !debugOpen }
-    fun toggleSettings() {
-        settingsOpen = !settingsOpen
-        aboutOpen = false
-    }
-
-    fun openAbout() { aboutOpen = settingsOpen }
-    fun closeAbout() { aboutOpen = false }
+    fun toggleHelp() { helpOpen = !helpOpen }
+    fun toggleDebug() { debugOpen = !debugOpen }
+    fun toggleSettings() { settingsOpen = !settingsOpen }
 
     /** The Settings panel's Debug button, in the contexts whose Help row has none; it closes the debug panel too. */
     fun debugFromSettings() {

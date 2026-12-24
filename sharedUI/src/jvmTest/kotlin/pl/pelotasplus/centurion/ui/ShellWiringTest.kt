@@ -47,7 +47,7 @@ import kotlin.test.fail
 class ShellWiringTest {
     internal class Host(
         val w: Int, val h: Int, fontScale: Float, music: MusicPlayer, maker: MusicMaker?, settings: SettingsStore,
-        window: Boolean, about: AboutInfo?, session: GameSession? = null,
+        window: Boolean, session: GameSession? = null,
     ) {
         /** How often the window was asked to change. */
         var toggled = 0
@@ -64,7 +64,7 @@ class ShellWiringTest {
             MaterialTheme {
                 Shell(
                     state, s, PointerIcon.Default, onRestart = {}, onClose = null,
-                    onToggleFullScreen = { toggled++; Unit }.takeIf { window }, about = about,
+                    onToggleFullScreen = { toggled++; Unit }.takeIf { window },
                 )
             }
         }
@@ -172,9 +172,9 @@ class ShellWiringTest {
         w: Int, h: Int, fontScale: Float = 1f, music: MusicPlayer = MusicPlayer.silent(), maker: MusicMaker? = null,
         touchControls: Boolean = true,
         settings: SettingsStore = MemorySettingsStore(Settings(volume = music.volume, touchControls = touchControls)),
-        window: Boolean = false, about: AboutInfo? = null, test: Host.() -> Unit,
+        window: Boolean = false, test: Host.() -> Unit,
     ) {
-        val host = Host(w, h, fontScale, music, maker, settings, window, about)
+        val host = Host(w, h, fontScale, music, maker, settings, window)
         try {
             host.frames()
             assertFalse(host.s.paused, "the scene has the focus")
@@ -788,13 +788,12 @@ class ShellWiringTest {
     /** In the game, over each panel and in the text field; held, it counts once, and nothing of it reaches the game. */
     @Test
     fun theFullScreenKeysWorkEverywhereOnce() {
-        for (place in listOf("game", "help", "settings", "about", "debug", "field")) host(640, 360, window = true, about = about) {
+        for (place in listOf("game", "help", "settings", "debug", "field")) host(640, 360, window = true) {
             s.machine.context = if (place == "field") InputContext.CopyProtection else InputContext.StrategicMap
             frames()
             when (place) {
                 "help" -> key(Key.F1)
                 "settings" -> key(Key.F2)
-                "about" -> { key(Key.F2); state.openAbout(); frames() }
                 "debug" -> key(Key.F12)
                 "field" -> { tap(TYPE_ANSWER); assertEquals(true, fieldFocused()) }
             }
@@ -854,68 +853,11 @@ class ShellWiringTest {
     }
 
     @Test
-    fun aboutOpensFromSettingsAndEscapeLeadsBack() {
-        for (touch in listOf(true, false)) for ((w, h) in sizes) {
-            val player = music()
-            host(w, h, music = player, touchControls = touch, about = about) {
-                val label = "${w}x$h touch $touch"
-                openSettings()
-                assertGameUntouched(label) {
-                    tap(ABOUT)
-                    assertTrue(texts().any { it.startsWith("Centurion 1.2.3.") }, "$label: ${texts()}")
-                    assertEquals(setOf(GameSession.Pause.SettingsOpen), s.pauses, "$label: paused as by Settings, with its music")
-                    key(Key.Escape)
-                    assertFalse(state.aboutOpen, label)
-                    assertTrue(state.settingsOpen, label)
-                    assertTrue("Settings" in texts(), label)
-                    tap(ABOUT)
-                    tap("Close")
-                    assertFalse(state.aboutOpen, label)
-                    assertTrue(state.settingsOpen, label)
-                    tap(ABOUT)
-                }
-                key(Key.F2)
-                assertFalse(s.paused, "$label: F2 closes both")
-                assertFalse(texts().any { it.startsWith("Centurion") }, label)
-                key(Key.Q)
-                assertEquals('q'.code, s.machine.keyboard.read(), "$label: the game's again")
-                key(Key.F2)
-                assertFalse(state.aboutOpen, "$label: Settings open as Settings")
-            }
-        }
-        host(640, 360) {
-            openSettings()
-            assertFalse(ABOUT in buttons(), "nothing to show")
-        }
-    }
-
-    /** About covers them: they would open out of sight, and stay when it closes. */
-    @Test
-    fun aboutLeavesHelpAndDebugClosed() = host(960, 720, touchControls = false, about = about) {
-        openSettings()
-        tap(ABOUT)
-        for (key in listOf(Key.F1, Key.F12)) {
-            key(key)
-            assertEquals(setOf(GameSession.Pause.SettingsOpen), s.pauses)
-        }
-        for (name in listOf("Help", "Debug")) {
-            tap(name)
-            assertEquals(setOf(GameSession.Pause.SettingsOpen), s.pauses, name)
-        }
-        assertEquals(0, s.machine.keyboard.pending())
-        key(Key.Escape)
-        key(Key.F1)
-        assertTrue(state.helpOpen, "after About as before")
-    }
-
-    /** About comes after the volume: it keeps its place on a phone. */
-    @Test
     fun theVolumeIsInViewOnAPhone() {
-        for (context in listOf(InputContext.ChariotRace, InputContext.Arena)) host(640, 360, music = music(), window = true, about = about) {
+        for (context in listOf(InputContext.ChariotRace, InputContext.Arena)) host(640, 360, music = music()) {
             live = true
             openSettings(context)
             assertEquals(slider()!!.size.height.toFloat(), slider()!!.boundsInRoot.height, "$context")
-            assertTrue(scrollTo { nodes().singleOrNull { text(it) == ABOUT } }, "$context")
         }
     }
 
@@ -937,8 +879,6 @@ class ShellWiringTest {
     }
 
     private companion object {
-        const val ABOUT = "About"
-        val about = AboutInfo("1.2.3", listOf("A library" to "Its licence."))
         const val NO_MUSIC = "No music on this platform yet."
         const val MAKE = "Make the music"
 

@@ -30,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -94,7 +93,6 @@ fun CenturionApp(
     musicMaker: MusicMaker? = null,
     settings: SettingsStore = remember { MemorySettingsStore() },
     onToggleFullScreen: (() -> Unit)? = null,
-    about: AboutInfo? = null,
 ) {
     val saveStorage = remember(saves) { saves ?: platformSaveStorage() }
     // Not the panel's: closing Settings must not stop the work.
@@ -126,7 +124,7 @@ fun CenturionApp(
                         }
                     }
                     session.fold(
-                        onSuccess = { Shell(state, it, canvasPointerIcon, onRestart = { generation++ }, onClose, onToggleFullScreen, about) },
+                        onSuccess = { Shell(state, it, canvasPointerIcon, onRestart = { generation++ }, onClose, onToggleFullScreen) },
                         onFailure = { ErrorText("Could not load game data: ${it.message}") },
                     )
                 }
@@ -150,7 +148,6 @@ internal fun Shell(
     onRestart: () -> Unit,
     onClose: (() -> Unit)?,
     onToggleFullScreen: (() -> Unit)? = null,
-    about: AboutInfo? = null,
 ) {
     val machine = session.machine
     val focused = LocalWindowInfo.current.isWindowFocused
@@ -198,8 +195,8 @@ internal fun Shell(
         }
     }
     // A control in Settings or Debug may hold the focus when the panel closes or is laid out anew: the keys come back here.
-    LaunchedEffect(session, state.settingsOpen, state.debugOpen, state.touchControls, state.aboutOpen) {
-        if (!state.aboutOpen) focus.requestFocus()
+    LaunchedEffect(session, state.settingsOpen, state.debugOpen, state.touchControls) {
+        focus.requestFocus()
     }
     // Entering a direct-drag context drops any pending map long-press so it cannot fire into LandBattle.
     LaunchedEffect(session, context) {
@@ -227,10 +224,6 @@ internal fun Shell(
         val firstPress = shellKeys.firstPress(e.key, pressed)
         if (pressed && shellKeys.isTaken(e.key)) return true
         if (textFocused && isTextEditKey(e.key, e.utf16CodePoint, e.isCtrlPressed, e.isAltPressed)) return false
-        if (state.aboutOpen && e.key == Key.Escape) {
-            if (pressed) state.closeAbout()
-            return true
-        }
         when (val r = HostKeys.map(e.key, e.utf16CodePoint, pressed, e.isShiftPressed, e.isCtrlPressed, e.isAltPressed, e.isMetaPressed)) {
             null -> return false
             is HostInput.Game -> {
@@ -256,11 +249,8 @@ internal fun Shell(
     }
 
     val settingsPanel: @Composable () -> Unit = {
-        if (state.settingsOpen && !state.aboutOpen) {
-            SettingsPanel(
-                state, ::makeMusic, offerDebug = debugInSettings(context), soundOn = soundOn,
-                onAbout = state::openAbout.takeIf { about != null },
-            )
+        if (state.settingsOpen) {
+            SettingsPanel(state, ::makeMusic, offerDebug = debugInSettings(context), soundOn = soundOn)
         }
     }
 
@@ -305,7 +295,6 @@ internal fun Shell(
             textEntry = { TextEntryOverlay(session, frame, textFocus, onFocused = { textFocused = it }) },
         )
         session.outcome?.let { GameOverOverlay(it, onRestart, onClose, Modifier.align(Alignment.Center)) }
-        if (about != null && state.aboutOpen) AboutPanel(about, state::closeAbout, Modifier.align(Alignment.Center))
     }
 }
 

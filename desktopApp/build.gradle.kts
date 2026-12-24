@@ -24,7 +24,7 @@ dependencies {
 
 val appVersion = libs.versions.centurion.get()
 
-// All that About shows; `common` goes into the app for every system.
+// The licence texts; `common` goes into the app for every system.
 val licences = tasks.register<Sync>("licences") {
     from(rootProject.files("LICENSE", "THIRD_PARTY_NOTICES.md"), rootProject.fileTree("licenses"))
     into(layout.buildDirectory.dir("licences/common"))
@@ -56,7 +56,6 @@ tasks.withType<AbstractJPackageTask>().configureEach {
 compose.desktop {
     application {
         mainClass = "pl.pelotasplus.centurion.desktop.MainKt"
-        jvmArgs("-Dcenturion.version=$appVersion")
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
@@ -109,7 +108,7 @@ tasks.withType<Test>().configureEach {
     inputs.files(libraries).withNormalizer(ClasspathNormalizer::class).withPropertyName("libraries")
     inputs.property("libraryNames", libraries.map { jars -> jars.map { it.name } })
     inputs.files(licences).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("licences")
-    jvmArgumentProviders.add(BundleProperties(libraries.get(), layout.buildDirectory.dir("licences/common"), appVersion))
+    jvmArgumentProviders.add(BundleProperties(libraries.get(), layout.buildDirectory.dir("licences/common")))
     testLogging {
         events("passed", "skipped", "failed")
         showStandardStreams = true
@@ -119,11 +118,9 @@ tasks.withType<Test>().configureEach {
 class BundleProperties(
     @get:Internal val libraries: FileCollection,
     @get:Internal val licences: Provider<Directory>,
-    @get:Input val version: String,
 ) : CommandLineArgumentProvider {
     override fun asArguments() = listOf(
         "-Dcenturion.libraries=" + libraries.joinToString(",") { it.name },
         "-Dcenturion.licences=" + licences.get().asFile.path,
-        "-Dcenturion.version=$version",
     )
 }

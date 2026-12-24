@@ -2,11 +2,9 @@ package pl.pelotasplus.centurion.desktop
 
 import pl.pelotasplus.centurion.data.GameDataManifest
 import java.io.File
-import java.nio.file.Files
 import java.util.zip.ZipFile
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class BundleTest {
@@ -44,8 +42,7 @@ class BundleTest {
 
     @Test
     fun theLicenceTextsAreThere() {
-        assertEquals(LICENCE_TEXTS.map { it.first }.sorted(), texts.list()?.sorted())
-        for ((name, words) in mapOf(
+        val expected = mapOf(
             "LICENSE" to listOf("MIT License", "Aleksander Piotrowski"),
             "THIRD_PARTY_NOTICES.md" to listOf("ymfm", "Aaron Giles"),
             "libraries.txt" to listOf("Copyright 2010-2024 JetBrains", "Boost Software License", "JSR-310"),
@@ -54,7 +51,9 @@ class BundleTest {
                 "Google Inc.", "libpng", "Independent JPEG", "WebM", "Jean-loup Gailly", "Expat maintainers", "HarfBuzz", "Unicode, Inc.",
                 "DNG technology under license by Adobe", "FreeType", "Advanced Micro Devices", "The Chromium Authors", "Wuffs", "piex", "SPIRV-Cross", "SpiderSymbol", "SIL OPEN FONT LICENSE Version 1.1",
             ),
-        )) for (word in words) assertTrue(word in text(name), "$name: $word")
+        )
+        assertEquals(expected.keys.sorted(), texts.list()?.sorted())
+        for ((name, words) in expected) for (word in words) assertTrue(word in text(name), "$name: $word")
     }
 
     @Test
@@ -72,34 +71,5 @@ class BundleTest {
         }
         assertTrue(names.any { it.endsWith("MainKt.class") } && names.any { it.endsWith("GameDataManifest.class") })
         assertEquals(emptyList(), names.filter(::isGame))
-    }
-
-    @Test
-    fun aboutShowsVersionAndTexts() {
-        val about = aboutInfo(property("centurion.version"), texts)
-        assertTrue(Regex("""\d+\.\d+\.\d+""").matches(about.version), about.version)
-        assertEquals(LICENCE_TEXTS.map { (file, title) -> title to text(file) }, about.licences)
-    }
-
-    @Test
-    fun withoutTheTextsAboutSaysSo() {
-        val dir = Files.createTempDirectory("centurion-about-test").toFile()
-        try {
-            for (missing in listOf(null, File(dir, "none"), dir)) {
-                val about = aboutInfo(null, missing)
-                assertEquals("(unknown version)", about.version)
-                assertTrue("cannot be read" in about.licences.single().second, "${about.licences}")
-            }
-            // One is damaged: the others still show.
-            texts.copyRecursively(dir, overwrite = true)
-            File(dir, "Skia.txt").delete()
-            File(dir, "Skia.txt").mkdir()
-            val some = aboutInfo("1.0.0", dir).licences
-            assertEquals(LICENCE_TEXTS.size, some.size)
-            assertEquals(1, some.count { "cannot be read" in it.second })
-            assertFalse("cannot be read" in some.first().second)
-        } finally {
-            dir.deleteRecursively()
-        }
     }
 }
