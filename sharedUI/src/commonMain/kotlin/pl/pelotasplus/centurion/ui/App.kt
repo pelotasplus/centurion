@@ -73,7 +73,7 @@ fun App() {
 
 /**
  * [load]: what the check of the game data gave; if it is not usable, a [SetupScreen] without a button says why.
- * [canvasPointerIcon]: shown over the canvas (desktop passes a blank one). [settings]: read at the start, kept up to date.
+ * [canvasPointerIcon]: shown over the canvas (blank on the web; desktop passes a blank one). [settings]: read at the start, kept up to date.
  * Q-EXIT-01: Restart boots a new [GameSession] with [newOptions]; [onClose] null hides Close.
  * [music] belongs to the app from here on, for all its games: it is closed when the app leaves the composition.
  * [onToggleFullScreen]: null where there is no window; then nothing offers it.
@@ -83,7 +83,7 @@ fun CenturionApp(
     dataLocationLabel: String,
     load: LoadResult,
     options: BootOptions = BootOptions(biosTicks = 0),
-    canvasPointerIcon: PointerIcon = PointerIcon.Default,
+    canvasPointerIcon: PointerIcon = platformCanvasPointer,
     newOptions: () -> BootOptions = { options },
     onClose: (() -> Unit)? = null,
     saves: SaveStorage? = null,

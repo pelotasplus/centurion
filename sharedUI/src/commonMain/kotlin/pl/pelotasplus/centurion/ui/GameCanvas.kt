@@ -26,8 +26,8 @@ internal fun prescale(dst: IntSize, src: IntSize): IntSize? {
     return IntSize(up(dst.width, src.width), up(dst.height, src.height))
 }
 
-/** Whether the window draws on the graphics card; asked at each draw, as it may change. The platform's entry point knows. */
-val LocalDrawsOnGpu = staticCompositionLocalOf { { false } }
+/** Whether the window draws on the graphics card; asked at each draw, as it may change. The desktop's window knows; elsewhere the platform does. */
+val LocalDrawsOnGpu = staticCompositionLocalOf { { platformDrawsOnGpu } }
 
 /**
  * Draws [image] into [dst] as [EnlargedImage] does, but without the bitmap in between. Only for a graphics card: without
