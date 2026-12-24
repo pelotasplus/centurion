@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "centurion",
+  "compatibility_date": "2026-12-24",
+  "build": {
+    "command": "./gradlew :webApp:wasmJsBrowserDistribution"
+  },
+  "assets": {
+    "directory": "./webApp/build/dist/wasmJs/productionExecutable"
+  },
+  "routes": [
+    {
+      "pattern": "centurion.pelotasplus.dev",
+      "custom_domain": true
+    }
+  ]
+}

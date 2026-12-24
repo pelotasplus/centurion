@@ -7,4 +7,6 @@ game-data/
 *.iml
 iosApp/DerivedData/
 kotlin-js-store/
+node_modules/
+.wrangler/
 .DS_Store
