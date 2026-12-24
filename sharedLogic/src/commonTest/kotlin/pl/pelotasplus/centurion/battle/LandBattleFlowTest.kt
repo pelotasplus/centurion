@@ -638,6 +638,50 @@ class LandBattleFlowTest {
         assertEquals((frameRightAfterResume + 1) % 4, ds.unitFrame(1))
     }
 
+    /** The wait counts battle ticks: an open command bar holds it up. */
+    @Test
+    fun Q_LAND_08_stuckRetreatEndsTheBattle() {
+        val (m, _) = setupFlowMachine()
+        val ds = m.ds
+        var win: Boolean? = null
+        m.start { win = landBattle(m, province = 11, legion = 0, enemy = 0xFF) }
+        m.tick()
+        postChar(m, 'b')
+        repeat(5) { m.tick() }
+        postChar(m, '1')
+        repeat(5) { m.tick() }
+        assertEquals(STATE_ORDERS, ds.unitState(1))
+        BattleSim(ds).plantDeadlock()
+        GameState(ds).setInfantry(0, 600)
+
+        fun openBar() {
+            postChar(m, ' ')
+            var guard = 0
+            while (!m.cursor.visible && guard++ < 20) m.tick()
+            assertTrue(m.cursor.visible)
+        }
+        openBar()
+        postChar(m, 'r')
+        repeat(5) { m.tick() }
+        postClick(m) // "Run Away!"
+        repeat(40 * 12) { m.tick() }
+        assertFalse(m.cursor.visible)
+
+        openBar()
+        repeat(100 * 12) { m.tick() }
+        postChar(m, 'd')
+        repeat(15 * 12) { m.tick() }
+        assertTrue(STATE_GONE !in ds.romanStates())
+        repeat(10 * 12) { m.tick() }
+        assertEquals(List(3) { STATE_GONE }, ds.romanStates())
+
+        repeat(35 * 12) { m.tick() }
+        postClick(m) // the report
+        repeat(5) { m.tick() }
+        assertEquals(false, win)
+        assertEquals(500, GameState(ds).infantry(0))
+    }
+
     @Test
     fun commanderKilledTriggersReplacementBox() {
         val (m, music) = setupFlowMachine(soundEnabled = false)

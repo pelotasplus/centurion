@@ -1185,4 +1185,142 @@ class BattleSimTest {
         assertEquals(333, stForeign.manpower(province), "province manpower untouched for foreign nation")
         assertEquals(444, stForeign.nativeInfantry(province), "province native infantry untouched")
     }
+
+    private val heldUp = listOf(STATE_PANICKED, STATE_ORDERS, STATE_ORDERS)
+    private val allGone = listOf(STATE_GONE, STATE_GONE, STATE_GONE)
+
+    private fun deadlock() = BattleSim(baseDs()).apply { plantDeadlock() }
+
+    private fun BattleSim.run(ticks: Int, vararg first: BattleCommand) {
+        val rng = Rng(ds)
+        repeat(ticks) { t ->
+            assertFalse(advanceOneTick(rng, if (t == 0) first.toList() else emptyList()), "over at tick $tick")
+        }
+    }
+
+    @Test
+    fun Q_LAND_08_stuckRetreatLeavesTheField() {
+        val sim = deadlock()
+        val ds = sim.ds
+        sim.run(500)
+        sim.run(500, BattleCommand.Melee, BattleCommand.ClearOrders(2), BattleCommand.CommitOrder(2, true))
+        sim.plantDeadlock()
+
+        sim.run(60, BattleCommand.Retreat)
+        assertEquals(heldUp, ds.romanStates())
+        sim.run(1)
+        assertEquals(allGone, ds.romanStates())
+        assertEquals(listOf(STATE_PANICKED, STATE_ORDERS), listOf(4, 5).map { ds.unitState(it) })
+        val cells = (0 until GRID_SIZE).map { ds.u8(ds.battleGridBase() + it) }
+        assertTrue(cells.none { it in 1..3 }, "no Roman left on the grid")
+        assertEquals(8, cells.count { it in 4..5 })
+
+        sim.run(30)
+        assertTrue(sim.advanceOneTick(Rng(ds)), "the game's own end test ends it")
+    }
+
+    @Test
+    fun Q_LAND_08_stuckRetreatIsADefeatWithSurvivors() {
+        val sim = deadlock()
+        val ds = sim.ds
+        val st = GameState(ds)
+        val leg = 1
+        val prov = 5
+        st.setInfantry(leg, 650) // 150 fell before
+        st.setLegionCourage(leg, 60)
+        st.setLegionType(leg, 0)
+        ds.w16(BATTLE_ENEMY, prov)
+        ds.w16(BATTLE_ENEMY + 4, 1000)
+        ds.w16(BATTLES_WON, 7)
+        sim.run(90, BattleCommand.Retreat)
+        assertEquals(allGone, ds.romanStates())
+
+        assertEquals(BattleResult(false, 150, 100, 500, 900, 0), sim.writeback(prov, leg, 0xFF))
+        assertEquals(500, st.infantry(leg))
+        assertEquals(0, st.legionType(leg), "the legion lives on")
+        assertEquals(55, st.legionCourage(leg))
+        assertEquals(0, st.commanderState(0), "so does its commander")
+        assertFalse(sim.needsCommanderReplacement(leg))
+        assertEquals(7, ds.u16(BATTLES_WON))
+    }
+
+    @Test
+    fun Q_LAND_08_anotherOrderCancelsIt() {
+        val others = listOf(
+            BattleCommand.Melee,
+            BattleCommand.MoveTarget(2, 20, 20),
+            BattleCommand.ClearOrders(2),
+            BattleCommand.CommitOrder(2, true),
+            BattleCommand.ReleaseCohort(2, 0x41),
+            BattleCommand.RunAway(2, 0x41),
+        )
+        for (other in others) {
+            val sim = deadlock()
+            sim.run(50, BattleCommand.Retreat)
+            sim.run(100, other)
+            assertEquals(STATE_PANICKED, sim.ds.unitState(1), "$other")
+        }
+        // A look at a unit is no order.
+        val sim = deadlock()
+        sim.run(50, BattleCommand.Retreat)
+        sim.run(11, BattleCommand.CommitOrder(2, false))
+        assertEquals(allGone, sim.ds.romanStates())
+    }
+
+    @Test
+    fun Q_LAND_08_theWaitStartsAnew() {
+        val changes = mapOf<String, BattleSim.() -> Unit>(
+            "men" to { ds.setUnitMen(1, 299) },
+            "x" to { remove(3); ds.setUnitX(3, 21); place(3) },
+            "y" to { remove(3); ds.setUnitY(3, 5); place(3); ds.setUnitOrder(3, 0, 0x80) },
+            "state" to { ds.setUnitState(3, STATE_PANICKED); ds.setUnitOrder(3, 0, 0x80) },
+            "Retreat" to { applyCommand(BattleCommand.Retreat) },
+        )
+        for ((what, change) in changes) {
+            val sim = deadlock()
+            sim.run(50, BattleCommand.Retreat)
+            sim.change()
+            sim.run(60)
+            assertTrue(STATE_GONE !in sim.ds.romanStates(), what)
+            sim.run(1)
+            assertEquals(allGone, sim.ds.romanStates(), what)
+        }
+    }
+
+    @Test
+    fun Q_LAND_08_theCommanderMayDieAfterTheOrder() {
+        val sim = deadlock()
+        sim.run(20, BattleCommand.Retreat)
+        sim.remove(3)
+        sim.ds.setUnitMen(3, 0)
+        sim.ds.setUnitState(3, STATE_GONE)
+        sim.ds.w8(GameState.COMMANDERS + 4, 2)
+        sim.run(61)
+        assertEquals(allGone, sim.ds.romanStates())
+    }
+
+    @Test
+    fun Q_LAND_08_aBattleAlreadyWonStaysWon() {
+        for (ticks in listOf(45, 60)) {
+            val sim = deadlock()
+            sim.run(ticks, BattleCommand.Retreat)
+            sim.panic(5) // the last standing enemy
+            sim.run(30)
+            assertTrue(sim.advanceOneTick(Rng(sim.ds)))
+            assertEquals(heldUp, sim.ds.romanStates())
+            assertTrue(sim.writeback(5, 1, 0xFF).win)
+        }
+    }
+
+    /** The numbers are from before the fix. */
+    @Test
+    fun Q_LAND_08_aRetreatThatGetsAwayIsUnchanged() {
+        val sim = deadlock()
+        val rng = Rng(sim.ds).apply { seed(0x1234, 0x5678) }
+        sim.remove(4)
+        sim.ds.setUnitState(4, STATE_GONE)
+        var n = 0
+        while (!sim.advanceOneTick(rng, if (n == 0) listOf(BattleCommand.Retreat) else emptyList())) n++
+        assertEquals(listOf(175, 1858572699), listOf(n, sim.ds.bytes.contentHashCode()))
+    }
 }

@@ -58,6 +58,9 @@ sealed interface BattleCommand {
     data class RunAway(val unit: Int, val orderByte: Int) : BattleCommand
 }
 
+/** `Q-LAND-08`: battle ticks without any change after which a retreat is stuck for good (about 10 s). */
+private const val STUCK_TICKS = 60
+
 /**
  * Overlay 2 land battle simulation engine (`ov2:B0E0..E62F`).
  *
@@ -75,6 +78,11 @@ class BattleSim(val ds: DsImage, var tick: Int = 0) {
     /** Telemetry counters for verification/testing (`slice29/e1` elephant panic & rampage paths). */
     val elephantOnlyTests = mutableListOf<Triple<Int, Int, Boolean>>()
     val rampages = mutableListOf<Triple<Int, Int, Boolean>>()
+
+    // Q-LAND-08, not in DOS: is Retreat the last order, and since when has no Roman unit changed?
+    private var retreating = false
+    private var stuckTicks = 0
+    private var lastRomans = emptyList<Int>()
 
     // ------------------------------------------------------------------ footprint & grid
 
@@ -959,6 +967,15 @@ class BattleSim(val ds: DsImage, var tick: Int = 0) {
 
     /** `ov2:E5B8`: increments `DS:AA4C` when either side has no standing non-general unit; returns true when `> 30`. */
     fun isOver(): Boolean {
+        if (!bothSidesStand()) {
+            val c = (ds.u8(END_COUNTER) + 1) and 0xFF
+            ds.w8(END_COUNTER, c)
+            if (c > 30) return true
+        }
+        return false
+    }
+
+    private fun bothSidesStand(): Boolean {
         var romanOk = false
         var enemyOk = false
         val count = ds.battleUnitCount()
@@ -971,12 +988,21 @@ class BattleSim(val ds: DsImage, var tick: Int = 0) {
             if (side == 0) romanOk = true
             if (side == 1) enemyOk = true
         }
-        if (!romanOk || !enemyOk) {
-            val c = (ds.u8(END_COUNTER) + 1) and 0xFF
-            ds.w8(END_COUNTER, c)
-            if (c > 30) return true
+        return romanOk && enemyOk
+    }
+
+    /** `Q-LAND-08`: takes the Romans off the field when their retreat is stuck; the end test then ends the battle. */
+    private fun endStuckRetreat() {
+        if (!retreating) return
+        val left = (1 until ds.battleUnitCount()).filter { ds.unitSide(it) == 0 && ds.unitState(it) != STATE_GONE }
+        val romans = left.flatMap { listOf(it, ds.unitMen(it), ds.unitX(it), ds.unitY(it), ds.unitState(it)) }
+        stuckTicks = if (romans == lastRomans) stuckTicks + 1 else 0
+        lastRomans = romans
+        if (stuckTicks < STUCK_TICKS || !bothSidesStand()) return
+        for (i in left) {
+            ds.setUnitState(i, STATE_GONE)
+            remove(i)
         }
-        return false
     }
 
     /** `ov2:CBEE`: encodes a move order byte from [unit] toward target grid cell `(tx, ty)`. */
@@ -1004,6 +1030,10 @@ class BattleSim(val ds: DsImage, var tick: Int = 0) {
 
     /** Applies a single player command-bar state mutation (`ov2:E13C`). */
     fun applyCommand(cmd: BattleCommand) {
+        if (cmd !is BattleCommand.CommitOrder || cmd.moved) {
+            retreating = cmd == BattleCommand.Retreat
+            lastRomans = emptyList()
+        }
         when (cmd) {
             BattleCommand.Melee -> {
                 val count = ds.battleUnitCount()
@@ -1117,6 +1147,7 @@ class BattleSim(val ds: DsImage, var tick: Int = 0) {
 
     /** Bottom half of `ov2:E13F..E199`: updates idle counters, zeroes `SIDE_MOVED`, releases aggressive AI, bumps [tick]. */
     fun finishTickIdleAndAggressive() {
+        endStuckRetreat()
         for (s in 0 until 2) {
             if (ds.u16(SIDE_MOVED + 2 * s) == 0) {
                 ds.w8(IDLE_TICKS + s, ds.u8(IDLE_TICKS + s) + 1)

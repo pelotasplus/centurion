@@ -785,6 +785,17 @@ This file is the source of truth for tests and debug behaviour.
 - Tests: none (no failure path modelled)
 - Status: decided
 
+### Q-LAND-08 A retreat that is stuck for good
+- Subsystem: land battle / Retreat, movement, end test (`ov2:D299`, `CDC7`, `E5B8`)
+- Proof: a runaway stops at an enemy unit (`ov2:C890`, `CE74..CE9F`) and does not fight (`B110`), so runaways of both sides that meet head-on stand for ever and block their own side behind them (`C7E7`); a boxed-in elephant cannot turn to attack (`CD5E..CD80`). Retreat (`D299`) only orders the units to flee: they are not runaways, so their own side still blocks them, and they still count as standing in the end test (`E5B8`)
+- Observed: about 1 battle in 2,500 with Melee orders comes to a deadlock that neither Melee nor Retreat ends; with the commander dead no unit takes an order, so the game must be closed. Seen in the port and in `tools/battle.py` from the same 20 positions; DOS itself was not run
+- Test vector: Roman and enemy runaways head-on, a cohort and the general behind: Retreat, then 60 battle ticks without a change → every Roman unit has state 4 and is off the grid, 31 end-test passes later the battle is over: a defeat, all men left are survivors
+- Decision: fixed
+- Rationale: when Retreat was the last order and no Roman unit has changed men, place or state for 60 battle ticks (about 10 s), the Roman units left leave the field and the game's own end test ends the battle. Any other order cancels it; each change and each Retreat starts the wait anew. It does not apply once a side has no standing unit: that battle ends by itself, and may be a victory. The order and the wait are kept outside DS; every other battle is as in DOS
+- Owner discussion: 2026-12-24, Task 8c directive (fixed)
+- Tests: `BattleSimTest.Q_LAND_08_stuckRetreatLeavesTheField`, `Q_LAND_08_stuckRetreatIsADefeatWithSurvivors`, `Q_LAND_08_anotherOrderCancelsIt`, `Q_LAND_08_theWaitStartsAnew`, `Q_LAND_08_theCommanderMayDieAfterTheOrder`, `Q_LAND_08_aBattleAlreadyWonStaysWon`, `Q_LAND_08_aRetreatThatGetsAwayIsUnchanged`; `LandBattleFlowTest.Q_LAND_08_stuckRetreatEndsTheBattle`; `StuckRetreatDataTest.Q_LAND_08_realDeadlocksEndWithRetreat`
+- Status: decided
+
 ### Q-LEGION-03 Strengthen (`017f:453B` / `46C3`) on a 0-man legion with 0 men added divides by `(cur + added) == 0`
 - Subsystem: Strengthen `453B`
 - Proof: `017f:4689..46C9`: `add ax, [bp-4]` (`cur + added`), `call 0A048` (`div cx` at `A05C` with `cx == 0`); guarded in `LegionRules.kt`
@@ -897,6 +908,8 @@ This file is the source of truth for tests and debug behaviour.
 - Owner discussion: 2026-12-22, Task 9 directive (deterministic-default)
 - Tests: `SeaDuelTest.Q_NAVAL_10_heldButtonDoesNotSkipIntroAndFreshClickDoes`, `SeaDuelTest.Q_NAVAL_10_noButtonHeldAddsZeroTicks`
 - Status: decided
+
+Note, an enemy fleet of mixed kinds: once a flagship has sunk or the enemy has fled, the fleet rolls (`ov5:B4AC..B4B9`) go on until one side has no ships. The enemy shoots and loses ships only in its flagship's kind (`DB95..DBE7`, `DE51..DE99`), but the end test adds up all three kinds (`DC2F..DC83`). With that kind at 0 and others left the duel may never end, in DOS as in the port. No path of the game builds such a fleet (`navyBack` and `naviesGrow` keep one kind, marauders have one), only an edited save could; the code is left as it is.
 
 ## Chariot race & victory parade (Plan 4c)
 
