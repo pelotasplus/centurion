@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import org.jetbrains.skia.EncodedImageFormat
 import pl.pelotasplus.centurion.audio.MusicPlayer
 import pl.pelotasplus.centurion.audio.MusicStatus
 import pl.pelotasplus.centurion.data.DataSource
@@ -45,14 +46,14 @@ import kotlin.test.fail
 /** [Shell] itself, so what it hands to [ShellChrome]: its buttons over an idle game without data. */
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
 class ShellWiringTest {
-    private class Host(
+    internal class Host(
         val w: Int, val h: Int, fontScale: Float, music: MusicPlayer, maker: MusicMaker?, settings: SettingsStore,
-        window: Boolean, about: AboutInfo?,
+        window: Boolean, about: AboutInfo?, session: GameSession? = null,
     ) {
         /** How often the window was asked to change. */
         var toggled = 0
         var live = false
-        val s = TestSessions.session(TestSessions::keypadDs, music).also {
+        val s = session ?: TestSessions.session(TestSessions::keypadDs, music).also {
             it.machine.context = InputContext.ChariotRace
             it.liveProvider = { live }
         }
@@ -77,6 +78,9 @@ class ShellWiringTest {
 
         /** The shell's own frame loop runs the game. */
         fun frames(n: Int = 4) = repeat(n) { now += 14; scene.render(now * 1_000_000) }
+
+        fun picture(): ByteArray =
+            assertNotNull(scene.render(now * 1_000_000).encodeToData(EncodedImageFormat.PNG)).bytes
 
         fun nodes(): List<SemanticsNode> {
             fun all(n: SemanticsNode): List<SemanticsNode> = listOf(n) + n.children.flatMap(::all)
@@ -263,7 +267,7 @@ class ShellWiringTest {
             assertEquals(emptyList(), texts(), "no panel")
             for ((i, panel) in listOf(
                 "Help" to listOf("Keys: Strategic map") + helpBindings(InputContext.StrategicMap).flatMap { listOf(it.keys, it.action) },
-                "Debug" to listOf("Debug", "tick N\ncontext StrategicMap"),
+                "Debug" to listOf("Debug", NO_DEBUG_POINT, "tick N\ncontext StrategicMap"),
                 "Settings" to listOf("Settings", "Game data: test-data", "Touch controls", NO_MUSIC),
             ).withIndex()) {
                 val (button, content) = panel
@@ -294,7 +298,7 @@ class ShellWiringTest {
             assertEquals(listOf("Settings", "Game data: test-data", "Touch controls", NO_MUSIC), texts(), label)
             assertEquals(setOf(GameSession.Pause.SettingsOpen), s.pauses, label)
             tap("Debug")
-            assertEquals(listOf("Debug", "tick N\ncontext $context"), texts().map { it.replace(Regex("^tick \\d+"), "tick N") }, label)
+            assertEquals(listOf("Debug", NO_DEBUG_POINT, "tick N\ncontext $context"), texts().map { it.replace(Regex("^tick \\d+"), "tick N") }, label)
             assertEquals(setOf(GameSession.Pause.DebugOpen), s.pauses, label)
             tap("Settings")
             tap("Close debug")

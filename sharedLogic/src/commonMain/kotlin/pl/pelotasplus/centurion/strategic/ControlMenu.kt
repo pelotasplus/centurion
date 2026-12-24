@@ -48,6 +48,7 @@ internal fun newGame(m: GameMachine) {
     val bytes = m.strategic.newGame
     bytes.copyInto(m.ds.bytes, MESSAGE)
     SaveChunks.scatter(m.ds, bytes)
+    m.gamesReplaced++
     m.debugModified = false
 }
 

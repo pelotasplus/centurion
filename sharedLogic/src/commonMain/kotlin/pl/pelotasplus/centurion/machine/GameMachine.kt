@@ -109,6 +109,10 @@ class GameMachine(
     var debugPoint: DebugPoint? = null
         internal set
 
+    /** How often Load or New Game put another game into [ds]. */
+    var gamesReplaced: Int = 0
+        internal set
+
     /** Active `readLine`'s `maxChars`: 20 copy protection, 48 save description, 0 when inactive. */
     var lineMaxChars: Int = 0
         internal set
@@ -135,6 +139,9 @@ class GameMachine(
             else -> events.addLast(a)
         }
     }
+
+    /** [a] before what is still queued: that may open a menu, where [a] would act. */
+    internal fun postFirst(a: GameAction) = events.addFirst(a)
 
     /** Drops movement posted but not yet applied, for pause and focus loss. */
     fun clearPendingPointerDelta() {

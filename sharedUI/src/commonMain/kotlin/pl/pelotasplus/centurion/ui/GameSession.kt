@@ -84,7 +84,8 @@ class GameSession(
     private val heldDirections = LinkedHashSet<Int>()
     /**
      * Keys (raw scans) down when [live] went off, at [GameMachine.endHolds] or at the end of the race or the arena: silent
-     * until let go, as their repeats would close the box after the bout, vote, or act on the map.
+     * until let go, as their repeats would close the box after the bout, vote, or act on the map. Also keys pressed in the
+     * debug panel.
      */
     private val spentKeys = HashSet<Int>()
 
@@ -179,7 +180,10 @@ class GameSession(
             if (!a.pressed) spentKeys -= a.scan // also while paused
             return
         }
-        if (!accepting) return
+        if (!accepting) {
+            if (a.pressed && Pause.DebugOpen in pauses) spentKeys += a.scan
+            return
+        }
         val mapped = wasdDirectionRemap(machine.context, live, a, heldKeys)
         if (a.pressed) {
             heldKeys[a.scan] = mapped.scan

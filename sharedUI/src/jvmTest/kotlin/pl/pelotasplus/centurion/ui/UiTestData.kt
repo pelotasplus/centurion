@@ -10,6 +10,8 @@ import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.BootOptions
 import pl.pelotasplus.centurion.state.GameState
+import pl.pelotasplus.centurion.state.MemorySaveStorage
+import pl.pelotasplus.centurion.state.SaveStorage
 import pl.pelotasplus.centurion.util.findCaseInsensitive
 import java.io.File
 import kotlin.test.assertIs
@@ -31,7 +33,9 @@ internal fun readyOrSkip(): LoadResult.Ready? {
 }
 
 /** The whole game after its boot: on the map, 200 talents, an amphitheatre, no games held this turn. */
-internal fun mapSession(ready: LoadResult.Ready, music: MusicPlayer = MusicPlayer.silent()) = GameSession(
+internal fun mapSession(
+    ready: LoadResult.Ready, music: MusicPlayer = MusicPlayer.silent(), saves: SaveStorage = MemorySaveStorage(),
+) = GameSession(
     ready, BootOptions(biosTicks = 4),
     entry = StrategicEntry { m ->
         GameState(m.ds).treasury = 200
@@ -39,7 +43,7 @@ internal fun mapSession(ready: LoadResult.Ready, music: MusicPlayer = MusicPlaye
         for (last in listOf(0x154C, 0x154E)) m.ds.w16(last, 0xFFFF)
         with(StrategicMapEntry()) { run(m) }
     },
-    music = music,
+    music = music, saves = saves,
 )
 
 /** "Hold Games" in Italia's menu, in game pixels. */

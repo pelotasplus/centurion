@@ -2,6 +2,7 @@ package pl.pelotasplus.centurion.ui
 
 import pl.pelotasplus.centurion.audio.MusicPlayer
 import pl.pelotasplus.centurion.data.LoadResult
+import pl.pelotasplus.centurion.debug.DebugMenu
 import pl.pelotasplus.centurion.debug.DebugPoint
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
@@ -19,8 +20,8 @@ class SongTourSessionTest {
     )
 
     /**
-     * Boot, map, Italia, a chariot race to the player's wreck, and a show into its bout; a [Point] after each step, then
-     * [stop], which gets the time of the last frame.
+     * Boot, the bare map, Italia, a chariot race to the player's wreck, and a show into its bout; a [Point] after each
+     * step, then [stop], which gets the time of the last frame.
      */
     private fun tour(ready: LoadResult.Ready, music: MusicPlayer, stop: (GameSession, Long) -> Unit = { _, _ -> }): List<Point> {
         val s = mapSession(ready, music)
@@ -56,6 +57,13 @@ class SongTourSessionTest {
         ticks(300)
         assertEquals(InputContext.Attract, m.context)
         point("title")
+        until("the map", 2000) {
+            if (m.context != InputContext.StrategicMap && m.inputIdle) s.post(GameAction.Confirm)
+            m.debugPoint == DebugPoint.Map
+        }
+        point("map")
+        ticks(5)
+        point("later on the map") // a key too many still shows in DS here
         s.toItalia(::ticks)
         point("Italia")
 
@@ -124,13 +132,23 @@ class SongTourSessionTest {
             val ticks = s.machine.ticks
             s.setPaused(GameSession.Pause.DebugOpen, true)
             for (later in listOf(0, 500, 1000)) s.onFrame(now + later)
+            DebugMenu(s.machine).run {
+                assertEquals(s.machine.debugPoint == DebugPoint.Map, helpers().isNotEmpty())
+                assertEquals(emptyList(), log)
+                undo()
+                closed()
+            }
             s.setPaused(GameSession.Pause.DebugOpen, false)
             s.onFrame(now) // the first frame after a pause only sets the time
             assertEquals(ticks, s.machine.ticks)
         }
         assertSameGame(plain, opened)
         val debug = plain.filter { it.debug != null }.associate { it.name to it.debug }
-        assertEquals(mapOf("race" to DebugPoint.Race, "bout" to DebugPoint.Bout, "later in the bout" to DebugPoint.Bout), debug)
+        val expected = mapOf(
+            "map" to DebugPoint.Map, "later on the map" to DebugPoint.Map,
+            "race" to DebugPoint.Race, "bout" to DebugPoint.Bout, "later in the bout" to DebugPoint.Bout,
+        )
+        assertEquals(expected, debug)
     }
 
     private fun assertSameGame(expected: List<Point>, actual: List<Point>) {

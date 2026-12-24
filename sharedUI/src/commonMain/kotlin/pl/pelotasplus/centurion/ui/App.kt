@@ -58,6 +58,7 @@ import pl.pelotasplus.centurion.archive.ArchiveFormatException
 import pl.pelotasplus.centurion.audio.MusicPlayer
 import pl.pelotasplus.centurion.data.DataSource
 import pl.pelotasplus.centurion.data.LoadResult
+import pl.pelotasplus.centurion.debug.DebugMenu
 import pl.pelotasplus.centurion.input.GameAction
 import pl.pelotasplus.centurion.input.InputContext
 import pl.pelotasplus.centurion.machine.BootOptions
@@ -156,12 +157,17 @@ internal fun Shell(
 ) {
     val machine = session.machine
     val focused = LocalWindowInfo.current.isWindowFocused
+    val debugMenu = remember(session) { DebugMenu(machine) }
     val shellKeys = remember(session) { KeyRepeatFilter() }
     LaunchedEffect(session, focused) {
         session.setPaused(GameSession.Pause.FocusLost, !focused)
         if (!focused) shellKeys.clear()
     }
-    LaunchedEffect(session, state.helpOpen, state.debugOpen, state.settingsOpen) { session.syncOverlays(state) }
+    LaunchedEffect(session, state.helpOpen, state.debugOpen, state.settingsOpen) {
+        // However it was closed, and before the game runs on.
+        if (!state.debugOpen) debugMenu.closed()
+        session.syncOverlays(state)
+    }
     LaunchedEffect(session) { while (true) withFrameNanos { session.onFrame(it / 1_000_000) } }
 
     val frame = session.frameVersion
@@ -188,8 +194,8 @@ internal fun Shell(
             focus.requestFocus()
         }
     }
-    // A control in Settings may hold the focus when the panel closes or is laid out anew: the keys come back here.
-    LaunchedEffect(session, state.settingsOpen, state.touchControls, state.aboutOpen) {
+    // A control in Settings or Debug may hold the focus when the panel closes or is laid out anew: the keys come back here.
+    LaunchedEffect(session, state.settingsOpen, state.debugOpen, state.touchControls, state.aboutOpen) {
         if (!state.aboutOpen) focus.requestFocus()
     }
     // Entering a direct-drag context drops any pending map long-press so it cannot fire into LandBattle.
@@ -221,7 +227,7 @@ internal fun Shell(
             is HostInput.Game -> {
                 session.hostKey(r.key)
                 // The game is paused and drops them: Tab, arrows and the rest work the panel.
-                if (state.settingsOpen) return false
+                if (state.settingsOpen || state.debugOpen) return false
             }
             is HostInput.Shell -> {
                 if (r.action == ShellAction.FullScreen) {
@@ -278,10 +284,7 @@ internal fun Shell(
                 if (debugInSettings(context)) settingsPanel()
                 if (state.helpOpen) KeyboardHelpOverlay(context, helpBindings(context, window = onToggleFullScreen != null))
                 if (state.debugOpen) {
-                    Panel(
-                        "Debug",
-                        "tick $frame\ncontext $context" + if (machine.debugModified) "\ndebug-modified" else "",
-                    )
+                    DebugPanel(debugMenu, machine, frame, onFocusLost = focus::requestFocus)
                 }
                 if (!debugInSettings(context)) settingsPanel()
             },
