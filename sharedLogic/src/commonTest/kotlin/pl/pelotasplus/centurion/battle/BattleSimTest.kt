@@ -1272,6 +1272,7 @@ class BattleSimTest {
         val changes = mapOf<String, BattleSim.() -> Unit>(
             "men" to { ds.setUnitMen(1, 299) },
             "enemy men" to { ds.setUnitMen(4, 399) },
+            "enemy place" to { moveEnemy() },
             "x" to { remove(3); ds.setUnitX(3, 21); place(3) },
             "y" to { remove(3); ds.setUnitY(3, 5); place(3); ds.setUnitOrder(3, 0, 0x80) },
             "state" to { ds.setUnitState(3, STATE_PANICKED); ds.setUnitOrder(3, 0, 0x80) },
@@ -1281,11 +1282,46 @@ class BattleSimTest {
             val sim = deadlock()
             sim.run(50, BattleCommand.Retreat)
             sim.change()
-            sim.run(60)
+            sim.run(if (what == "Retreat") 59 else 60) // the tick of a change does not count
             assertTrue(STATE_GONE !in sim.ds.romanStates(), what)
             sim.run(1)
             assertEquals(allGone, sim.ds.romanStates(), what)
         }
+    }
+
+    private fun BattleSim.moveEnemy() {
+        remove(5)
+        ds.setUnitX(5, 61 - ds.unitX(5))
+        place(5)
+    }
+
+    /** Enemies on their way may still reach the Romans; but some walk about for ever. */
+    @Test
+    fun Q_LAND_08_aWalkingEnemyMakesTheWaitLonger() {
+        val sim = deadlock()
+        fun walk(ticks: Int, vararg first: BattleCommand) = repeat(ticks) {
+            sim.moveEnemy()
+            sim.run(1, *(if (it == 0) first else emptyArray()))
+        }
+        walk(600, BattleCommand.Retreat)
+        assertEquals(heldUp, sim.ds.romanStates())
+        // An enemy loss starts the long wait anew.
+        sim.ds.setUnitMen(4, 399)
+        walk(600)
+        assertEquals(heldUp, sim.ds.romanStates())
+        // Retreat again: only the short wait starts anew.
+        walk(59, BattleCommand.Retreat)
+        assertEquals(heldUp, sim.ds.romanStates())
+        walk(1)
+        assertEquals(allGone, sim.ds.romanStates())
+
+        val single = deadlock()
+        single.run(1, BattleCommand.Retreat)
+        repeat(599) { single.moveEnemy(); single.run(1) }
+        assertEquals(heldUp, single.ds.romanStates())
+        single.moveEnemy()
+        single.run(1)
+        assertEquals(allGone, single.ds.romanStates())
     }
 
     @Test

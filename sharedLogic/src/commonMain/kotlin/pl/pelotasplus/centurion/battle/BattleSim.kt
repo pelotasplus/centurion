@@ -58,8 +58,11 @@ sealed interface BattleCommand {
     data class RunAway(val unit: Int, val orderByte: Int) : BattleCommand
 }
 
-/** `Q-LAND-08`: battle ticks without any change after which a retreat is stuck for good (about 10 s). */
+/** `Q-LAND-08`: a retreat is stuck when nothing on the field has changed for so many battle ticks (about 10 s). */
 private const val STUCK_TICKS = 60
+
+/** The same while enemies still walk about: they may be on their way to the Romans, or never arrive. */
+private const val STUCK_TICKS_ENEMY_WALKS = 600
 
 /**
  * Overlay 2 land battle simulation engine (`ov2:B0E0..E62F`).
@@ -79,10 +82,12 @@ class BattleSim(val ds: DsImage, var tick: Int = 0) {
     val elephantOnlyTests = mutableListOf<Triple<Int, Int, Boolean>>()
     val rampages = mutableListOf<Triple<Int, Int, Boolean>>()
 
-    // Q-LAND-08, not in DOS: is Retreat the last order, and since when has no Roman unit changed and no enemy fallen?
+    // Q-LAND-08, not in DOS: is Retreat the last order; since when has nothing changed on the field, and since when
+    // has no Roman unit changed and no enemy fallen?
     private var retreating = false
-    private var stuckTicks = 0
-    private var lastSeen = emptyList<Int>()
+    private var quietField = 0
+    private var quietRomans = 0
+    private var lastField = emptyList<List<Int>>()
 
     // ------------------------------------------------------------------ footprint & grid
 
@@ -994,13 +999,14 @@ class BattleSim(val ds: DsImage, var tick: Int = 0) {
     /** `Q-LAND-08`: takes the Romans off the field when their retreat is stuck; the end test then ends the battle. */
     private fun endStuckRetreat() {
         if (!retreating) return
-        val left = (1 until ds.battleUnitCount()).filter { ds.unitSide(it) == 0 && ds.unitState(it) != STATE_GONE }
-        val romans = left.flatMap { listOf(it, ds.unitMen(it), ds.unitX(it), ds.unitY(it), ds.unitState(it)) }
-        val seen = romans + (1 until ds.battleUnitCount()).sumOf { if (ds.unitSide(it) == 0) 0 else ds.unitMen(it) }
-        stuckTicks = if (seen == lastSeen) stuckTicks + 1 else 0
-        lastSeen = seen
-        if (stuckTicks < STUCK_TICKS || !bothSidesStand()) return
-        for (i in left) {
+        val units = 1 until ds.battleUnitCount()
+        val field = units.map { listOf(ds.unitSide(it), ds.unitMen(it), ds.unitX(it), ds.unitY(it), ds.unitState(it)) }
+        fun romans(f: List<List<Int>>) = f.filter { it[0] == 0 } to f.sumOf { if (it[0] == 0) 0 else it[1] }
+        quietField = if (field == lastField) quietField + 1 else 0
+        quietRomans = if (romans(field) == romans(lastField)) quietRomans + 1 else 0
+        lastField = field
+        if (quietField < STUCK_TICKS && quietRomans < STUCK_TICKS_ENEMY_WALKS || !bothSidesStand()) return
+        for (i in units) if (ds.unitSide(i) == 0 && ds.unitState(i) != STATE_GONE) {
             ds.setUnitState(i, STATE_GONE)
             remove(i)
         }
@@ -1032,8 +1038,10 @@ class BattleSim(val ds: DsImage, var tick: Int = 0) {
     /** Applies a single player command-bar state mutation (`ov2:E13C`). */
     fun applyCommand(cmd: BattleCommand) {
         if (cmd !is BattleCommand.CommitOrder || cmd.moved) {
+            // Retreat again: the units may set off now, but the long wait need not start anew.
+            quietField = 0
+            quietRomans = if (retreating && cmd == BattleCommand.Retreat) minOf(quietRomans, STUCK_TICKS_ENEMY_WALKS - STUCK_TICKS) else 0
             retreating = cmd == BattleCommand.Retreat
-            lastSeen = emptyList()
         }
         when (cmd) {
             BattleCommand.Melee -> {
@@ -1146,7 +1154,7 @@ class BattleSim(val ds: DsImage, var tick: Int = 0) {
         casualties(rng)
     }
 
-    /** Bottom half of `ov2:E13F..E199`: updates idle counters, zeroes `SIDE_MOVED`, releases aggressive AI, bumps [tick]. */
+    /** Bottom half of `ov2:E13F..E199`: updates idle counters, zeroes `SIDE_MOVED`, releases aggressive AI, bumps [tick]. Before that, not in DOS: `Q-LAND-08`. */
     fun finishTickIdleAndAggressive() {
         endStuckRetreat()
         for (s in 0 until 2) {

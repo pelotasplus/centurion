@@ -76,12 +76,26 @@ class StuckRetreatDataTest {
         return false
     }
 
+    /** The Romans stand for more than 60 battle ticks while enemies are on their way; Rome won before the fix too. */
+    @Test
+    fun Q_LAND_08_aRetreatThatIsNotStuckIsLeftAlone() {
+        val ready = readyOrSkip() ?: return
+        val tactics = TacticsTable(GameAssets.strategic(ready).batlBlock("TACTICS.LZW"))
+        val (sim, province) = battle(ready, tactics, 166)
+        val rng = Rng(sim.ds)
+        var t = 0
+        while (!sim.advanceOneTick(rng, if (t == 167) listOf(BattleCommand.Retreat) else emptyList())) t++
+        assertTrue(sim.writeback(province, 0, NONE).win)
+        assertEquals(668, t, "as before the fix")
+    }
+
     @Test
     fun Q_LAND_08_realDeadlocksEndWithRetreat() {
         val ready = readyOrSkip() ?: return
         val tactics = TacticsTable(GameAssets.strategic(ready).batlBlock("TACTICS.LZW"))
         // Seed to the commander's state: 0 lives, 2 fell.
-        for ((seed, commander) in mapOf(3787 to 0, 17887 to 0, 4437 to 2, 8240 to 2, 9596 to 2, 17242 to 2)) {
+        // In 4335 enemy elephants walk about for ever.
+        for ((seed, commander) in mapOf(4335 to 0, 3787 to 0, 17887 to 0, 4437 to 2, 8240 to 2, 9596 to 2, 17242 to 2)) {
             val (sim, province) = battle(ready, tactics, seed)
             val ds = sim.ds
             val st = GameState(ds)
