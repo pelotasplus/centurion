@@ -90,9 +90,9 @@ class OptionsTest {
             val options = parse("--data-dir", "/X", "--saves-dir", "$root/saves", "--seed", "4")
             val file = options.settingsInUse()
             val state = ShellState(options.dataDir!!, LoadResult.Ready(emptyMap()), FileSettingsStore(file))
-            state.changeMusicVolume(40)
+            state.toggleTouchControls()
             assertEquals(File(root, "settings.txt"), file)
-            assertEquals(Settings(volume = 40).format(), file.readText())
+            assertEquals(Settings(touchControls = true).format(), file.readText())
             assertFalse("data-dir" in file.readText())
         } finally {
             root.deleteRecursively()

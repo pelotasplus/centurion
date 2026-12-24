@@ -48,36 +48,21 @@ class MusicPlayerTest {
     }
 
     @Test
-    fun volumeAndMuteGiveOneGain() {
-        assertEquals(100, player.volume)
-        player.volume = 50
-        player.volume = 0
-        player.volume = 100
-        assertEquals(listOf("gain 2500", "gain 0", "gain 10000"), output.take())
-        player.muted = true
-        player.volume = 50
-        assertEquals(listOf("gain 0"), output.take())
-        player.muted = false
-        assertEquals(listOf("gain 2500"), output.take())
-        player.volume = 101
-        assertEquals(100, player.volume)
-        player.volume = -1
-        assertEquals(0, player.volume)
-        assertEquals(listOf("gain 10000", "gain 0"), output.take())
+    fun muteIsSentWhenItChanges() {
+        for (on in listOf(true, true, false, false)) player.muted = on
+        assertEquals(listOf("gain 0", "gain 10000"), output.take())
     }
 
     @Test
-    fun resetKeepsTheVolumeOnly() {
-        player.volume = 50
+    fun resetEndsPauseAndMute() {
         player.play(1)
         player.paused = true
         player.muted = true
         output.take()
         player.reset()
-        assertEquals(listOf("stop", "paused false", "gain 2500"), output.take())
+        assertEquals(listOf("stop", "paused false", "gain 10000"), output.take())
         assertFalse(player.paused)
         assertFalse(player.muted)
-        assertEquals(50, player.volume)
     }
 
     @Test
@@ -94,7 +79,6 @@ class MusicPlayerTest {
         val silent = MusicPlayer.silent()
         assertFalse(silent.canPlay)
         useAll(silent)
-        assertEquals(30, silent.volume) // the settings are kept all the same
         silent.close()
     }
 
@@ -109,7 +93,6 @@ class MusicPlayerTest {
         player.play(1)
         player.paused = true
         player.muted = true
-        player.volume = 30
         player.stop()
         player.reset()
     }

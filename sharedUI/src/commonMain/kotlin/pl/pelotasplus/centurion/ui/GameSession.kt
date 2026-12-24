@@ -173,7 +173,7 @@ class GameSession(
         spentKeys.clear()
     }
 
-    /** Settings alone does not silence it: the volume is set there. */
+    /** Settings alone does not silence it. */
     private fun pauseMusic() {
         music.paused = pauses.any { it != Pause.SettingsOpen }
     }

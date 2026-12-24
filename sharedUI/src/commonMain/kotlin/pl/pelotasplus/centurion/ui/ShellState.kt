@@ -13,10 +13,8 @@ class ShellState(
     val dataLocationLabel: String,
     val load: LoadResult,
     private val settings: SettingsStore = MemorySettingsStore(),
-    private val music: MusicPlayer = MusicPlayer.silent(),
+    music: MusicPlayer = MusicPlayer.silent(),
 ) {
-    init { music.volume = settings.current.volume }
-
     var helpOpen by mutableStateOf(false)
         private set
     var debugOpen by mutableStateOf(false)
@@ -30,10 +28,6 @@ class ShellState(
 
     /** False: this platform cannot play it. */
     val hasMusic: Boolean = music.canPlay
-
-    /** 0..100, the player's own. */
-    var musicVolume by mutableStateOf(music.volume)
-        private set
 
     fun toggleHelp() { helpOpen = !helpOpen }
     fun toggleDebug() { debugOpen = !debugOpen }
@@ -49,21 +43,13 @@ class ShellState(
         touchControls = !touchControls
         settings.update { it.copy(touchControls = touchControls) }
     }
-
-    /** Only on the game's thread, as [MusicPlayer] asks. */
-    fun changeMusicVolume(volume: Int) {
-        music.volume = volume
-        musicVolume = music.volume
-        settings.update { it.copy(volume = musicVolume) }
-    }
 }
 
-/** What Settings says about the music. [soundOn]: the game's own switch, Ctrl+S. */
-fun musicLine(hasMusic: Boolean, soundOn: Boolean, volume: Int): String = when {
+/** What Settings says about the music; null: it plays. [soundOn]: the game's own switch, Ctrl+S. */
+fun musicLine(hasMusic: Boolean, soundOn: Boolean): String? = when {
     !hasMusic -> "No music on this platform yet."
     !soundOn -> "Music: off (Ctrl+S turns it on)"
-    volume == 0 -> "Music: off"
-    else -> "Music volume: $volume%"
+    else -> null
 }
 
 /** Why a game that starts now is paused. */

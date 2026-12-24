@@ -23,7 +23,7 @@ release). The files stay where they are and are only read.
 F1 lists the keys, F2 opens the settings, and F11 or Ctrl+Cmd+F (on a Mac) turns
 full screen on and off.
 
-The game remembers the chosen folder, the volume, the touch controls and full
+The game remembers the chosen folder, the touch controls and full
 screen in `settings.txt` beside the folder of its saves, also of the one given with
 `--saves-dir`.
 
@@ -71,7 +71,7 @@ copy that was downloaded until you allow it.
 
 The game plays the original songs from your own game data, as an AdLib card did: the
 original's AdLib driver and the card's sound chip are part of the game. Nothing is
-prepared or stored. The volume is in Settings (F2); Ctrl+S turns the sound off and on.
+prepared or stored. Ctrl+S turns the sound off and on.
 
 ## Fidelity
 

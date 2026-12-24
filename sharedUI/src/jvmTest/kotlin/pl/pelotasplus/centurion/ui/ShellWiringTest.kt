@@ -11,8 +11,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.pointer.PointerButton
-import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerId
@@ -35,7 +33,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -105,16 +102,6 @@ class ShellWiringTest {
             send(PointerEventType.Move, lifted = null)
         }
 
-        fun mouse(type: PointerEventType, at: Offset) {
-            val down = type == PointerEventType.Press || type == PointerEventType.Move // only drags move here
-            scene.sendPointerEvent(
-                type, at, timeMillis = now, type = PointerType.Mouse,
-                buttons = PointerButtons(isPrimaryPressed = down),
-                button = PointerButton.Primary.takeIf { type == PointerEventType.Press || type == PointerEventType.Release },
-            )
-            frames()
-        }
-
         fun key(key: Key, ctrl: Boolean = false) {
             for (type in listOf(KeyEventType.KeyDown, KeyEventType.KeyUp)) {
                 scene.sendKeyEvent(KeyEvent(key, type, isCtrlPressed = ctrl))
@@ -129,13 +116,7 @@ class ShellWiringTest {
             frames()
         }
 
-        /** The volume slider; null when there is none. */
-        fun slider(): SemanticsNode? = nodes().singleOrNull { SemanticsProperties.ProgressBarRangeInfo in it.config }
-
-        /** On the slider's track, where it stands for [volume]. */
-        fun sliderAt(volume: Int): Offset = slider()!!.boundsInRoot.let {
-            Offset(it.left + SLIDER_END + (it.width - 2 * SLIDER_END) * volume / 100, it.center.y)
-        }
+        fun touchSwitch(): SemanticsNode = nodes().single { it.config.getOrNull(SemanticsProperties.Role) == Role.Switch }
 
         /** Tabs to [node], as a player without a mouse would. */
         fun tabTo(node: () -> SemanticsNode?) {
@@ -165,7 +146,7 @@ class ShellWiringTest {
     private fun host(
         w: Int, h: Int, fontScale: Float = 1f, music: MusicPlayer = MusicPlayer.silent(),
         touchControls: Boolean = true,
-        settings: SettingsStore = MemorySettingsStore(Settings(volume = music.volume, touchControls = touchControls)),
+        settings: SettingsStore = MemorySettingsStore(Settings(touchControls = touchControls)),
         window: Boolean = false, test: Host.() -> Unit,
     ) {
         val host = Host(w, h, fontScale, music, settings, window)
@@ -299,14 +280,13 @@ class ShellWiringTest {
 
     /** Beside the touch switch, Debug takes no height of its own. */
     @Test
-    fun theVolumeShowsWholeInTheRaceAndTheArena() {
+    fun debugShowsWholeInTheRaceAndTheArena() {
         for (context in listOf(InputContext.ChariotRace, InputContext.Arena)) for (on in listOf(true, false)) for (touch in listOf(true, false)) {
             host(640, 360, music = music(), touchControls = touch) {
                 val label = "$context live $on touch $touch"
                 live = on
                 openSettings(context)
                 fun whole(node: SemanticsNode, name: String) = assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, "$label: $name")
-                whole(slider()!!, "slider")
                 whole(nodes().single { text(it) == "Debug" }, "Debug")
                 val switch = nodes().single { it.config.getOrNull(SemanticsProperties.Role) == Role.Switch }
                 assertEquals(switch.boundsInRoot.center.y, buttons().getValue("Debug").y, 1f, "$label: side by side")
@@ -431,83 +411,23 @@ class ShellWiringTest {
     }
 
     @Test
-    fun settingsShowTheVolume() {
-        for (touch in listOf(true, false)) for ((w, h) in sizes) {
-            val player = music()
-            player.volume = 70
-            host(w, h, music = player, touchControls = touch) {
-                openSettings()
-                val label = "${w}x$h touch $touch"
-                assertEquals(listOf("Settings", "Game data: test-data", "Touch controls", "Music volume: 70%"), texts(), label)
-                val node = assertNotNull(slider(), label)
-                assertEquals(listOf("Music volume"), node.config[SemanticsProperties.ContentDescription])
-                assertEquals("70%", node.config[SemanticsProperties.StateDescription])
-                assertGameUntouched(label) {
-                    press(1, sliderAt(30)); lift(1)
-                    assertEquals(30, player.volume, "$label: a tap")
-                    for ((volume, y) in listOf(80 to -23.5f, 30 to 23.5f)) {
-                        press(1, sliderAt(volume) + Offset(0f, y)); lift(1)
-                        assertEquals(volume, player.volume, "$label: 48 dp high, a tap at $y")
-                    }
-                    press(1, sliderAt(30)); move(1, sliderAt(45)); move(1, sliderAt(72)); lift(1)
-                    // The first few dp only start the drag.
-                    assertTrue(player.volume in listOf(60, 70), "$label: a drag, in steps of 10: ${player.volume}")
-                    mouse(PointerEventType.Press, sliderAt(20)); mouse(PointerEventType.Release, sliderAt(20))
-                    mouse(PointerEventType.Exit, Offset(-1f, -1f)) // as a computer reports it before a finger comes
-                    assertEquals(20, player.volume, "$label: a click")
-                    press(1, sliderAt(0)); lift(1)
-                    assertEquals(0, player.volume, "$label: off")
-                    assertTrue("Music: off" in texts(), label)
-                    assertEquals("0%", slider()!!.config[SemanticsProperties.StateDescription])
-                    press(1, sliderAt(100)); lift(1)
-                    assertTrue("Music volume: 100%" in texts(), "$label: back from 0")
-                }
-            }
+    fun musicThatPlaysTakesNoRoomInSettings() {
+        for (touch in listOf(true, false)) for ((w, h) in sizes) host(w, h, music = music(), touchControls = touch) {
+            openSettings()
+            assertEquals(listOf("Settings", "Game data: test-data", "Touch controls"), texts(), "${w}x$h touch $touch")
         }
     }
 
     @Test
-    fun theKeyboardReachesTheVolumeAndTheGameGetsItsKeysBack() {
-        for (touch in listOf(true, false)) {
-            val player = music()
-            host(640, 360, music = player, touchControls = touch) {
-                openSettings()
-                assertGameUntouched("touch $touch") {
-                    tabTo(::slider)
-                    key(Key.DirectionLeft); key(Key.DirectionLeft)
-                    assertEquals(80, player.volume)
-                    key(Key.DirectionRight)
-                    assertEquals(90, player.volume)
-                    key(Key.MoveHome)
-                    assertEquals(0, player.volume)
-                }
-                key(Key.F2)
-                assertFalse(s.paused)
-                key(Key.Q)
-                assertEquals('q'.code, s.machine.keyboard.read(), "touch $touch: the game's again")
-                assertEquals(0, player.volume)
-            }
-        }
-    }
-
-    @Test
-    fun volumeAndTouchComeBack() {
+    fun theTouchControlsComeBack() {
         val settings = MemorySettingsStore()
-        host(640, 360, music = music(), settings = settings) {
+        host(640, 360, settings = settings) {
             openSettings()
-            press(1, sliderAt(30)); lift(1)
-            val switch = nodes().single { it.config.getOrNull(SemanticsProperties.Role) == Role.Switch }
-            press(1, switch.boundsInRoot.center); lift(1)
+            press(1, touchSwitch().boundsInRoot.center); lift(1)
             assertTrue(state.touchControls)
         }
-        assertEquals(Settings(volume = 30, touchControls = true), settings.current)
-        val player = music()
-        host(640, 360, music = player, settings = settings) {
-            assertEquals(30, player.volume)
-            assertTrue(state.touchControls)
-            openSettings()
-            assertEquals("Music volume: 30%", texts().last())
-        }
+        assertEquals(Settings(touchControls = true), settings.current)
+        host(640, 360, settings = settings) { assertTrue(state.touchControls) }
     }
 
     @Test
@@ -523,7 +443,7 @@ class ShellWiringTest {
         host(640, 360, music = music(), settings = settings) {
             openSettings()
             assertFalse("Settings cannot be saved in /x" in texts())
-            press(1, sliderAt(30)); lift(1)
+            press(1, touchSwitch().boundsInRoot.center); lift(1)
             assertTrue("Settings cannot be saved in /x" in texts(), "${texts()}")
         }
         host(640, 360, settings = settings) {
@@ -550,47 +470,28 @@ class ShellWiringTest {
         }
     }
 
-    private fun ctrlSShowsInSettings(context: InputContext) {
-        val player = music()
-        player.volume = 70
-        host(640, 360, music = player) {
-            s.machine.context = context
-            s.machine.ds.w8(GameMachine.SOUND_ON_DS, 0xFF)
-            frames()
-            for (line in listOf("Music: off (Ctrl+S turns it on)", "Music volume: 70%")) {
-                key(Key.S, ctrl = true)
-                key(Key.F2)
-                assertEquals(line, texts().last(), "$context")
-                assertEquals("70%", slider()!!.config[SemanticsProperties.StateDescription])
-                key(Key.S, ctrl = true)
-                assertEquals(line, texts().last(), "the paused game does not take it, so the text stays true")
-                key(Key.F2)
-            }
-        }
-    }
-
-    /** The volume for later: it changes nothing about the switch. */
-    @Test
-    fun theVolumeCanChangeWhileCtrlSIsOff() {
-        val player = music()
-        host(640, 360, music = player) {
-            openSettings(soundOn = false)
-            assertGameUntouched("muted") { press(1, sliderAt(50)); lift(1) }
-            assertEquals(50, player.volume)
-            assertTrue(player.muted)
-            assertEquals("Music: off (Ctrl+S turns it on)", texts().last())
+    private fun ctrlSShowsInSettings(context: InputContext) = host(640, 360, music = music()) {
+        s.machine.context = context
+        s.machine.ds.w8(GameMachine.SOUND_ON_DS, 0xFF)
+        frames()
+        for (off in listOf(true, false)) {
+            key(Key.S, ctrl = true)
+            key(Key.F2)
+            assertEquals(off, MUSIC_OFF in texts(), "$context")
+            key(Key.S, ctrl = true)
+            assertEquals(off, MUSIC_OFF in texts(), "the paused game does not take it, so the text stays true")
+            key(Key.F2)
         }
     }
 
     /** The game switches the sound on only after the question: until then nobody pressed Ctrl+S. */
     @Test
     fun theQuestionDoesNotBlameCtrlS() {
-        for ((context, text) in listOf(
-            InputContext.CopyProtection to "Music volume: 100%",
-            InputContext.Attract to "Music: off (Ctrl+S turns it on)",
-        )) host(640, 360, music = music(), touchControls = false) {
-            openSettings(context, soundOn = false)
-            assertEquals(text, texts().last(), "$context")
+        for ((context, blamed) in listOf(InputContext.CopyProtection to false, InputContext.Attract to true)) {
+            host(640, 360, music = music(), touchControls = false) {
+                openSettings(context, soundOn = false)
+                assertEquals(blamed, MUSIC_OFF in texts(), "$context")
+            }
         }
     }
 
@@ -598,7 +499,6 @@ class ShellWiringTest {
     fun withoutMusicSettingsSaySo() = host(640, 360) {
         openSettings()
         assertEquals(NO_MUSIC, texts().last())
-        assertNull(slider())
     }
 
     /** Every control and the end of the text can be brought into view, by finger and by wheel; the shell's buttons stay. */
@@ -616,7 +516,6 @@ class ShellWiringTest {
                         add("title" to { nodes().firstOrNull { text(it) == "Settings" && it.config.getOrNull(SemanticsProperties.Role) != Role.Button } })
                         add("switch" to { nodes().singleOrNull { it.config.getOrNull(SemanticsProperties.Role) == Role.Switch } })
                         if (context == InputContext.ChariotRace) add("debug" to { nodes().singleOrNull { text(it) == "Debug" } })
-                        add("slider" to ::slider)
                     }
                     for ((name, node) in controls) assertTrue(scrollTo(node), "$label: $name")
                     assertEquals(shell, listOf("Help", "Settings").map { buttons()[it] }, "$label: the shell's buttons stay")
@@ -640,32 +539,6 @@ class ShellWiringTest {
             frames(12)
         }
         return shown()
-    }
-
-    /** A finger that scrolls across the slider leaves the volume alone. */
-    @Test
-    fun scrollingOverTheSliderKeepsTheVolume() {
-        val player = music()
-        player.volume = 70
-        host(640, 320, fontScale = 2f, music = player) {
-            openSettings()
-            // By finger: after a wheel without a mouse Exit, Compose often ignores the next drag.
-            val bottom = Offset(w - 100f, 200f)
-            repeat(12) {
-                press(1, bottom)
-                for (n in 1..4) move(1, bottom - Offset(0f, 20f * n))
-                lift(1)
-                frames(60)
-            }
-            assertEquals(slider()!!.size.height.toFloat(), slider()!!.boundsInRoot.height, "the slider is in view")
-            val from = sliderAt(20)
-            press(1, from)
-            for (n in 1..6) move(1, from + Offset(0f, 20f * n))
-            lift(1)
-            frames(60)
-            assertEquals(70, player.volume)
-            assertNotEquals(from.y, sliderAt(20).y, "it scrolled")
-        }
     }
 
     @Test
@@ -752,15 +625,6 @@ class ShellWiringTest {
     }
 
     @Test
-    fun theVolumeIsInViewOnAPhone() {
-        for (context in listOf(InputContext.ChariotRace, InputContext.Arena)) host(640, 360, music = music()) {
-            live = true
-            openSettings(context)
-            assertEquals(slider()!!.size.height.toFloat(), slider()!!.boundsInRoot.height, "$context")
-        }
-    }
-
-    @Test
     fun settingsSayThatFullScreenIsNotKept() {
         val notAFolder = File.createTempFile("centurion-settings-test", null)
         try {
@@ -779,8 +643,6 @@ class ShellWiringTest {
 
     private companion object {
         const val NO_MUSIC = "No music on this platform yet."
-
-        /** From the end of the slider's semantic bounds, 10 dp wider than the slider, to the middle of its thumb. */
-        const val SLIDER_END = 12f
+        const val MUSIC_OFF = "Music: off (Ctrl+S turns it on)"
     }
 }

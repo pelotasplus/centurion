@@ -2,7 +2,6 @@ package pl.pelotasplus.centurion.ui
 
 /** What the app remembers between runs. [dataDir]: the folder of the game data, null if none was chosen. */
 data class Settings(
-    val volume: Int = 100,
     val touchControls: Boolean = false,
     val dataDir: String? = null,
     val fullScreen: Boolean = false,
@@ -10,7 +9,6 @@ data class Settings(
     /** The text of the settings file; [unknown]: lines of the old file to keep. */
     fun format(unknown: List<String> = emptyList()): String = buildList {
         add("$HEADER 1")
-        add("$VOLUME=${volume.coerceIn(0, 100)}")
         add("$TOUCH_CONTROLS=${onOff(touchControls)}")
         // A name with a line break would read back as other lines.
         if (dataDir != null && dataDir.none { it == '\n' || it == '\r' }) add("$DATA_DIR=$dataDir")
@@ -20,7 +18,7 @@ data class Settings(
 
     companion object {
         private const val HEADER = "centurion-settings"
-        private const val VOLUME = "volume"
+        private const val OLD_VOLUME = "volume" // earlier versions wrote it
         private const val TOUCH_CONTROLS = "touch-controls"
         private const val DATA_DIR = "data-dir"
         private const val FULL_SCREEN = "full-screen"
@@ -37,7 +35,7 @@ data class Settings(
                 if (line.isEmpty()) continue
                 val value = line.substringAfter('=', "")
                 settings = when (line.substringBefore('=')) {
-                    VOLUME -> settings.copy(volume = value.toIntOrNull()?.coerceIn(0, 100) ?: Settings().volume)
+                    OLD_VOLUME -> settings
                     TOUCH_CONTROLS -> settings.copy(touchControls = value == "on")
                     DATA_DIR -> settings.copy(dataDir = value.takeIf { it.isNotBlank() })
                     FULL_SCREEN -> settings.copy(fullScreen = value == "on")

@@ -86,7 +86,6 @@ class SessionMusicTest {
         assertEquals(listOf("paused false"), output.take())
     }
 
-    /** The volume is set there, so it must be heard. */
     @Test
     fun theMusicPlaysOnUnderSettings() {
         val s = session()

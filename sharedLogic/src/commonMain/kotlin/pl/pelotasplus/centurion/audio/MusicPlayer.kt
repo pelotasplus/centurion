@@ -25,7 +25,6 @@ interface MusicOutput {
 class MusicPlayer(private val songs: (Int) -> MusicSource?, private var output: MusicOutput?) : MusicSink {
     /** This platform can play music. */
     val canPlay = output != null
-    private var gain = 1f
 
     var paused = false
         set(value) {
@@ -36,15 +35,9 @@ class MusicPlayer(private val songs: (Int) -> MusicSource?, private var output: 
 
     var muted = false
         set(value) {
+            if (field == value) return
             field = value
-            updateGain()
-        }
-
-    /** 0..100, other values are clipped. */
-    var volume = 100
-        set(value) {
-            field = value.coerceIn(0, 100)
-            updateGain()
+            output?.setGain(if (value) 0f else 1f)
         }
 
     /** A song that does not exist is silence. */
@@ -57,7 +50,7 @@ class MusicPlayer(private val songs: (Int) -> MusicSource?, private var output: 
         output?.stop()
     }
 
-    /** For a new game: silence, not paused and not muted. The volume stays. */
+    /** For a new game: silence, not paused and not muted. */
     fun reset() {
         stop()
         paused = false
@@ -67,14 +60,6 @@ class MusicPlayer(private val songs: (Int) -> MusicSource?, private var output: 
     fun close() {
         output?.close()
         output = null
-    }
-
-    private fun updateGain() {
-        val part = volume / 100f
-        val wanted = if (muted) 0f else part * part
-        if (wanted == gain) return
-        gain = wanted
-        output?.setGain(wanted)
     }
 
     companion object {

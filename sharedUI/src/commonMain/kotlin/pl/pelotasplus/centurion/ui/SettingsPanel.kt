@@ -7,18 +7,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 
 @Composable
 internal fun SettingsPanel(state: ShellState, offerDebug: Boolean = false, soundOn: Boolean = true) {
@@ -37,26 +32,7 @@ internal fun SettingsPanel(state: ShellState, offerDebug: Boolean = false, sound
                     }
                 }
             }
-            MusicSettings(state, soundOn)
+            musicLine(state.hasMusic, soundOn)?.let { Text(it) }
         }
-    }
-}
-
-/** The slider stays while the music is off: at 0 it is the way back, and after Ctrl+S it sets the volume for later. */
-@Composable
-private fun MusicSettings(state: ShellState, soundOn: Boolean) {
-    val volume = state.musicVolume
-    Text(musicLine(state.hasMusic, soundOn, volume))
-    if (state.hasMusic) {
-        Slider(
-            value = volume.toFloat(),
-            onValueChange = { state.changeMusicVolume(it.roundToInt()) },
-            modifier = Modifier.semantics {
-                contentDescription = "Music volume"
-                stateDescription = "$volume%"
-            },
-            valueRange = 0f..100f,
-            steps = 9, // between the ends: every 10
-        )
     }
 }
