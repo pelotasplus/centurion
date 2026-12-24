@@ -74,7 +74,9 @@ class Inspector(private val menu: DebugMenu) {
         val words = typed.trim().split(' ').map { hex(it, 4) ?: return BAD_SEED }
         if (words.size != 2) return BAD_SEED
         if (machine.debugPoint == null) return NOT_NOW
-        seed = words[0] to words[1]
+        val new = words[0] to words[1]
+        if (seed == new) return "It is ${seedText(new)} already."
+        seed = new
         return null
     }
 

@@ -41,9 +41,12 @@ class DebugPanelTest {
     /** The last key the map took. */
     private val ShellWiringTest.Host.mapKey get() = m.ds.u8(0xC07F)
 
-    private fun host(session: GameSession, w: Int = 640, h: Int = 360, touch: Boolean = true, test: ShellWiringTest.Host.() -> Unit) {
+    private fun host(
+        session: GameSession, w: Int = 640, h: Int = 360, touch: Boolean = true, window: Boolean = false,
+        test: ShellWiringTest.Host.() -> Unit,
+    ) {
         val settings = MemorySettingsStore(Settings(volume = 100, touchControls = touch))
-        val host = ShellWiringTest.Host(w, h, 1f, MusicPlayer.silent(), null, settings, window = false, about = null, session = session)
+        val host = ShellWiringTest.Host(w, h, 1f, MusicPlayer.silent(), null, settings, window, about = null, session = session)
         try {
             host.frames()
             host.test()
@@ -54,7 +57,8 @@ class DebugPanelTest {
 
     /** The map's own loop, with [money] and no legion or fleet but those of [setup], and nothing to draw it with. */
     private fun mapHost(
-        money: Int = 120, w: Int = 640, h: Int = 360, touch: Boolean = true, setup: GameState.() -> Unit = {},
+        money: Int = 120, w: Int = 640, h: Int = 360, touch: Boolean = true, window: Boolean = false,
+        setup: GameState.() -> Unit = {},
         test: ShellWiringTest.Host.() -> Unit,
     ) {
         val session = GameSession(
@@ -73,7 +77,7 @@ class DebugPanelTest {
                 BootOutcome.Exit(0)
             },
         )
-        host(session, w, h, touch) {
+        host(session, w, h, touch, window) {
             assertEquals(DebugPoint.Map, m.debugPoint)
             test()
         }
@@ -782,6 +786,24 @@ class DebugPanelTest {
         assertFalse(texts().any { it.startsWith("A byte is") }, "Enter in an empty field does nothing")
         assertTrue(state.debugOpen && !state.helpOpen && !state.settingsOpen)
         assertTrue(m.inputIdle)
+        assertEquals(0, mapKey)
+    }
+
+    @Test
+    fun theShellsKeysWorkFromTheField() = mapHost(touch = false, window = true) {
+        openInspector()
+        tapNode { field() }
+        type("1")
+        for (open in listOf(true, false)) { key(Key.F1); assertEquals(open, state.helpOpen) }
+        key(Key.F11)
+        assertEquals(1, toggled)
+        keyEvent(Key.F, down = true, codePoint = 6, ctrl = true, meta = true)
+        keyEvent(Key.F, down = false, codePoint = 6, ctrl = true, meta = true)
+        assertEquals(2, toggled)
+        type("2")
+        assertEquals("12", fieldText(), "typing goes on")
+        key(Key.F2)
+        assertTrue(state.settingsOpen)
         assertEquals(0, mapKey)
     }
 

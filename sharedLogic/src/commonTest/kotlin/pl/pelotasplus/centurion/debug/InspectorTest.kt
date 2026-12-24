@@ -103,8 +103,7 @@ class InspectorTest {
     @Test
     fun theSameValueIsNoChange() = with(Game()) {
         refused("It is F4 already.") { setByte(0x526C, "F4") }
-        assertNull(inspector.setSeed("1234 ABCD"))
-        assertFalse(m.debugModified)
+        refused("It is 1234 ABCD already.") { setSeed("1234 abcd") }
     }
 
     @Test
