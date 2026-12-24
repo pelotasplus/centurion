@@ -1271,6 +1271,7 @@ class BattleSimTest {
     fun Q_LAND_08_theWaitStartsAnew() {
         val changes = mapOf<String, BattleSim.() -> Unit>(
             "men" to { ds.setUnitMen(1, 299) },
+            "enemy men" to { ds.setUnitMen(4, 399) },
             "x" to { remove(3); ds.setUnitX(3, 21); place(3) },
             "y" to { remove(3); ds.setUnitY(3, 5); place(3); ds.setUnitOrder(3, 0, 0x80) },
             "state" to { ds.setUnitState(3, STATE_PANICKED); ds.setUnitOrder(3, 0, 0x80) },

@@ -79,10 +79,10 @@ class BattleSim(val ds: DsImage, var tick: Int = 0) {
     val elephantOnlyTests = mutableListOf<Triple<Int, Int, Boolean>>()
     val rampages = mutableListOf<Triple<Int, Int, Boolean>>()
 
-    // Q-LAND-08, not in DOS: is Retreat the last order, and since when has no Roman unit changed?
+    // Q-LAND-08, not in DOS: is Retreat the last order, and since when has no Roman unit changed and no enemy fallen?
     private var retreating = false
     private var stuckTicks = 0
-    private var lastRomans = emptyList<Int>()
+    private var lastSeen = emptyList<Int>()
 
     // ------------------------------------------------------------------ footprint & grid
 
@@ -996,8 +996,9 @@ class BattleSim(val ds: DsImage, var tick: Int = 0) {
         if (!retreating) return
         val left = (1 until ds.battleUnitCount()).filter { ds.unitSide(it) == 0 && ds.unitState(it) != STATE_GONE }
         val romans = left.flatMap { listOf(it, ds.unitMen(it), ds.unitX(it), ds.unitY(it), ds.unitState(it)) }
-        stuckTicks = if (romans == lastRomans) stuckTicks + 1 else 0
-        lastRomans = romans
+        val seen = romans + (1 until ds.battleUnitCount()).sumOf { if (ds.unitSide(it) == 0) 0 else ds.unitMen(it) }
+        stuckTicks = if (seen == lastSeen) stuckTicks + 1 else 0
+        lastSeen = seen
         if (stuckTicks < STUCK_TICKS || !bothSidesStand()) return
         for (i in left) {
             ds.setUnitState(i, STATE_GONE)
@@ -1032,7 +1033,7 @@ class BattleSim(val ds: DsImage, var tick: Int = 0) {
     fun applyCommand(cmd: BattleCommand) {
         if (cmd !is BattleCommand.CommitOrder || cmd.moved) {
             retreating = cmd == BattleCommand.Retreat
-            lastRomans = emptyList()
+            lastSeen = emptyList()
         }
         when (cmd) {
             BattleCommand.Melee -> {
