@@ -88,6 +88,8 @@ are and are only read. For the web build, and to run from the repo without being
 `game-data/` at the root of the repo. That directory is gitignored and must never be committed.
 
 A web build **includes** the files it finds in `game-data/`, so deploying it publishes them.
+The deployed site asks for a password, kept in the Cloudflare secret `SITE_PASSWORD`; change it with
+`npx wrangler secret put SITE_PASSWORD`.
 
 ## Quick Start
 

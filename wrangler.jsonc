@@ -1,12 +1,18 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "centurion",
+  "main": "./webApp/worker/password.js",
   "compatibility_date": "2026-12-24",
   "build": {
     "command": "./gradlew :webApp:wasmJsBrowserDistribution"
   },
   "assets": {
-    "directory": "./webApp/build/dist/wasmJs/productionExecutable"
+    "directory": "./webApp/build/dist/wasmJs/productionExecutable",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "secrets": {
+    "required": ["SITE_PASSWORD"]
   },
   "routes": [
     {
